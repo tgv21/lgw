@@ -1,0 +1,52 @@
+# Loup Garou World orchestration.
+# The core / backend / frontend services will be enabled once their Dockerfile exists
+# (each Dockerfile lives in its own subproject).
+
+name: lgw
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-lgw}
+      POSTGRES_USER: ${POSTGRES_USER:-lgw}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks:
+      - lgw
+
+  # core:
+  #   build: ./core
+  #   expose:
+  #     - "${CORE_SOCKET_PORT:-9000}"
+  #   networks:
+  #     - lgw
+
+  # backend:
+  #   build: ./backend
+  #   depends_on:
+  #     - db
+  #     - core
+  #   ports:
+  #     - "${BACKEND_PORT:-8080}:8080"
+  #   networks:
+  #     - lgw
+
+  # frontend:
+  #   build: ./frontend
+  #   depends_on:
+  #     - backend
+  #   ports:
+  #     - "${FRONTEND_PORT:-5173}:80"
+  #   networks:
+  #     - lgw
+
+volumes:
+  db-data:
+
+networks:
+  lgw:

@@ -1,0 +1,50 @@
+#!/bin/sh
+# Ensures a feature/bugfix branch only modifies a single scope.
+#   feature/core/*      -> core/
+#   feature/backend/*   -> backend/
+#   feature/frontend/*  -> frontend/
+#   feature/infra/*     -> anything outside the 3 subprojects
+# Exceptional bypass: git commit --no-verify
+
+branch=$(git symbolic-ref --short HEAD 2>/dev/null) || exit 0
+
+case "$branch" in
+  feature/*|bugfix/*) ;;
+  *) exit 0 ;;
+esac
+
+scope=$(echo "$branch" | cut -d/ -f2)
+
+case "$scope" in
+  core|backend|frontend|infra) ;;
+  *)
+    echo "✗ Invalid branch '$branch'."
+    echo "  Expected format: feature/<core|backend|frontend|infra>/<name>"
+    exit 1
+    ;;
+esac
+
+bad=$(git diff --cached --name-only | while read -r f; do
+  case "$scope" in
+    infra)
+      case "$f" in
+        core/*|backend/*|frontend/*) echo "$f" ;;
+      esac
+      ;;
+    *)
+      case "$f" in
+        "$scope"/*) ;;
+        *) echo "$f" ;;
+      esac
+      ;;
+  esac
+done)
+
+if [ -n "$bad" ]; then
+  echo "✗ Branch '$branch' may only modify the '$scope' scope."
+  echo "  Out-of-scope files:"
+  echo "$bad" | sed 's/^/    /'
+  exit 1
+fi
+
+exit 0

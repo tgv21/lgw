@@ -1,0 +1,20 @@
+* text=auto
+
+# Shell scripts and hooks: always LF (run in containers / Git Bash)
+*.sh       text eol=lf
+.githooks/* text eol=lf
+mvnw       text eol=lf
+gradlew    text eol=lf
+
+# Windows scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binaries
+*.jar binary
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
