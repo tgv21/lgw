@@ -1,0 +1,14 @@
+# Local testing without Discord: `--spring.profiles.active=dev` (see README).
+# Security is disabled (DevSecurityConfig); the Discord credentials are placeholders unless set.
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          discord:
+            client-id: ${DISCORD_CLIENT_ID:dev-client-id}
+            client-secret: ${DISCORD_CLIENT_SECRET:dev-client-secret}
+
+logging:
+  level:
+    com.lgw: DEBUG
