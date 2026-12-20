@@ -1,0 +1,15 @@
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          discord:
+            client-id: test-client-id
+            client-secret: test-client-secret
+
+lgw:
+  frontend-url: http://localhost:5173
+  core:
+    port: 9000
+    connect-timeout: 200ms
+    read-timeout: 1s
