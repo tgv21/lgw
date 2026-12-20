@@ -96,9 +96,9 @@ class GameServiceTest {
         assertThat(game.createdAt()).isEqualTo(Instant.parse("2026-12-20T12:00:00Z"));
         // Players keep the order of the configuration, with the team and the place given by the core.
         assertThat(game.players()).containsExactly(
-                new GameView.PlayerView("alice", "alice", "VILLAGER", true, "barn"),
-                new GameView.PlayerView("bob", "bob", "VILLAGER", true, "orchard"),
-                new GameView.PlayerView("carol", "carol", "WEREWOLF", true, "chapel"));
+                new GameView.PlayerView("alice", "alice", null, "VILLAGER", true, "barn"),
+                new GameView.PlayerView("bob", "bob", null, "VILLAGER", true, "orchard"),
+                new GameView.PlayerView("carol", "carol", null, "WEREWOLF", true, "chapel"));
         assertThat(service.getGame("g1")).isEqualTo(game);
     }
 
@@ -202,12 +202,16 @@ class GameServiceTest {
     }
 
     @Test
-    void playersAreShownWithTheGivenNamesOrTheirId() {
+    void playersAreShownWithTheGivenProfilesOrTheirId() {
         coreAcceptsEverything();
 
-        GameView game = service.createGame(MAP, PLAYERS, TEAMS, "alice", Map.of("alice", "Alice", "bob", "Bob"));
+        GameView game = service.createGame(MAP, PLAYERS, TEAMS, "alice", Map.of(
+                "alice", new PlayerProfile("Alice", "https://cdn/alice.png"),
+                "bob", new PlayerProfile("Bob", null)));
 
         assertThat(game.players()).extracting(GameView.PlayerView::name).containsExactly("Alice", "Bob", "carol");
+        assertThat(game.players()).extracting(GameView.PlayerView::avatarUrl)
+                .containsExactly("https://cdn/alice.png", null, null);
     }
 
     // --- Kills ---
@@ -218,7 +222,7 @@ class GameServiceTest {
         GameView afterKill = service.killPlayer(game.id(), "carol", "bob");
 
         assertThat(core.commands).last().isEqualTo(new CoreCommand.KillPlayer("g1", "bob"));
-        assertThat(afterKill.players()).contains(new GameView.PlayerView("bob", "bob", "VILLAGER", false, null));
+        assertThat(afterKill.players()).contains(new GameView.PlayerView("bob", "bob", null, "VILLAGER", false, null));
     }
 
     @Test
@@ -244,7 +248,7 @@ class GameServiceTest {
         GameView afterKill = service.killPlayer(game.id(), "bob");
 
         assertThat(core.commands).last().isEqualTo(new CoreCommand.KillPlayer("g1", "bob"));
-        assertThat(afterKill.players()).contains(new GameView.PlayerView("bob", "bob", "VILLAGER", false, null));
+        assertThat(afterKill.players()).contains(new GameView.PlayerView("bob", "bob", null, "VILLAGER", false, null));
         assertThat(afterKill.status()).isEqualTo(GameStatus.RUNNING);
     }
 
@@ -295,7 +299,7 @@ class GameServiceTest {
                     .hasCauseInstanceOf(EventRejectedException.class)
                     .hasMessageContaining("protected tonight");
             assertThat(killCarol.get(1, TimeUnit.SECONDS).players())
-                    .contains(new GameView.PlayerView("carol", "carol", "WEREWOLF", false, null));
+                    .contains(new GameView.PlayerView("carol", "carol", null, "WEREWOLF", false, null));
         }
     }
 
@@ -308,7 +312,7 @@ class GameServiceTest {
         GameView afterMove = service.movePlayer(game.id(), "alice", "well");
 
         assertThat(core.commands).last().isEqualTo(new CoreCommand.MovePlayer("g1", "alice", "well"));
-        assertThat(afterMove.players()).contains(new GameView.PlayerView("alice", "alice", "VILLAGER", true, "well"));
+        assertThat(afterMove.players()).contains(new GameView.PlayerView("alice", "alice", null, "VILLAGER", true, "well"));
         assertThat(service.getGame(game.id()).players().getFirst().position()).isEqualTo("well");
     }
 
@@ -359,7 +363,7 @@ class GameServiceTest {
                     .hasCauseInstanceOf(EventRejectedException.class)
                     .hasMessageContaining("too soon");
             assertThat(kill.get(1, TimeUnit.SECONDS).players())
-                    .contains(new GameView.PlayerView("carol", "carol", "WEREWOLF", false, null));
+                    .contains(new GameView.PlayerView("carol", "carol", null, "WEREWOLF", false, null));
         }
     }
 

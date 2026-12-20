@@ -5,6 +5,7 @@ import com.lgw.backend.game.GameExceptions.GameNotFoundException;
 import com.lgw.backend.game.GameService;
 import com.lgw.backend.game.GameStatus;
 import com.lgw.backend.game.GameView;
+import com.lgw.backend.game.PlayerProfile;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyConflictException;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyNotFoundException;
 import com.lgw.backend.lobby.LobbyExceptions.NotHostException;
@@ -155,7 +156,7 @@ public class LobbyService {
         String map;
         List<String> players;
         Map<String, Integer> teams;
-        Map<String, String> names;
+        Map<String, PlayerProfile> profiles;
         synchronized (lobby) {
             requireHost(lobby, user);
             requireWaiting(lobby);
@@ -168,11 +169,11 @@ public class LobbyService {
             map = lobby.map;
             players = lobby.memberIds();
             teams = effectiveTeams(lobby);
-            names = lobby.members.values().stream()
-                    .collect(Collectors.toMap(LobbyView.Member::id, LobbyView.Member::name));
+            profiles = lobby.members.values().stream()
+                    .collect(Collectors.toMap(LobbyView.Member::id, m -> new PlayerProfile(m.name(), m.avatarUrl())));
         }
         try {
-            GameView game = games.createGame(map, players, teams, user.id(), names);
+            GameView game = games.createGame(map, players, teams, user.id(), profiles);
             synchronized (lobby) {
                 lobby.status = LobbyStatus.STARTED;
                 lobby.gameId = game.id();

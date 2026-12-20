@@ -19,8 +19,8 @@ final class Game {
     private final String mapName;
     /** Team of each player, in the order of the configuration. */
     private final Map<String, String> teams;
-    /** Name shown for each player (Discord display name); the id when unknown. */
-    private final Map<String, String> names = new LinkedHashMap<>();
+    /** How each player is shown (Discord name and avatar); the id as name when unknown. */
+    private final Map<String, PlayerProfile> profiles = new LinkedHashMap<>();
     private final Map<String, Boolean> alive = new LinkedHashMap<>();
     /** Place of each living player on the map. */
     private final Map<String, String> positions = new LinkedHashMap<>();
@@ -36,10 +36,10 @@ final class Game {
      * @param playerOrder players in the order of the configuration (may be {@code null}: order of the assignments)
      * @param assignments team of each player, as given by the core
      * @param positions   starting place of each player, as given by the core
-     * @param names       name shown for each player (may be {@code null} or partial: the id is shown)
+     * @param profiles    how each player is shown (may be {@code null} or partial: the id is shown)
      */
     Game(String id, String createdBy, Instant createdAt, String mapName, GameMap map, List<String> playerOrder,
-         Map<String, String> assignments, Map<String, String> positions, Map<String, String> names) {
+         Map<String, String> assignments, Map<String, String> positions, Map<String, PlayerProfile> profiles) {
         this.id = id;
         this.createdBy = createdBy;
         this.createdAt = createdAt;
@@ -56,12 +56,20 @@ final class Game {
         assignments.forEach(teams::putIfAbsent);
         teams.keySet().forEach(player -> alive.put(player, true));
         teams.keySet().forEach(player ->
-                this.names.put(player, names != null && names.get(player) != null ? names.get(player) : player));
+                this.profiles.put(player, profileOf(player, profiles)));
         teams.keySet().forEach(player -> {
             if (positions.containsKey(player)) {
                 this.positions.put(player, positions.get(player));
             }
         });
+    }
+
+    private static PlayerProfile profileOf(String player, Map<String, PlayerProfile> profiles) {
+        PlayerProfile profile = profiles == null ? null : profiles.get(player);
+        if (profile == null) {
+            return new PlayerProfile(player, null);
+        }
+        return profile.name() == null ? new PlayerProfile(player, profile.avatarUrl()) : profile;
     }
 
     String id() {
@@ -122,7 +130,8 @@ final class Game {
     synchronized GameView view() {
         List<GameView.PlayerView> players = new ArrayList<>(teams.size());
         teams.forEach((player, team) ->
-                players.add(new GameView.PlayerView(player, names.get(player), team, alive.get(player),
+                players.add(new GameView.PlayerView(player, profiles.get(player).name(), profiles.get(player).avatarUrl(),
+                        team, alive.get(player),
                         positions.get(player))));
         return new GameView(id, status, mapName, List.copyOf(players), winningTeam, winners, interruptionReason,
                 createdBy, createdAt);

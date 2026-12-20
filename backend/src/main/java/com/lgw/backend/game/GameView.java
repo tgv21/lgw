@@ -57,16 +57,17 @@ public record GameView(
     }
 
     /**
-     * @param id       player id (Discord id)
-     * @param name     name shown for the player (Discord display name, or the id)
-     * @param team     team given by the core; {@code null} when hidden from the viewer
-     * @param alive    whether the player is still alive
-     * @param position place of the player on the map; {@code null} once dead (a dead player leaves the map)
+     * @param id        player id (Discord id)
+     * @param name      name shown for the player (Discord display name, or the id)
+     * @param avatarUrl Discord avatar of the player, or {@code null}
+     * @param team      team given by the core; {@code null} when hidden from the viewer
+     * @param alive     whether the player is still alive
+     * @param position  place of the player on the map; {@code null} once dead (a dead player leaves the map)
      */
-    public record PlayerView(String id, String name, String team, boolean alive, String position) {
+    public record PlayerView(String id, String name, String avatarUrl, String team, boolean alive, String position) {
 
         PlayerView withTeam(String team) {
-            return new PlayerView(id, name, team, alive, position);
+            return new PlayerView(id, name, avatarUrl, team, alive, position);
         }
     }
 }

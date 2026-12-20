@@ -177,6 +177,8 @@ class LobbyServiceTest {
                 lobby.gameId(), "hamlet", List.of("alice", "bob", "carol"), teams(2, 1)));
         GameView game = games.getGame(lobby.gameId());
         assertThat(game.players()).extracting(GameView.PlayerView::name).containsExactly("Alice", "Bob", "Carol");
+        assertThat(game.players()).extracting(GameView.PlayerView::avatarUrl)
+                .containsExactly("https://cdn/alice.png", null, null);
         assertThat(game.createdBy()).isEqualTo("alice");
     }
 

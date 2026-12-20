@@ -104,7 +104,7 @@ composition follows the number of players: one werewolf per 4 players (at least 
 villagers (`customTeams: false`). `problems` lists what prevents the start, e.g.
 `"the map hamlet is for 2 to 4 players, there is 1 player"` or `"the teams account for 3 players, there
 are 2"`: the host can start once it is empty. The players of the game are the members (Discord ids),
-shown with their Discord names.
+shown with their Discord names and avatars.
 
 ## Maps
 
@@ -139,7 +139,7 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 |----------------------------------|------------------------------------------------------|----------------------------------------------------------|
 | `POST /api/games`                | `{"map":"village","players":["a","b",…],"teams":{"VILLAGER":3,"WEREWOLF":2}}` | 201 + game: the core validated the configuration, started the game, gave the teams and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
-| `GET /api/games/{id}`            |                                                      | the game: status, map, players (`name`, `team`, `alive`, `position`), winners. 404 if unknown |
+| `GET /api/games/{id}`            |                                                      | the game: status, map, players (`name`, `avatarUrl`, `team`, `alive`, `position`), winners. 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
 | `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, or the player moved less than 5 s ago |
 | `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game: the logged-in player kills `target`, who leaves the map (`position` null). 403 if the killer is not a living player of the game, 409 for themselves or if the referee refuses (unknown or dead target, game over) |

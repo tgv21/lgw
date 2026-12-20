@@ -52,7 +52,7 @@ public class GameService implements CoreEventListener {
 
     private static final Logger log = LoggerFactory.getLogger(GameService.class);
 
-    private record PendingCreation(List<String> players, Map<String, String> names, String createdBy,
+    private record PendingCreation(List<String> players, Map<String, PlayerProfile> profiles, String createdBy,
                                    CompletableFuture<GameView> result) {
     }
 
@@ -105,16 +105,16 @@ public class GameService implements CoreEventListener {
     }
 
     /**
-     * Same as {@link #createGame(String, List, Map, String)}, with the name shown for each player.
+     * Same as {@link #createGame(String, List, Map, String)}, with how each player is shown.
      *
-     * @param names name shown for each player id (Discord display name); may be {@code null}: the ids are shown
+     * @param profiles name and avatar of each player id (Discord); may be {@code null}: the ids are shown
      */
     public GameView createGame(String map, List<String> players, Map<String, Integer> teams, String createdBy,
-                               Map<String, String> names) {
+                               Map<String, PlayerProfile> profiles) {
         String gameId = idGenerator.get();
         CompletableFuture<GameView> result = new CompletableFuture<>();
         pendingCreations.put(gameId, new PendingCreation(List.copyOf(players),
-                names == null ? Map.of() : new HashMap<>(names), createdBy, result));
+                profiles == null ? Map.of() : new HashMap<>(profiles), createdBy, result));
         try {
             sender.send(new CoreCommand.CreateGame(gameId, map, players, teams));
             log.info("Game {} sent to core: map {}, {} players, teams {}", gameId, map, players.size(), teams);
@@ -262,7 +262,7 @@ public class GameService implements CoreEventListener {
                 pending == null ? null : pending.players(),
                 event.assignments() == null ? Map.of() : event.assignments(),
                 event.positions() == null ? Map.of() : event.positions(),
-                pending == null ? null : pending.names());
+                pending == null ? null : pending.profiles());
         games.put(game.id(), game);
         log.info("Game {} started on map {}: teams {}, positions {}",
                 event.gameId(), event.map(), event.assignments(), event.positions());
