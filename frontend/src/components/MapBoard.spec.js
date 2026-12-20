@@ -49,4 +49,22 @@ describe('MapBoard', () => {
     await waiting.find('[data-place="well"]').trigger('click')
     expect(waiting.emitted('move')).toBeUndefined()
   })
+
+  it('shows the Discord avatar of a player, and the initials when there is none or it fails to load', async () => {
+    const withAvatar = {
+      ...game,
+      players: [{ ...game.players[0], avatarUrl: 'https://cdn.discordapp.com/avatars/alice/a.png' }, game.players[1]],
+    }
+    const board = mountBoard({ game: withAvatar })
+
+    const image = board.find('[data-token="alice"] image')
+    expect(image.attributes('href')).toBe('https://cdn.discordapp.com/avatars/alice/a.png')
+    expect(board.find('[data-token="alice"]').text()).not.toContain('AL')
+    expect(board.find('[data-token="bob"] image').exists()).toBe(false)
+    expect(board.find('[data-token="bob"]').text()).toContain('BO')
+
+    await image.trigger('error')
+    expect(board.find('[data-token="alice"] image').exists()).toBe(false)
+    expect(board.find('[data-token="alice"]').text()).toContain('AL')
+  })
 })

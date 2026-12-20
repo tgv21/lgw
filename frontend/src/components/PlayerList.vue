@@ -27,7 +27,7 @@ function onKill(player) {
 <template>
   <ul class="divide-y divide-night-700/70">
     <li v-for="player in game.players" :key="player.id" class="flex items-center gap-3 py-2.5" :data-player="player.id">
-      <PlayerToken :id="player.id" :name="player.name" :dead="!player.alive" />
+      <PlayerToken :id="player.id" :name="player.name" :avatar-url="player.avatarUrl" :dead="!player.alive" />
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm font-semibold" :class="!player.alive && 'text-slate-500 line-through'">
           {{ player.name }}
