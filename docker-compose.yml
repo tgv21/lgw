@@ -5,6 +5,9 @@
 #   docker compose up --build               # → http://localhost:5173
 #
 # Each service waits for the previous one to be healthy (see the HEALTHCHECK of each Dockerfile).
+#
+# The ports only listen on 127.0.0.1 (BIND_ADDRESS): on a server, an HTTPS reverse proxy (Caddy…) in
+# front of the frontend port is the only way in.
 
 name: lgw
 
@@ -32,12 +35,12 @@ services:
     environment:
       CORE_SOCKET_HOST: core
       LGW_CORE_PORT: ${CORE_SOCKET_PORT:-9000}
-      # Where the browser lands after the Discord login.
-      FRONTEND_URL: http://localhost:${FRONTEND_PORT:-5173}
+      # Where the browser lands after the Discord login: the public address (https://your.domain on a server).
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       # Empty: Discord login. "dev": no Discord, dev login (one browser tab per player).
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
     ports:
-      - "${BACKEND_PORT:-8080}:8080"
+      - "${BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-8080}:8080"
     restart: unless-stopped
     networks:
       - lgw
@@ -50,7 +53,7 @@ services:
     environment:
       BACKEND_URL: http://backend:8080
     ports:
-      - "${FRONTEND_PORT:-5173}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-5173}:80"
     restart: unless-stopped
     networks:
       - lgw
@@ -65,7 +68,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-lgw}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     networks:

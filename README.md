@@ -50,6 +50,32 @@ docker compose down                      # stop everything
 
 The games are in the backend's memory: restarting the backend (or `down`) forgets them.
 
+## Deploy on a server (Ubuntu)
+
+A domain whose DNS `A` record points to the server, Docker (Engine + compose plugin) on it, and at
+least 2 GB of RAM (the images build with Maven and npm; add swap below 4 GB).
+
+```bash
+git clone https://github.com/tgv21/lgw.git && cd lgw
+cp .env.example .env                     # FRONTEND_URL=https://lgw.example.com, SPRING_PROFILES_ACTIVE empty
+cp backend/.env.example backend/.env     # Discord credentials
+docker compose up --build -d
+```
+
+The ports only listen on `127.0.0.1`: an HTTPS reverse proxy is the way in. With Caddy (certificate
+from Let's Encrypt, renewed by itself), `/etc/caddy/Caddyfile`:
+
+```
+lgw.example.com {
+    reverse_proxy 127.0.0.1:5173
+}
+```
+
+The proxy's `X-Forwarded-Proto: https` goes through the frontend's nginx to the backend, which then
+builds `https://` Discord redirect URIs: in the Discord developer portal, add
+`https://lgw.example.com/login/oauth2/code/discord`. Never run a server with `SPRING_PROFILES_ACTIVE=dev`
+(no security). Update with `git pull && docker compose up --build -d`.
+
 ## Contributing
 
 The repo follows **git flow**, and each branch targets **a single** subproject.
