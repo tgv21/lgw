@@ -19,6 +19,17 @@ java -jar target/lgw-core.jar 9000   # listens for the backend on port 9000
 The only argument is the port to listen on (1–65535). Exit code `2` on invalid arguments,
 `1` if the port cannot be opened.
 
+### Docker
+
+```bash
+docker build -t lgw-core .
+docker run -p 9000:9000 lgw-core          # port: CORE_SOCKET_PORT (default 9000)
+```
+
+The image builds the jar itself (Maven stage), then runs it on a JRE as a non-root user. It is healthy
+once the socket listens (checked in `/proc/net/tcp`, without connecting: the core accepts a single
+backend). The whole project runs with `docker compose up` from the repository root.
+
 ## Architecture
 
 ```
