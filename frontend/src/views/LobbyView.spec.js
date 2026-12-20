@@ -1,0 +1,110 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import LobbyView from './LobbyView.vue'
+import { api } from '../api/lgw.js'
+import { session } from '../auth/session.js'
+
+vi.mock('../api/lgw.js', () => ({
+  api: {
+    lobby: vi.fn(),
+    maps: vi.fn(),
+    joinLobby: vi.fn(),
+    leaveLobby: vi.fn(),
+    startLobby: vi.fn(),
+    updateLobby: vi.fn(),
+  },
+}))
+
+const lobby = (overrides = {}) => ({
+  id: 'l1',
+  status: 'WAITING',
+  hostId: 'alice',
+  map: 'hamlet',
+  teams: { VILLAGER: 1, WEREWOLF: 1 },
+  customTeams: false,
+  members: [
+    { id: 'alice', name: 'Alice', avatarUrl: null },
+    { id: 'bob', name: 'Bob', avatarUrl: null },
+  ],
+  problems: [],
+  gameId: null,
+  createdAt: '2026-12-20T12:00:00Z',
+  ...overrides,
+})
+
+async function mountAs(userId) {
+  session.user = { id: userId, displayName: userId }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'lobbies', component: { template: '<div />' } },
+      { path: '/lobbies/:id', name: 'lobby', component: LobbyView, props: true },
+      { path: '/games/:id', name: 'game', component: { template: '<div>game</div>' } },
+    ],
+  })
+  router.push('/lobbies/l1')
+  await router.isReady()
+  const view = mount(LobbyView, { props: { id: 'l1' }, global: { plugins: [router] } })
+  await flushPromises()
+  return { view, router }
+}
+
+describe('LobbyView', () => {
+  beforeEach(() => {
+    api.maps.mockResolvedValue([{ name: 'hamlet', description: 'A few houses', playerCounts: [2, 3, 4] }])
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    session.user = null
+  })
+
+  it('lets the host start a ready lobby, then goes to the game', async () => {
+    api.lobby.mockResolvedValue(lobby())
+    api.startLobby.mockResolvedValue(lobby({ status: 'STARTED', gameId: 'g1' }))
+    const { view, router } = await mountAs('alice')
+
+    const start = view.findAll('button').find((b) => b.text() === 'Lancer la partie')
+    expect(start.attributes('disabled')).toBeUndefined()
+    await start.trigger('click')
+    await flushPromises()
+
+    expect(api.startLobby).toHaveBeenCalledWith('l1')
+    expect(router.currentRoute.value.fullPath).toBe('/games/g1')
+  })
+
+  it('shows the problems and keeps the start disabled', async () => {
+    api.lobby.mockResolvedValue(lobby({ problems: ['the map hamlet is for 2 to 4 players, there is 1 player'] }))
+    const { view } = await mountAs('alice')
+
+    expect(view.text()).toContain('the map hamlet is for 2 to 4 players')
+    const start = view.findAll('button').find((b) => b.text() === 'Lancer la partie')
+    expect(start.attributes('disabled')).toBeDefined()
+  })
+
+  it('offers to join to a player outside the lobby, and no start', async () => {
+    api.lobby.mockResolvedValue(lobby())
+    api.joinLobby.mockResolvedValue(lobby({ members: [...lobby().members, { id: 'carol', name: 'Carol' }] }))
+    const { view } = await mountAs('carol')
+
+    expect(view.findAll('button').some((b) => b.text() === 'Lancer la partie')).toBe(false)
+    await view.findAll('button').find((b) => b.text() === 'Rejoindre').trigger('click')
+    await flushPromises()
+
+    expect(api.joinLobby).toHaveBeenCalledWith('l1')
+    expect(view.text()).toContain('Carol')
+  })
+
+  it('lets the host choose the roles', async () => {
+    api.lobby.mockResolvedValue(lobby({ customTeams: true }))
+    api.updateLobby.mockResolvedValue(lobby({ customTeams: true, teams: { VILLAGER: 2, WEREWOLF: 1 } }))
+    const { view } = await mountAs('alice')
+
+    await view.find('button[aria-label="Un Villageois de plus"]').trigger('click')
+    await flushPromises()
+
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', 'hamlet', { VILLAGER: 2, WEREWOLF: 1 })
+    expect(view.find('[data-team="VILLAGER"]').text()).toBe('2')
+  })
+})
