@@ -5,11 +5,16 @@ import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.game.Game;
 import com.lgw.core.game.GameResult;
+import com.lgw.core.game.GameStart;
 import com.lgw.core.game.event.GameEvent;
+import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
+import com.lgw.core.game.event.MovePlayerEvent;
 import com.lgw.core.testsupport.Await;
+import com.lgw.core.testsupport.MutableClock;
 import com.lgw.core.testsupport.RecordingGameListener;
 import com.lgw.core.testsupport.TestLoggingConfiguration;
+import com.lgw.core.testsupport.TestMaps;
 import com.lgw.core.testsupport.RecordingGameListener.Accepted;
 import com.lgw.core.testsupport.RecordingGameListener.Ended;
 import com.lgw.core.testsupport.RecordingGameListener.Notification;
@@ -68,10 +73,20 @@ class GameSessionTest {
         assignments.put(V1, Team.VILLAGER);
         assignments.put(V2, Team.VILLAGER);
         assignments.put(W1, Team.WEREWOLF);
-        return new GameSession(new Game(GAME_ID, assignments), gameListener, s -> {
+        return new GameSession(newGame(assignments), gameListener, s -> {
             terminated.set(s);
             terminationLatch.countDown();
         });
+    }
+
+    private static Game newGame(Map<PlayerId, Team> assignments) {
+        Map<PlayerId, String> positions = new LinkedHashMap<>();
+        assignments.keySet().forEach(player -> positions.put(player, "a"));
+        return new Game(GAME_ID, assignments, TestMaps.line(), positions, new MutableClock());
+    }
+
+    private static Accepted killed(PlayerId target) {
+        return new Accepted(GAME_ID, kill(target), List.of(new GameUpdate.PlayerKilled(target)));
     }
 
     private static GameEvent kill(PlayerId target) {
@@ -84,6 +99,8 @@ class GameSessionTest {
 
         Started started = listener.awaitStarted(GAME_ID);
         assertEquals(Map.of(V1, Team.VILLAGER, V2, Team.VILLAGER, W1, Team.WEREWOLF), started.assignments());
+        assertEquals(Map.of(V1, "a", V2, "a", W1, "a"), started.positions());
+        assertEquals(TestMaps.LINE, started.start().mapName());
         assertInstanceOf(Started.class, listener.notificationsOf(GAME_ID).getFirst());
     }
 
@@ -105,9 +122,20 @@ class GameSessionTest {
 
         List<Notification> notifications = listener.awaitCount(GAME_ID, 4);
 
-        assertEquals(new Accepted(GAME_ID, kill(V1)), notifications.get(1));
+        assertEquals(killed(V1), notifications.get(1));
         assertEquals(new Rejected(GAME_ID, kill(V1), "player v1 is already dead"), notifications.get(2));
         assertEquals(new Rejected(GAME_ID, kill(PlayerId.of("ghost")), "unknown player: ghost"), notifications.get(3));
+    }
+
+    @Test
+    void notifiesAMoveWithItsUpdate() {
+        session.start();
+        session.submit(new MovePlayerEvent(V1, "b"));
+
+        List<Notification> notifications = listener.awaitCount(GAME_ID, 2);
+
+        assertEquals(new Accepted(GAME_ID, new MovePlayerEvent(V1, "b"),
+                List.of(new GameUpdate.PlayerMoved(V1, "a", "b"))), notifications.get(1));
     }
 
     @Test
@@ -134,8 +162,8 @@ class GameSessionTest {
         List<Notification> notifications = listener.notificationsOf(GAME_ID);
         assertEquals(4, notifications.size());
         assertInstanceOf(Started.class, notifications.get(0));
-        assertEquals(new Accepted(GAME_ID, kill(V1)), notifications.get(1));
-        assertEquals(new Accepted(GAME_ID, kill(V2)), notifications.get(2));
+        assertEquals(killed(V1), notifications.get(1));
+        assertEquals(killed(V2), notifications.get(2));
         assertEquals(new Ended(new GameResult(GAME_ID, Team.WEREWOLF, List.of(W1))), notifications.get(3));
     }
 
@@ -179,7 +207,7 @@ class GameSessionTest {
         session.awaitTermination(TIMEOUT);
 
         List<Notification> notifications = listener.notificationsOf(GAME_ID);
-        assertEquals(new Accepted(GAME_ID, kill(W1)), notifications.get(1));
+        assertEquals(killed(W1), notifications.get(1));
         assertEquals(new Rejected(GAME_ID, kill(V1), "game is over"), notifications.get(2));
         assertInstanceOf(Ended.class, notifications.get(3));
     }
@@ -214,12 +242,12 @@ class GameSessionTest {
         RecordingGameListener recorder = new RecordingGameListener();
         GameListener failing = new GameListener() {
             @Override
-            public void onGameStarted(GameId gameId, Map<PlayerId, Team> assignments) {
+            public void onGameStarted(GameStart start) {
                 throw new IllegalStateException("boom");
             }
 
             @Override
-            public void onEventAccepted(GameId gameId, GameEvent event) {
+            public void onEventAccepted(GameId gameId, GameEvent event, List<GameUpdate> updates) {
                 throw new IllegalStateException("boom");
             }
 
@@ -262,7 +290,7 @@ class GameSessionTest {
 
     @Test
     void validatesItsArguments() {
-        Game game = new Game(GAME_ID, Map.of(V1, Team.VILLAGER, W1, Team.WEREWOLF));
+        Game game = newGame(Map.of(V1, Team.VILLAGER, W1, Team.WEREWOLF));
         assertThrows(NullPointerException.class, () -> new GameSession(null, listener, s -> { }));
         assertThrows(NullPointerException.class, () -> new GameSession(game, null, s -> { }));
         assertThrows(NullPointerException.class, () -> new GameSession(game, listener, null));

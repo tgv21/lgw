@@ -1,20 +1,26 @@
 package com.lgw.core.game.event;
 
+import java.util.List;
+import java.util.Objects;
+
 /**
  * Decision of the referee about a submitted event.
  *
  * @param accepted whether the event was applied to the game
  * @param reason   why the event was rejected ({@code null} when accepted)
+ * @param updates  what changed in the game (empty when rejected)
  */
-public record EventOutcome(boolean accepted, String reason) {
+public record EventOutcome(boolean accepted, String reason, List<GameUpdate> updates) {
 
-    private static final EventOutcome ACCEPTED = new EventOutcome(true, null);
+    public EventOutcome {
+        updates = List.copyOf(updates);
+    }
 
-    public static EventOutcome applied() {
-        return ACCEPTED;
+    public static EventOutcome applied(GameUpdate... updates) {
+        return new EventOutcome(true, null, List.of(updates));
     }
 
     public static EventOutcome rejected(String reason) {
-        return new EventOutcome(false, reason);
+        return new EventOutcome(false, Objects.requireNonNull(reason, "reason"), List.of());
     }
 }

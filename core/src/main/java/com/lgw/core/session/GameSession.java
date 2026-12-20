@@ -121,7 +121,7 @@ public final class GameSession implements Runnable {
     @Override
     public void run() {
         try {
-            notifySafely(() -> listener.onGameStarted(game.id(), game.assignments()));
+            notifySafely(() -> listener.onGameStarted(game.start()));
             processUntilOverOrStopped();
             closeSubmissions();
             rejectPendingEvents();
@@ -151,7 +151,7 @@ public final class GameSession implements Runnable {
     private void process(GameEvent event) {
         EventOutcome outcome = game.apply(event);
         if (outcome.accepted()) {
-            notifySafely(() -> listener.onEventAccepted(game.id(), event));
+            notifySafely(() -> listener.onEventAccepted(game.id(), event, outcome.updates()));
         } else {
             notifySafely(() -> listener.onEventRejected(game.id(), event, outcome.reason()));
         }

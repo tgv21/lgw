@@ -1,12 +1,12 @@
 package com.lgw.core.session;
 
 import com.lgw.core.domain.GameId;
-import com.lgw.core.domain.PlayerId;
-import com.lgw.core.domain.Team;
 import com.lgw.core.game.GameResult;
+import com.lgw.core.game.GameStart;
 import com.lgw.core.game.event.GameEvent;
+import com.lgw.core.game.event.GameUpdate;
 
-import java.util.Map;
+import java.util.List;
 
 /**
  * Receives what happens in the games. Called from the thread of each game, so implementations
@@ -14,11 +14,11 @@ import java.util.Map;
  */
 public interface GameListener {
 
-    /** The game thread started and teams were given to the players. Always the first notification. */
-    void onGameStarted(GameId gameId, Map<PlayerId, Team> assignments);
+    /** The game thread started: teams and starting places are set. Always the first notification. */
+    void onGameStarted(GameStart start);
 
-    /** The referee applied the event. */
-    void onEventAccepted(GameId gameId, GameEvent event);
+    /** The referee applied the event, which caused these updates (in order). */
+    void onEventAccepted(GameId gameId, GameEvent event, List<GameUpdate> updates);
 
     /** The referee refused the event. */
     void onEventRejected(GameId gameId, GameEvent event, String reason);

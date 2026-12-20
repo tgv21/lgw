@@ -2,8 +2,12 @@ package com.lgw.core.game;
 
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.game.event.EventOutcome;
+import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
+import com.lgw.core.game.event.MovePlayerEvent;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -17,6 +21,28 @@ class EventOutcomeTest {
     void appliedHasNoReason() {
         assertTrue(EventOutcome.applied().accepted());
         assertNull(EventOutcome.applied().reason());
+        assertEquals(List.of(), EventOutcome.applied().updates());
+    }
+
+    @Test
+    void appliedKeepsItsUpdatesInOrder() {
+        GameUpdate moved = new GameUpdate.PlayerMoved(PlayerId.of("p1"), "a", "b");
+        GameUpdate killed = new GameUpdate.PlayerKilled(PlayerId.of("p1"));
+
+        assertEquals(List.of(moved, killed), EventOutcome.applied(moved, killed).updates());
+    }
+
+    @Test
+    void rejectedHasNoUpdatesAndRequiresAReason() {
+        assertEquals(List.of(), EventOutcome.rejected("nope").updates());
+        assertThrows(NullPointerException.class, () -> EventOutcome.rejected(null));
+    }
+
+    @Test
+    void moveEventRequiresAPlayerAndADestination() {
+        assertThrows(NullPointerException.class, () -> new MovePlayerEvent(null, "a"));
+        assertThrows(NullPointerException.class, () -> new MovePlayerEvent(PlayerId.of("p1"), null));
+        assertEquals("a", new MovePlayerEvent(PlayerId.of("p1"), "a").destination());
     }
 
     @Test

@@ -11,12 +11,17 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
         @JsonSubTypes.Type(value = GameCreatedMessage.class, name = "GAME_CREATED"),
         @JsonSubTypes.Type(value = GameRejectedMessage.class, name = "GAME_REJECTED"),
         @JsonSubTypes.Type(value = PlayerKilledMessage.class, name = "PLAYER_KILLED"),
+        @JsonSubTypes.Type(value = PlayerMovedMessage.class, name = "PLAYER_MOVED"),
         @JsonSubTypes.Type(value = EventRejectedMessage.class, name = "EVENT_REJECTED"),
         @JsonSubTypes.Type(value = GameEndedMessage.class, name = "GAME_ENDED"),
         @JsonSubTypes.Type(value = ErrorMessage.class, name = "ERROR"),
-        @JsonSubTypes.Type(value = CoreShutdownMessage.class, name = "CORE_SHUTDOWN")
+        @JsonSubTypes.Type(value = CoreShutdownMessage.class, name = "CORE_SHUTDOWN"),
+        @JsonSubTypes.Type(value = MapListMessage.class, name = "MAP_LIST"),
+        @JsonSubTypes.Type(value = MapDetailsMessage.class, name = "MAP_DETAILS"),
+        @JsonSubTypes.Type(value = MapNotFoundMessage.class, name = "MAP_NOT_FOUND")
 })
 public sealed interface OutgoingMessage
-        permits GameCreatedMessage, GameRejectedMessage, PlayerKilledMessage,
-        EventRejectedMessage, GameEndedMessage, ErrorMessage, CoreShutdownMessage {
+        permits GameCreatedMessage, GameRejectedMessage, PlayerKilledMessage, PlayerMovedMessage,
+        EventRejectedMessage, GameEndedMessage, ErrorMessage, CoreShutdownMessage,
+        MapListMessage, MapDetailsMessage, MapNotFoundMessage {
 }

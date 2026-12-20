@@ -55,8 +55,10 @@ public final class TestBackendClient implements Closeable {
         writer.flush();
     }
 
-    public void createGame(String gameId, List<String> players, Map<String, Integer> teams) throws IOException {
-        ObjectNode message = MAPPER.createObjectNode().put("type", "CREATE_GAME").put("gameId", gameId);
+    public void createGame(String gameId, String map, List<String> players, Map<String, Integer> teams)
+            throws IOException {
+        ObjectNode message = MAPPER.createObjectNode().put("type", "CREATE_GAME").put("gameId", gameId)
+                .put("map", map);
         message.set("players", MAPPER.valueToTree(players));
         message.set("teams", MAPPER.valueToTree(teams));
         sendLine(message.toString());
@@ -65,6 +67,19 @@ public final class TestBackendClient implements Closeable {
     public void killPlayer(String gameId, String target) throws IOException {
         sendLine(MAPPER.createObjectNode()
                 .put("type", "KILL_PLAYER").put("gameId", gameId).put("target", target).toString());
+    }
+
+    public void movePlayer(String gameId, String playerId, String destination) throws IOException {
+        sendLine(MAPPER.createObjectNode().put("type", "MOVE_PLAYER").put("gameId", gameId)
+                .put("playerId", playerId).put("destination", destination).toString());
+    }
+
+    public void listMaps() throws IOException {
+        sendLine("{\"type\":\"LIST_MAPS\"}");
+    }
+
+    public void getMap(String map) throws IOException {
+        sendLine(MAPPER.createObjectNode().put("type", "GET_MAP").put("map", map).toString());
     }
 
     /**

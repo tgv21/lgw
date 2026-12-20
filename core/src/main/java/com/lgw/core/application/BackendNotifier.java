@@ -2,17 +2,19 @@ package com.lgw.core.application;
 
 import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.PlayerId;
-import com.lgw.core.domain.Team;
 import com.lgw.core.game.GameResult;
+import com.lgw.core.game.GameStart;
 import com.lgw.core.game.event.GameEvent;
-import com.lgw.core.game.event.KillPlayerEvent;
+import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.protocol.EventRejectedMessage;
 import com.lgw.core.protocol.GameCreatedMessage;
 import com.lgw.core.protocol.GameEndedMessage;
 import com.lgw.core.protocol.PlayerKilledMessage;
+import com.lgw.core.protocol.PlayerMovedMessage;
 import com.lgw.core.session.GameListener;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -28,16 +30,22 @@ public final class BackendNotifier implements GameListener {
     }
 
     @Override
-    public void onGameStarted(GameId gameId, Map<PlayerId, Team> assignments) {
-        Map<String, String> raw = new LinkedHashMap<>();
-        assignments.forEach((player, team) -> raw.put(player.value(), team.name()));
-        sender.send(new GameCreatedMessage(gameId.value(), raw));
+    public void onGameStarted(GameStart start) {
+        Map<String, String> teams = new LinkedHashMap<>();
+        start.assignments().forEach((player, team) -> teams.put(player.value(), team.name()));
+        Map<String, String> positions = new LinkedHashMap<>();
+        start.positions().forEach((player, place) -> positions.put(player.value(), place));
+        sender.send(new GameCreatedMessage(start.gameId().value(), start.mapName(), teams, positions));
     }
 
     @Override
-    public void onEventAccepted(GameId gameId, GameEvent event) {
-        switch (event) {
-            case KillPlayerEvent kill -> sender.send(new PlayerKilledMessage(gameId.value(), kill.target().value()));
+    public void onEventAccepted(GameId gameId, GameEvent event, List<GameUpdate> updates) {
+        for (GameUpdate update : updates) {
+            sender.send(switch (update) {
+                case GameUpdate.PlayerKilled killed -> new PlayerKilledMessage(gameId.value(), killed.player().value());
+                case GameUpdate.PlayerMoved moved ->
+                        new PlayerMovedMessage(gameId.value(), moved.player().value(), moved.from(), moved.to());
+            });
         }
     }
 

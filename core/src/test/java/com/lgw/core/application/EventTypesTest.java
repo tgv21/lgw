@@ -12,4 +12,9 @@ class EventTypesTest {
     void namesTheKillEvent() {
         assertEquals("KILL_PLAYER", EventTypes.of(new KillPlayerEvent(PlayerId.of("p1"))));
     }
+
+    @Test
+    void namesTheMoveEvent() {
+        assertEquals("MOVE_PLAYER", EventTypes.of(new com.lgw.core.game.event.MovePlayerEvent(PlayerId.of("p1"), "a")));
+    }
 }

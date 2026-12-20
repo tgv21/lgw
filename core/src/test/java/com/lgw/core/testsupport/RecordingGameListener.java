@@ -4,7 +4,9 @@ import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.game.GameResult;
+import com.lgw.core.game.GameStart;
 import com.lgw.core.game.event.GameEvent;
+import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.session.GameListener;
 
 import java.time.Duration;
@@ -23,10 +25,22 @@ public final class RecordingGameListener implements GameListener {
         GameId gameId();
     }
 
-    public record Started(GameId gameId, Map<PlayerId, Team> assignments) implements Notification {
+    public record Started(GameStart start) implements Notification {
+        @Override
+        public GameId gameId() {
+            return start.gameId();
+        }
+
+        public Map<PlayerId, Team> assignments() {
+            return start.assignments();
+        }
+
+        public Map<PlayerId, String> positions() {
+            return start.positions();
+        }
     }
 
-    public record Accepted(GameId gameId, GameEvent event) implements Notification {
+    public record Accepted(GameId gameId, GameEvent event, List<GameUpdate> updates) implements Notification {
     }
 
     public record Rejected(GameId gameId, GameEvent event, String reason) implements Notification {
@@ -42,13 +56,13 @@ public final class RecordingGameListener implements GameListener {
     private final List<Notification> notifications = new ArrayList<>();
 
     @Override
-    public void onGameStarted(GameId gameId, Map<PlayerId, Team> assignments) {
-        record(new Started(gameId, assignments));
+    public void onGameStarted(GameStart start) {
+        record(new Started(start));
     }
 
     @Override
-    public void onEventAccepted(GameId gameId, GameEvent event) {
-        record(new Accepted(gameId, event));
+    public void onEventAccepted(GameId gameId, GameEvent event, List<GameUpdate> updates) {
+        record(new Accepted(gameId, event, updates));
     }
 
     @Override

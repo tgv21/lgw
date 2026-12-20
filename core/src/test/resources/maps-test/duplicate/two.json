@@ -1,0 +1,2 @@
+{"name": "duo", "description": "two places", "nodes": [{"name": "a", "capacity": 2}, {"name": "b", "capacity": 1}],
+ "edges": [["a", "b"]], "spawns": {"2": ["a", "b"]}}

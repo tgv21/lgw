@@ -3,12 +3,14 @@ package com.lgw.core.network;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lgw.core.application.BackendNotifier;
 import com.lgw.core.application.CommandHandler;
-import com.lgw.core.config.ConfigurationValidator;
-import com.lgw.core.game.TeamAssigner;
+import com.lgw.core.map.MapCatalog;
 import com.lgw.core.protocol.CoreShutdownMessage;
 import com.lgw.core.protocol.MessageCodec;
 import com.lgw.core.session.GameManager;
 import com.lgw.core.testsupport.Await;
+import com.lgw.core.testsupport.MutableClock;
+import com.lgw.core.testsupport.TestEngine;
+import com.lgw.core.testsupport.TestMaps;
 import com.lgw.core.testsupport.TestBackendClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,7 +22,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,18 +35,20 @@ class CoreServerIntegrationTest {
 
     private static final List<String> PLAYERS = List.of("p1", "p2", "p3", "p4", "p5");
     private static final Map<String, Integer> TEAMS = Map.of("VILLAGER", 3, "WEREWOLF", 2);
+    private static final MapCatalog MAPS = TestMaps.bundled();
 
     private GameManager manager;
     private BackendLink link;
     private CoreServer server;
+    private MutableClock clock;
     private final List<TestBackendClient> clients = new ArrayList<>();
 
     @BeforeEach
     void setUp() throws IOException {
         link = new BackendLink();
-        manager = new GameManager(new ConfigurationValidator(), new TeamAssigner(new Random(11)),
-                new BackendNotifier(link));
-        server = new CoreServer(0, new MessageCodec(), new CommandHandler(manager), link);
+        clock = new MutableClock();
+        manager = TestEngine.gameManager(MAPS, 11, clock, new BackendNotifier(link));
+        server = new CoreServer(0, new MessageCodec(), new CommandHandler(manager, MAPS), link);
         server.start();
     }
 
@@ -87,7 +90,7 @@ class CoreServerIntegrationTest {
     void playsAWholeGame() throws Exception {
         TestBackendClient backend = connectBackend();
 
-        backend.createGame("g1", PLAYERS, TEAMS);
+        backend.createGame("g1", "village", PLAYERS, TEAMS);
         JsonNode created = backend.receive("GAME_CREATED");
         assertEquals("g1", created.get("gameId").asText());
         assertEquals(5, created.get("assignments").size());
@@ -125,10 +128,59 @@ class CoreServerIntegrationTest {
     }
 
     @Test
+    void movesAPlayerOnTheMap() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "village", PLAYERS, TEAMS);
+        JsonNode created = backend.receive("GAME_CREATED");
+        assertEquals("village", created.get("map").asText());
+        assertEquals(5, created.get("positions").size());
+        String player = "p1";
+        String from = created.get("positions").get(player).asText();
+        String to = MAPS.find("village").orElseThrow().graph().neighbours(from).iterator().next();
+
+        backend.movePlayer("g1", player, to);
+
+        JsonNode moved = backend.receive("PLAYER_MOVED");
+        assertEquals("g1", moved.get("gameId").asText());
+        assertEquals(player, moved.get("playerId").asText());
+        assertEquals(from, moved.get("from").asText());
+        assertEquals(to, moved.get("to").asText());
+
+        backend.movePlayer("g1", player, from);
+        JsonNode rejected = backend.receive("EVENT_REJECTED");
+        assertEquals("MOVE_PLAYER", rejected.get("eventType").asText());
+        assertEquals("player p1 can move again in 5000 ms", rejected.get("reason").asText());
+
+        clock.advance(java.time.Duration.ofSeconds(5));
+        backend.movePlayer("g1", player, from);
+        assertEquals(from, backend.receive("PLAYER_MOVED").get("to").asText());
+    }
+
+    @Test
+    void answersMapQueries() throws Exception {
+        TestBackendClient backend = connectBackend();
+
+        backend.listMaps();
+        JsonNode list = backend.receive("MAP_LIST");
+        List<String> names = new ArrayList<>();
+        list.get("maps").forEach(map -> names.add(map.get("name").asText()));
+        assertEquals(List.of("hamlet", "village"), names);
+
+        backend.getMap("village");
+        JsonNode details = backend.receive("MAP_DETAILS");
+        assertEquals("village", details.get("name").asText());
+        assertEquals(8, details.get("nodes").size());
+        assertEquals(8, details.get("spawns").get("8").size());
+
+        backend.getMap("atlantis");
+        assertEquals("unknown map: atlantis", backend.receive("MAP_NOT_FOUND").get("reason").asText());
+    }
+
+    @Test
     void refusesAnIllegalConfiguration() throws Exception {
         TestBackendClient backend = connectBackend();
 
-        backend.createGame("g1", PLAYERS, Map.of("VILLAGER", 3, "WEREWOLF", 1));
+        backend.createGame("g1", "village", PLAYERS, Map.of("VILLAGER", 3, "WEREWOLF", 1));
 
         JsonNode rejected = backend.receive("GAME_REJECTED");
         assertEquals("g1", rejected.get("gameId").asText());
@@ -147,7 +199,7 @@ class CoreServerIntegrationTest {
         backend.sendLine("{\"type\":\"TELEPORT\"}");
         backend.receive("ERROR");
 
-        backend.createGame("g1", PLAYERS, TEAMS);
+        backend.createGame("g1", "village", PLAYERS, TEAMS);
         backend.receive("GAME_CREATED");
     }
 
@@ -157,7 +209,7 @@ class CoreServerIntegrationTest {
 
         backend.sendLine("");
         backend.sendLine("   ");
-        backend.createGame("g1", PLAYERS, TEAMS);
+        backend.createGame("g1", "village", PLAYERS, TEAMS);
 
         backend.receive("GAME_CREATED");
     }
@@ -171,7 +223,7 @@ class CoreServerIntegrationTest {
         assertEquals(CoreServer.ALREADY_CONNECTED, intruder.receive("ERROR").get("reason").asText());
         assertTrue(intruder.isClosedByPeer());
         // The legitimate backend is unaffected.
-        backend.createGame("g1", PLAYERS, TEAMS);
+        backend.createGame("g1", "village", PLAYERS, TEAMS);
         backend.receive("GAME_CREATED");
     }
 
@@ -183,14 +235,14 @@ class CoreServerIntegrationTest {
 
         TestBackendClient second = connectBackend();
 
-        second.createGame("g1", PLAYERS, TEAMS);
+        second.createGame("g1", "village", PLAYERS, TEAMS);
         second.receive("GAME_CREATED");
     }
 
     @Test
     void gamesKeepRunningWhileNoBackendIsConnected() throws Exception {
         TestBackendClient first = connectBackend();
-        first.createGame("g1", PLAYERS, TEAMS);
+        first.createGame("g1", "village", PLAYERS, TEAMS);
         first.receive("GAME_CREATED");
         first.close();
         Await.until("backend detached", () -> !server.hasBackend());
@@ -207,7 +259,7 @@ class CoreServerIntegrationTest {
         TestBackendClient backend = connectBackend();
         int gameCount = 10;
         for (int i = 0; i < gameCount; i++) {
-            backend.createGame("game" + i, List.of("a" + i, "b" + i), Map.of("VILLAGER", 1, "WEREWOLF", 1));
+            backend.createGame("game" + i, "village", List.of("a" + i, "b" + i), Map.of("VILLAGER", 1, "WEREWOLF", 1));
         }
         List<String> created = new ArrayList<>();
         for (int i = 0; i < gameCount; i++) {
@@ -271,7 +323,7 @@ class CoreServerIntegrationTest {
     void failsToStartOnABusyPort() throws Exception {
         try (ServerSocket busy = new ServerSocket(0);
              CoreServer other = new CoreServer(busy.getLocalPort(), new MessageCodec(),
-                     new CommandHandler(manager), new BackendLink())) {
+                     new CommandHandler(manager, MAPS), new BackendLink())) {
             assertThrows(IOException.class, other::start);
         }
     }
@@ -308,7 +360,7 @@ class CoreServerIntegrationTest {
 
     @Test
     void cannotAwaitANeverStartedServer() throws IOException {
-        try (CoreServer notStarted = new CoreServer(0, new MessageCodec(), new CommandHandler(manager),
+        try (CoreServer notStarted = new CoreServer(0, new MessageCodec(), new CommandHandler(manager, MAPS),
                 new BackendLink())) {
             assertThrows(IllegalStateException.class, notStarted::awaitTermination);
         }
@@ -322,7 +374,7 @@ class CoreServerIntegrationTest {
     @Test
     void rejectsInvalidSettings() {
         MessageCodec codec = new MessageCodec();
-        CommandHandler handler = new CommandHandler(manager);
+        CommandHandler handler = new CommandHandler(manager, MAPS);
         assertThrows(IllegalArgumentException.class, () -> new CoreServer(-1, codec, handler, link));
         assertThrows(IllegalArgumentException.class, () -> new CoreServer(65536, codec, handler, link));
         assertThrows(NullPointerException.class, () -> new CoreServer(0, null, handler, link));
@@ -332,7 +384,7 @@ class CoreServerIntegrationTest {
 
     @Test
     void reportsNoPortBeforeStart() throws IOException {
-        try (CoreServer notStarted = new CoreServer(0, new MessageCodec(), new CommandHandler(manager),
+        try (CoreServer notStarted = new CoreServer(0, new MessageCodec(), new CommandHandler(manager, MAPS),
                 new BackendLink())) {
             assertThrows(IllegalStateException.class, notStarted::port);
         }

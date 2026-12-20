@@ -1,0 +1,35 @@
+{
+  "name": "village",
+  "description": "A village around its square, between the forest and the river. 2 to 8 players.",
+  "nodes": [
+    {"name": "square", "capacity": 6},
+    {"name": "church", "capacity": 3},
+    {"name": "tavern", "capacity": 4},
+    {"name": "mill", "capacity": 2},
+    {"name": "farm", "capacity": 3},
+    {"name": "forest", "capacity": 3},
+    {"name": "river", "capacity": 2},
+    {"name": "cemetery", "capacity": 2}
+  ],
+  "edges": [
+    ["square", "church"],
+    ["square", "tavern"],
+    ["square", "farm"],
+    ["square", "mill"],
+    ["church", "cemetery"],
+    ["tavern", "forest"],
+    ["farm", "mill"],
+    ["mill", "river"],
+    ["forest", "river"],
+    ["forest", "cemetery"]
+  ],
+  "spawns": {
+    "2": ["church", "farm"],
+    "3": ["church", "tavern", "farm"],
+    "4": ["church", "tavern", "farm", "mill"],
+    "5": ["church", "tavern", "farm", "mill", "forest"],
+    "6": ["church", "tavern", "farm", "mill", "forest", "river"],
+    "7": ["church", "tavern", "farm", "mill", "forest", "river", "cemetery"],
+    "8": ["square", "church", "tavern", "farm", "mill", "forest", "river", "cemetery"]
+  }
+}
