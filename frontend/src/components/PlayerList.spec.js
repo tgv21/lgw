@@ -5,7 +5,7 @@ import PlayerList from './PlayerList.vue'
 const game = {
   status: 'RUNNING',
   players: [
-    { id: 'alice', name: 'Alice', team: 'WEREWOLF', alive: true, position: 'barn' },
+    { id: 'alice', name: 'Alice', avatarUrl: 'https://cdn/alice.png', team: 'WEREWOLF', alive: true, position: 'barn' },
     { id: 'bob', name: 'Bob', team: null, alive: true, position: 'well' },
     { id: 'carol', name: 'Carol', team: null, alive: false, position: null },
   ],
@@ -19,6 +19,8 @@ describe('PlayerList', () => {
     expect(list.find('[data-player="alice"]').text()).toContain('(toi)')
     expect(list.find('[data-player="bob"]').text()).toContain('Rôle inconnu')
     expect(list.find('[data-player="carol"]').text()).toContain('mort')
+    expect(list.find('[data-player="alice"] img').attributes('src')).toBe('https://cdn/alice.png')
+    expect(list.find('[data-player="bob"] img').exists()).toBe(false)
   })
 
   it('kills after a confirmation, only living others', async () => {

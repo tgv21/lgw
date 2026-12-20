@@ -1,7 +1,7 @@
 <script setup>
 // The map of a game: places (circles sized by capacity), paths, and the living players on each place.
 // The places where the player can go are highlighted; clicking one asks to move there.
-import { computed } from 'vue'
+import { computed, reactive } from 'vue'
 import { layoutGraph } from '../lib/layout.js'
 import { canMoveTo, initials, neighbours, occupants, playerHue } from '../lib/game.js'
 
@@ -54,10 +54,16 @@ const paths = computed(() =>
   }),
 )
 
+/** Radius of a player's token on the map. */
+const TOKEN_R = 18
+
+/** Players whose avatar could not be loaded: their initials are shown instead. */
+const brokenAvatars = reactive(new Set())
+
 /** Tokens of the players on a place, on a small circle inside it. */
 function tokens(place) {
   const count = place.here.length
-  const ring = count <= 1 ? 0 : Math.min(place.r - 18, 10 + count * 4)
+  const ring = count <= 1 ? 0 : Math.min(place.r - TOKEN_R - 2, 12 + count * 5)
   return place.here.map((player, i) => {
     const angle = (2 * Math.PI * i) / Math.max(count, 1) - Math.PI / 2
     return {
@@ -66,6 +72,7 @@ function tokens(place) {
       y: place.y + ring * Math.sin(angle),
       hue: playerHue(player.id),
       label: initials(player.name || player.id),
+      avatar: player.avatarUrl && !brokenAvatars.has(player.id) ? player.avatarUrl : null,
       isMe: player.id === props.meId,
     }
   })
@@ -89,6 +96,10 @@ function onPlaceClick(place) {
         <feGaussianBlur stdDeviation="6" result="blur" />
         <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
       </filter>
+      <!-- Round crop of the avatars, relative to each image's box. -->
+      <clipPath id="avatar-clip" clipPathUnits="objectBoundingBox">
+        <circle cx="0.5" cy="0.5" r="0.5" />
+      </clipPath>
     </defs>
 
     <line
@@ -130,16 +141,29 @@ function onPlaceClick(place) {
         class="text-[15px] font-semibold"
       >{{ place.here.length }}/{{ place.capacity }}</text>
 
-      <g v-for="token in tokens(place)" :key="token.player.id">
+      <g v-for="token in tokens(place)" :key="token.player.id" :data-token="token.player.id">
+        <title>{{ token.player.name }}{{ token.isMe ? ' (toi)' : '' }}</title>
+        <circle :cx="token.x" :cy="token.y" :r="TOKEN_R" :fill="`hsl(${token.hue} 45% 38%)`" />
+        <image
+          v-if="token.avatar"
+          :href="token.avatar"
+          :x="token.x - TOKEN_R" :y="token.y - TOKEN_R"
+          :width="TOKEN_R * 2" :height="TOKEN_R * 2"
+          clip-path="url(#avatar-clip)"
+          preserveAspectRatio="xMidYMid slice"
+          class="pointer-events-none"
+          @error="brokenAvatars.add(token.player.id)"
+        />
+        <text v-else :x="token.x" :y="token.y + 5" text-anchor="middle" class="pointer-events-none fill-white text-[13px] font-bold">
+          {{ token.label }}
+        </text>
+        <!-- Ring on top of the avatar: gold for the player, dark for the others. -->
         <circle
-          :cx="token.x" :cy="token.y" r="15"
-          :fill="`hsl(${token.hue} 45% 38%)`"
+          :cx="token.x" :cy="token.y" :r="TOKEN_R"
+          fill="none"
           :stroke="token.isMe ? '#f5c46b' : '#070a14'"
           :stroke-width="token.isMe ? 3 : 2"
         />
-        <text :x="token.x" :y="token.y + 5" text-anchor="middle" class="pointer-events-none fill-white text-[12px] font-bold">
-          {{ token.label }}
-        </text>
       </g>
     </g>
   </svg>
