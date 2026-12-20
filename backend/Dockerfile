@@ -22,7 +22,11 @@ USER lgw
 # Where the core is (the backend keeps retrying until it answers), and the HTTP port.
 ENV CORE_SOCKET_HOST=core \
     LGW_CORE_PORT=9000 \
-    BACKEND_PORT=8080
+    BACKEND_PORT=8080 \
+    SERVER_FORWARD_HEADERS_STRATEGY=native
+# native: Tomcat takes the client's scheme from X-Forwarded-Proto, from proxies on private networks only
+# (the frontend's nginx). Behind HTTPS, the backend then builds https:// Discord redirect URIs and secure
+# cookies.
 # Also read from the environment: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, FRONTEND_URL,
 # SPRING_PROFILES_ACTIVE (dev: no Discord, dev login).
 EXPOSE 8080

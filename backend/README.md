@@ -60,7 +60,9 @@ docker run -p 8080:8080 -e CORE_SOCKET_HOST=core -e LGW_CORE_PORT=9000 \
 ```
 
 The image builds the jar itself (Maven stage), then runs it on a JRE as a non-root user; it is healthy
-once `/actuator/health` answers `UP`. The configuration comes from the environment (table above, plus
+once `/actuator/health` answers `UP`. Behind a proxy (the frontend's nginx, HTTPS in front of it), it
+trusts `X-Forwarded-Proto` from private networks (`SERVER_FORWARD_HEADERS_STRATEGY=native`), so the Discord
+redirect URI follows the scheme the browser used. The configuration comes from the environment (table above, plus
 `LGW_CORE_PORT` and `SPRING_PROFILES_ACTIVE`); `backend/.env` is not copied into the image. The whole
 project runs with `docker compose up` from the repository root.
 
