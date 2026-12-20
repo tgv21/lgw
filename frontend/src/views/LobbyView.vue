@@ -80,6 +80,12 @@ function changeTeam(team, delta) {
   run(() => api.updateLobby(props.id, lobby.value.map, teams))
 }
 
+const statusText = {
+  STARTING: 'La partie démarre…',
+  STARTED: 'La partie a commencé.',
+  CLOSED: 'La partie est terminée : ce salon est fermé.',
+}
+
 const teamNames = computed(() => {
   const names = new Set(Object.keys(TEAMS))
   Object.keys(lobby.value?.teams ?? {}).forEach((t) => names.add(t))
@@ -163,8 +169,8 @@ const teamNames = computed(() => {
           <p v-else-if="isMember" class="text-sm text-slate-400">En attente de l'hôte…</p>
         </template>
         <template v-else>
-          <p class="text-sm text-slate-300">{{ lobby.status === 'STARTING' ? 'La partie démarre…' : 'La partie a commencé.' }}</p>
-          <RouterLink v-if="lobby.gameId" :to="{ name: 'game', params: { id: lobby.gameId } }" class="btn-primary w-full">Voir la partie</RouterLink>
+          <p class="text-sm text-slate-300">{{ statusText[lobby.status] }}</p>
+          <RouterLink v-if="lobby.gameId" :to="{ name: 'game', params: { id: lobby.gameId } }" class="btn-primary w-full">{{ lobby.status === 'CLOSED' ? 'Voir le résultat' : 'Voir la partie' }}</RouterLink>
         </template>
       </div>
     </aside>
