@@ -12,20 +12,24 @@ Backend of Loup Garou World: accounts, games, persistence, and gateway between t
 
 Requirements: JDK 25+ and Maven 3.9+ (or the wrapper: `./mvnw`, `.\mvnw.cmd` on Windows, which downloads Maven).
 
-```bash
-export DISCORD_CLIENT_ID=...       # from https://discord.com/developers/applications
-export DISCORD_CLIENT_SECRET=...
+The Discord credentials go in `backend/.env` (ignored by git), read at startup when the backend runs
+from `backend/`:
 
+```bash
+cp .env.example .env               # then fill in DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET
+                                   # from https://discord.com/developers/applications → your app → OAuth2
 mvn spring-boot:run -Dspring-boot.run.arguments=9000
 # or
 mvn package && java -jar target/lgw-backend-0.0.1-SNAPSHOT.jar 9000
 ```
 
+Environment variables of the same name win over `.env` (e.g. on a server).
+
 **PowerShell**: quote every `-D...` argument, or PowerShell splits it at the first dot
 (`Unknown lifecycle phase ".run.arguments=..."`):
 
 ```powershell
-$env:DISCORD_CLIENT_ID = "..."; $env:DISCORD_CLIENT_SECRET = "..."
+Copy-Item .env.example .env        # then fill it in
 mvn spring-boot:run "-Dspring-boot.run.arguments=9000"
 ```
 
@@ -43,8 +47,9 @@ yet: it keeps retrying in the background.
 | `FRONTEND_URL`          | `http://localhost:5173` | Redirect after login, allowed CORS origin |
 | `CORE_SOCKET_HOST`      | `localhost`             | Host of the core                          |
 
-In the Discord developer portal, add the redirect URI
-`http://localhost:8080/login/oauth2/code/discord` (adapt host and port).
+In the Discord developer portal (OAuth2 → Redirects), add the redirect URI
+`http://localhost:5173/login/oauth2/code/discord` when logging in through the frontend (Vite proxy),
+and `http://localhost:8080/login/oauth2/code/discord` to log in on the backend directly (adapt host and port).
 
 ## Authentication flow
 
