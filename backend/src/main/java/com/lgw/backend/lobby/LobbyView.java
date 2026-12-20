@@ -1,0 +1,41 @@
+package com.lgw.backend.lobby;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * State of a lobby, as returned by the REST API.
+ *
+ * @param id          lobby id
+ * @param status      waiting for players, starting, or started
+ * @param hostId      id of the member who chooses the map and the teams and starts the game
+ * @param map         name of the map set to play on
+ * @param teams       number of players per team; the default composition unless {@code customTeams}
+ * @param customTeams {@code true} if the host chose the teams, {@code false} if they follow the number of players
+ * @param members     players in the lobby, in order of arrival
+ * @param problems    what prevents the game from starting (wrong number of players for the map…); empty when
+ *                    the host can start it
+ * @param gameId      the game, once started
+ * @param createdAt   creation time
+ */
+public record LobbyView(
+        String id,
+        LobbyStatus status,
+        String hostId,
+        String map,
+        Map<String, Integer> teams,
+        boolean customTeams,
+        List<Member> members,
+        List<String> problems,
+        String gameId,
+        Instant createdAt) {
+
+    /**
+     * @param id        Discord id
+     * @param name      Discord display name
+     * @param avatarUrl Discord avatar, or {@code null}
+     */
+    public record Member(String id, String name, String avatarUrl) {
+    }
+}

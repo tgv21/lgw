@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.lgw.backend.auth.CurrentUserArgumentResolver;
 import com.lgw.backend.core.CoreSocketClient;
 import com.lgw.backend.map.MapService;
 import java.nio.file.Path;
@@ -34,6 +35,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultMatcher;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -259,6 +262,67 @@ class GameEndToEndTest {
     }
 
     @Test
+    @Order(6)
+    void playersGatherInALobbyThenPlayAsThemselves() throws Exception {
+        // 1. Alice creates a lobby, Bob and Carol join; only the host starts.
+        JsonNode lobby = asUser(post("/api/lobbies"), "alice", "Alice")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"map\":\"hamlet\"}")
+                .andReturnJson(status().isCreated());
+        String lobbyId = lobby.get("id").asString();
+        assertThat(strings(lobby.get("problems"))).isNotEmpty(); // alone
+        asUser(post("/api/lobbies/{id}/join", lobbyId), "bob", "Bob").andReturnJson(status().isOk());
+        JsonNode ready = asUser(post("/api/lobbies/{id}/join", lobbyId), "carol", "Carol")
+                .andReturnJson(status().isOk());
+        assertThat(ready.get("problems")).isEmpty();
+        assertThat(ready.get("teams").get("WEREWOLF").asInt()).isEqualTo(1);
+        asUser(post("/api/lobbies/{id}/start", lobbyId), "bob", "Bob").andReturnJson(status().isForbidden());
+
+        JsonNode started = asUser(post("/api/lobbies/{id}/start", lobbyId), "alice", "Alice")
+                .andReturnJson(status().isOk());
+        assertThat(started.get("status").asString()).isEqualTo("STARTED");
+        String gameId = started.get("gameId").asString();
+
+        // 2. Each player sees their own team only, and the names of the others.
+        Map<String, String> teams = new java.util.HashMap<>();
+        for (String id : List.of("alice", "bob", "carol")) {
+            JsonNode game = asUser(get("/api/games/{id}", gameId), id, null).andReturnJson(status().isOk());
+            List<String> seen = new ArrayList<>();
+            game.get("players").forEach(player -> {
+                if (!player.get("team").isNull()) {
+                    seen.add(player.get("id").asString());
+                }
+            });
+            assertThat(seen).containsExactly(id);
+            teams.put(id, player(game, id).get("team").asString());
+            assertThat(player(game, "alice").get("name").asString()).isEqualTo("Alice");
+        }
+        String werewolf = teams.entrySet().stream().filter(e -> e.getValue().equals("WEREWOLF"))
+                .map(Map.Entry::getKey).findFirst().orElseThrow();
+        List<String> villagers = teams.keySet().stream().filter(id -> !id.equals(werewolf)).sorted().toList();
+
+        // 3. A player moves themselves only (the well is next to every spawn point of the hamlet).
+        asUser(post("/api/games/{id}/moves", gameId), "alice", null)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"playerId\":\"bob\",\"destination\":\"well\"}")
+                .andReturnJson(status().isForbidden());
+        JsonNode moved = asUser(post("/api/games/{id}/moves", gameId), "alice", null)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"destination\":\"well\"}")
+                .andReturnJson(status().isOk());
+        assertThat(player(moved, "alice").get("position").asString()).isEqualTo("well");
+
+        // 4. Any living player kills; the dead do not, nobody kills themselves.
+        killAs(gameId, werewolf, villagers.get(0)).andReturnJson(status().isOk());
+        killAs(gameId, villagers.get(0), werewolf).andReturnJson(status().isForbidden());
+        killAs(gameId, villagers.get(1), villagers.get(1)).andReturnJson(status().isConflict());
+        killAs(gameId, villagers.get(1), werewolf).andReturnJson(status().isOk());
+
+        // 5. Villagers win; every team is shown once the game is over.
+        waitForStatus(gameId, "ENDED");
+        JsonNode ended = asUser(get("/api/games/{id}", gameId), villagers.get(1), null).andReturnJson(status().isOk());
+        assertThat(ended.get("winningTeam").asString()).isEqualTo("VILLAGER");
+        assertThat(player(ended, werewolf).get("team").asString()).isEqualTo("WEREWOLF");
+    }
+
+    @Test
     @Order(7)
     void survivesACoreCrashAndReconnects() throws Exception {
         core.kill();
@@ -279,6 +343,45 @@ class GameEndToEndTest {
     }
 
     // --- Helpers ---
+
+    /** A request sent as a player, with the dev login of the {@code dev} profile. */
+    private UserRequest asUser(MockHttpServletRequestBuilder request, String id, String name) {
+        request.header(CurrentUserArgumentResolver.DEV_USER_HEADER, id);
+        if (name != null) {
+            request.header(CurrentUserArgumentResolver.DEV_NAME_HEADER, name);
+        }
+        return new UserRequest(request);
+    }
+
+    private UserRequest killAs(String gameId, String killer, String target) {
+        return asUser(post("/api/games/{id}/kills", gameId), killer, null)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("target", target)));
+    }
+
+    private final class UserRequest {
+        private final MockHttpServletRequestBuilder request;
+
+        UserRequest(MockHttpServletRequestBuilder request) {
+            this.request = request;
+        }
+
+        UserRequest contentType(MediaType type) {
+            request.contentType(type);
+            return this;
+        }
+
+        UserRequest content(String body) {
+            request.content(body);
+            return this;
+        }
+
+        JsonNode andReturnJson(ResultMatcher expected) throws Exception {
+            MvcResult result = mvc.perform(request).andExpect(expected).andReturn();
+            String body = result.getResponse().getContentAsString();
+            return body.isEmpty() ? null : json.readTree(body);
+        }
+    }
 
     private ResultActions postGame(String body) throws Exception {
         return mvc.perform(post("/api/games").contentType(MediaType.APPLICATION_JSON).content(body));

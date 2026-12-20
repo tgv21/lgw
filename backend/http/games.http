@@ -97,3 +97,53 @@ POST {{api}}/games/{{gameId}}/kills
 Content-Type: application/json
 
 { "target": "nobody" }
+
+### ---------------------------------------------------------------------------------------------
+### Lobbies, as players: the dev login names the player with the X-Lgw-Dev-User header.
+@lobbyId = paste-the-id-returned-by-the-lobby-creation
+
+### Alice creates a lobby on the hamlet (default teams: one werewolf per 4 players)
+POST {{api}}/lobbies
+Content-Type: application/json
+X-Lgw-Dev-User: alice
+X-Lgw-Dev-Name: Alice
+
+{ "map": "hamlet" }
+
+### Bob joins
+POST {{api}}/lobbies/{{lobbyId}}/join
+X-Lgw-Dev-User: bob
+X-Lgw-Dev-Name: Bob
+
+### The lobby: members, teams, problems (empty when the host can start)
+GET {{api}}/lobbies/{{lobbyId}}
+X-Lgw-Dev-User: alice
+
+### Alice (host) chooses the teams
+PUT {{api}}/lobbies/{{lobbyId}}/settings
+Content-Type: application/json
+X-Lgw-Dev-User: alice
+
+{ "map": "hamlet", "teams": { "VILLAGER": 1, "WEREWOLF": 1 } }
+
+### Alice starts the game → the lobby gets a gameId
+POST {{api}}/lobbies/{{lobbyId}}/start
+X-Lgw-Dev-User: alice
+
+### The game as Alice sees it: her own team only
+GET {{api}}/games/{{gameId}}
+X-Lgw-Dev-User: alice
+
+### Alice moves herself
+POST {{api}}/games/{{gameId}}/moves
+Content-Type: application/json
+X-Lgw-Dev-User: alice
+
+{ "destination": "well" }
+
+### Bob kills Alice
+POST {{api}}/games/{{gameId}}/kills
+Content-Type: application/json
+X-Lgw-Dev-User: bob
+
+{ "target": "alice" }

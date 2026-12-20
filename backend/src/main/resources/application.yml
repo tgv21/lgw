@@ -1,6 +1,10 @@
 spring:
   application:
     name: lgw-backend
+  # Local secrets (Discord credentials…) in backend/.env, ignored by git: see backend/.env.example.
+  # Read as properties when the backend runs from backend/; real environment variables win over it.
+  config:
+    import: optional:file:.env[.properties]
   security:
     oauth2:
       client:

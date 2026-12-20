@@ -4,6 +4,8 @@ import com.lgw.backend.core.CoreUnavailableException;
 import com.lgw.backend.game.GameExceptions.EventRejectedException;
 import com.lgw.backend.game.GameExceptions.GameNotFoundException;
 import com.lgw.backend.game.GameExceptions.GameRejectedException;
+import com.lgw.backend.game.GameExceptions.NotAllowedException;
+import com.lgw.backend.lobby.LobbyController;
 import com.lgw.backend.map.MapController;
 import com.lgw.backend.map.MapNotFoundException;
 import org.slf4j.Logger;
@@ -13,8 +15,8 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/** Turns game and map errors into {@code application/problem+json} responses. */
-@RestControllerAdvice(assignableTypes = {GameController.class, MapController.class})
+/** Turns game, map and lobby errors (shared ones) into {@code application/problem+json} responses. */
+@RestControllerAdvice(assignableTypes = {GameController.class, MapController.class, LobbyController.class})
 public class GameExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GameExceptionHandler.class);
@@ -32,6 +34,11 @@ public class GameExceptionHandler {
     @ExceptionHandler
     ProblemDetail gameRejected(GameRejectedException e) {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Game configuration rejected by the core", e.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail notAllowed(NotAllowedException e) {
+        return problem(HttpStatus.FORBIDDEN, "Not allowed", e.getMessage());
     }
 
     @ExceptionHandler

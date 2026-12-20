@@ -23,6 +23,13 @@ public final class GameExceptions {
         }
     }
 
+    /** The logged-in user may not do this in the game, e.g. move another player. → 403 */
+    public static class NotAllowedException extends RuntimeException {
+        public NotAllowedException(String reason) {
+            super(reason);
+        }
+    }
+
     /** The core (referee) refused an event, e.g. killing a dead player or moving too far. → 409 */
     public static class EventRejectedException extends RuntimeException {
         public EventRejectedException(String reason) {

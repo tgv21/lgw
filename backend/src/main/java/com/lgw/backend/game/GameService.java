@@ -8,6 +8,7 @@ import com.lgw.backend.core.protocol.CoreEvent;
 import com.lgw.backend.game.GameExceptions.EventRejectedException;
 import com.lgw.backend.game.GameExceptions.GameNotFoundException;
 import com.lgw.backend.game.GameExceptions.GameRejectedException;
+import com.lgw.backend.game.GameExceptions.NotAllowedException;
 import com.lgw.backend.map.GameMap;
 import com.lgw.backend.map.MapService;
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -50,7 +52,8 @@ public class GameService implements CoreEventListener {
 
     private static final Logger log = LoggerFactory.getLogger(GameService.class);
 
-    private record PendingCreation(List<String> players, String createdBy, CompletableFuture<GameView> result) {
+    private record PendingCreation(List<String> players, Map<String, String> names, String createdBy,
+                                   CompletableFuture<GameView> result) {
     }
 
     /**
@@ -98,9 +101,20 @@ public class GameService implements CoreEventListener {
      * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
      */
     public GameView createGame(String map, List<String> players, Map<String, Integer> teams, String createdBy) {
+        return createGame(map, players, teams, createdBy, null);
+    }
+
+    /**
+     * Same as {@link #createGame(String, List, Map, String)}, with the name shown for each player.
+     *
+     * @param names name shown for each player id (Discord display name); may be {@code null}: the ids are shown
+     */
+    public GameView createGame(String map, List<String> players, Map<String, Integer> teams, String createdBy,
+                               Map<String, String> names) {
         String gameId = idGenerator.get();
         CompletableFuture<GameView> result = new CompletableFuture<>();
-        pendingCreations.put(gameId, new PendingCreation(List.copyOf(players), createdBy, result));
+        pendingCreations.put(gameId, new PendingCreation(List.copyOf(players),
+                names == null ? Map.of() : new HashMap<>(names), createdBy, result));
         try {
             sender.send(new CoreCommand.CreateGame(gameId, map, players, teams));
             log.info("Game {} sent to core: map {}, {} players, teams {}", gameId, map, players.size(), teams);
@@ -123,6 +137,30 @@ public class GameService implements CoreEventListener {
      */
     public GameView killPlayer(String gameId, String target) {
         return submitEvent(gameId, CoreEvent.KILL_PLAYER, target, new CoreCommand.KillPlayer(gameId, target));
+    }
+
+    /**
+     * A player kills another one: any living player of the game may kill any other player; the core then
+     * checks the target (known, alive).
+     *
+     * @param killerId the player who kills; {@code null} skips the check (dev tools)
+     * @throws NotAllowedException    if the killer is not a living player of the game
+     * @throws EventRejectedException if the killer targets themselves, or the core refused the kill
+     */
+    public GameView killPlayer(String gameId, String killerId, String target) {
+        if (killerId != null) {
+            Game game = find(gameId);
+            if (!game.hasPlayer(killerId)) {
+                throw new NotAllowedException("you are not a player of this game");
+            }
+            if (!game.isAlive(killerId)) {
+                throw new NotAllowedException("dead players cannot kill");
+            }
+            if (killerId.equals(target)) {
+                throw new EventRejectedException("a player cannot kill themselves");
+            }
+        }
+        return killPlayer(gameId, target);
     }
 
     /**
@@ -223,7 +261,8 @@ public class GameService implements CoreEventListener {
                 maps.findStored(event.map()).orElse(null),
                 pending == null ? null : pending.players(),
                 event.assignments() == null ? Map.of() : event.assignments(),
-                event.positions() == null ? Map.of() : event.positions());
+                event.positions() == null ? Map.of() : event.positions(),
+                pending == null ? null : pending.names());
         games.put(game.id(), game);
         log.info("Game {} started on map {}: teams {}, positions {}",
                 event.gameId(), event.map(), event.assignments(), event.positions());

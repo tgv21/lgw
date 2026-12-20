@@ -40,8 +40,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class GameControllerTest {
 
     private static final GameView RUNNING = new GameView("g1", GameStatus.RUNNING, "hamlet",
-            List.of(new GameView.PlayerView("alice", "VILLAGER", true, "barn"),
-                    new GameView.PlayerView("carol", "WEREWOLF", true, "chapel")),
+            List.of(new GameView.PlayerView("alice", "alice", "VILLAGER", true, "barn"),
+                    new GameView.PlayerView("carol", "carol", "WEREWOLF", true, "chapel")),
             null, null, null, "42", Instant.parse("2026-12-20T12:00:00Z"));
 
     private static final String CREATE_BODY = """
@@ -55,7 +55,10 @@ class GameControllerTest {
     private GameService games;
 
     private static RequestPostProcessor player() {
-        return oauth2Login().attributes(attrs -> attrs.put("id", "42")).attributes(attrs -> attrs.put("sub", "42"));
+        return oauth2Login().attributes(attrs -> {
+            attrs.put("sub", "alice");
+            attrs.put("id", "alice");
+        });
     }
 
     // --- Creation ---
@@ -71,7 +74,9 @@ class GameControllerTest {
                 .andExpect(header().string("Location", "/api/games/g1"))
                 .andExpect(jsonPath("$.id").value("g1"))
                 .andExpect(jsonPath("$.status").value("RUNNING"))
-                .andExpect(jsonPath("$.players[1].team").value("WEREWOLF"))
+                .andExpect(jsonPath("$.players[0].team").value("VILLAGER"))
+                // alice does not see the team of carol while the game runs
+                .andExpect(jsonPath("$.players[1].team").doesNotExist())
                 .andExpect(jsonPath("$.players[1].alive").value(true))
                 .andExpect(jsonPath("$.map").value("hamlet"))
                 .andExpect(jsonPath("$.players[1].position").value("chapel"));
@@ -142,7 +147,7 @@ class GameControllerTest {
 
     @Test
     void killAnswersTheUpdatedGame() throws Exception {
-        when(games.killPlayer("g1", "carol")).thenReturn(RUNNING);
+        when(games.killPlayer("g1", "alice", "carol")).thenReturn(RUNNING);
 
         mvc.perform(post("/api/games/g1/kills").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
@@ -150,12 +155,12 @@ class GameControllerTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value("g1"));
-        verify(games).killPlayer("g1", "carol");
+        verify(games).killPlayer("g1", "alice", "carol");
     }
 
     @Test
     void killRejectedByTheRefereeAnswers409() throws Exception {
-        when(games.killPlayer("g1", "carol")).thenThrow(new EventRejectedException("player is already dead"));
+        when(games.killPlayer("g1", "alice", "carol")).thenThrow(new EventRejectedException("player is already dead"));
 
         mvc.perform(post("/api/games/g1/kills").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
@@ -171,7 +176,7 @@ class GameControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
 
-        verify(games, never()).killPlayer(any(), any());
+        verify(games, never()).killPlayer(any(), any(), any());
     }
 
     // --- Moves ---
@@ -200,6 +205,43 @@ class GameControllerTest {
                                 """))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("chapel is not adjacent to barn"));
+    }
+
+    @Test
+    void theLoggedInPlayerMovesWithoutGivingTheirId() throws Exception {
+        when(games.movePlayer("g1", "alice", "well")).thenReturn(RUNNING);
+
+        mvc.perform(post("/api/games/g1/moves").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"destination":"well"}
+                                """))
+                .andExpect(status().isOk());
+        verify(games).movePlayer("g1", "alice", "well");
+    }
+
+    @Test
+    void movingAnotherPlayerAnswers403() throws Exception {
+        mvc.perform(post("/api/games/g1/moves").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"playerId":"carol","destination":"well"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("you can only move yourself"));
+        verify(games, never()).movePlayer(any(), any(), any());
+    }
+
+    @Test
+    void killNotAllowedAnswers403() throws Exception {
+        when(games.killPlayer("g1", "alice", "carol"))
+                .thenThrow(new GameExceptions.NotAllowedException("dead players cannot kill"));
+
+        mvc.perform(post("/api/games/g1/kills").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"target":"carol"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.title").value("Not allowed"))
+                .andExpect(jsonPath("$.detail").value("dead players cannot kill"));
     }
 
     @Test

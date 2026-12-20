@@ -10,6 +10,7 @@ import com.lgw.backend.core.protocol.CoreEvent;
 import com.lgw.backend.game.GameExceptions.EventRejectedException;
 import com.lgw.backend.game.GameExceptions.GameNotFoundException;
 import com.lgw.backend.game.GameExceptions.GameRejectedException;
+import com.lgw.backend.game.GameExceptions.NotAllowedException;
 import com.lgw.backend.map.GameMap;
 import com.lgw.backend.map.MapService;
 import com.lgw.backend.testsupport.FakeCore;
@@ -95,9 +96,9 @@ class GameServiceTest {
         assertThat(game.createdAt()).isEqualTo(Instant.parse("2026-12-20T12:00:00Z"));
         // Players keep the order of the configuration, with the team and the place given by the core.
         assertThat(game.players()).containsExactly(
-                new GameView.PlayerView("alice", "VILLAGER", true, "barn"),
-                new GameView.PlayerView("bob", "VILLAGER", true, "orchard"),
-                new GameView.PlayerView("carol", "WEREWOLF", true, "chapel"));
+                new GameView.PlayerView("alice", "alice", "VILLAGER", true, "barn"),
+                new GameView.PlayerView("bob", "bob", "VILLAGER", true, "orchard"),
+                new GameView.PlayerView("carol", "carol", "WEREWOLF", true, "chapel"));
         assertThat(service.getGame("g1")).isEqualTo(game);
     }
 
@@ -200,7 +201,41 @@ class GameServiceTest {
         assertThatThrownBy(() -> service.getGameMap("nope")).isInstanceOf(GameNotFoundException.class);
     }
 
+    @Test
+    void playersAreShownWithTheGivenNamesOrTheirId() {
+        coreAcceptsEverything();
+
+        GameView game = service.createGame(MAP, PLAYERS, TEAMS, "alice", Map.of("alice", "Alice", "bob", "Bob"));
+
+        assertThat(game.players()).extracting(GameView.PlayerView::name).containsExactly("Alice", "Bob", "carol");
+    }
+
     // --- Kills ---
+    @Test
+    void aLivingPlayerKillsAnotherPlayer() {
+        GameView game = startGame();
+
+        GameView afterKill = service.killPlayer(game.id(), "carol", "bob");
+
+        assertThat(core.commands).last().isEqualTo(new CoreCommand.KillPlayer("g1", "bob"));
+        assertThat(afterKill.players()).contains(new GameView.PlayerView("bob", "bob", "VILLAGER", false, null));
+    }
+
+    @Test
+    void onlyLivingPlayersOfTheGameKillAndNotThemselves() {
+        GameView game = startGame();
+        service.killPlayer(game.id(), "carol", "bob");
+        int sent = core.commands.size();
+
+        assertThatThrownBy(() -> service.killPlayer(game.id(), "mallory", "alice"))
+                .isInstanceOf(NotAllowedException.class).hasMessage("you are not a player of this game");
+        assertThatThrownBy(() -> service.killPlayer(game.id(), "bob", "alice"))
+                .isInstanceOf(NotAllowedException.class).hasMessage("dead players cannot kill");
+        assertThatThrownBy(() -> service.killPlayer(game.id(), "alice", "alice"))
+                .isInstanceOf(EventRejectedException.class).hasMessage("a player cannot kill themselves");
+        assertThat(core.commands).hasSize(sent);
+    }
+
 
     @Test
     void killSendsTheEventAndTheDeadPlayerLeavesTheMap() {
@@ -209,7 +244,7 @@ class GameServiceTest {
         GameView afterKill = service.killPlayer(game.id(), "bob");
 
         assertThat(core.commands).last().isEqualTo(new CoreCommand.KillPlayer("g1", "bob"));
-        assertThat(afterKill.players()).contains(new GameView.PlayerView("bob", "VILLAGER", false, null));
+        assertThat(afterKill.players()).contains(new GameView.PlayerView("bob", "bob", "VILLAGER", false, null));
         assertThat(afterKill.status()).isEqualTo(GameStatus.RUNNING);
     }
 
@@ -260,7 +295,7 @@ class GameServiceTest {
                     .hasCauseInstanceOf(EventRejectedException.class)
                     .hasMessageContaining("protected tonight");
             assertThat(killCarol.get(1, TimeUnit.SECONDS).players())
-                    .contains(new GameView.PlayerView("carol", "WEREWOLF", false, null));
+                    .contains(new GameView.PlayerView("carol", "carol", "WEREWOLF", false, null));
         }
     }
 
@@ -273,7 +308,7 @@ class GameServiceTest {
         GameView afterMove = service.movePlayer(game.id(), "alice", "well");
 
         assertThat(core.commands).last().isEqualTo(new CoreCommand.MovePlayer("g1", "alice", "well"));
-        assertThat(afterMove.players()).contains(new GameView.PlayerView("alice", "VILLAGER", true, "well"));
+        assertThat(afterMove.players()).contains(new GameView.PlayerView("alice", "alice", "VILLAGER", true, "well"));
         assertThat(service.getGame(game.id()).players().getFirst().position()).isEqualTo("well");
     }
 
@@ -324,7 +359,7 @@ class GameServiceTest {
                     .hasCauseInstanceOf(EventRejectedException.class)
                     .hasMessageContaining("too soon");
             assertThat(kill.get(1, TimeUnit.SECONDS).players())
-                    .contains(new GameView.PlayerView("carol", "WEREWOLF", false, null));
+                    .contains(new GameView.PlayerView("carol", "carol", "WEREWOLF", false, null));
         }
     }
 

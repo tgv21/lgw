@@ -1,0 +1,88 @@
+package com.lgw.backend.lobby;
+
+import com.lgw.backend.auth.CurrentUser;
+import com.lgw.backend.auth.DiscordUser;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import java.net.URI;
+import java.util.List;
+import java.util.Map;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Lobbies, where players gather before a game. Every endpoint needs a logged-in player (401 otherwise).
+ *
+ * <ul>
+ *   <li>{@code POST /api/lobbies}: creates a lobby, the player becomes its host → 201</li>
+ *   <li>{@code GET /api/lobbies}, {@code GET /api/lobbies/{id}}: the lobbies, with what prevents the start</li>
+ *   <li>{@code POST /api/lobbies/{id}/join}, {@code POST /api/lobbies/{id}/leave}</li>
+ *   <li>{@code PUT /api/lobbies/{id}/settings}: the host changes the map and the teams</li>
+ *   <li>{@code POST /api/lobbies/{id}/start}: the host starts the game through the core</li>
+ * </ul>
+ */
+@RestController
+@RequestMapping("/api/lobbies")
+public class LobbyController {
+
+    /**
+     * @param map   name of the map set (see {@code GET /api/maps})
+     * @param teams number of players per team; omitted or {@code null}: one werewolf per 4 players
+     */
+    public record SettingsRequest(@NotBlank String map, Map<@NotBlank String, @NotNull Integer> teams) {
+    }
+
+    private final LobbyService lobbies;
+
+    public LobbyController(LobbyService lobbies) {
+        this.lobbies = lobbies;
+    }
+
+    @PostMapping
+    public ResponseEntity<LobbyView> create(@Valid @RequestBody SettingsRequest request,
+                                            @CurrentUser DiscordUser user) {
+        LobbyView lobby = lobbies.create(user, request.map(), request.teams());
+        return ResponseEntity.created(URI.create("/api/lobbies/" + lobby.id())).body(lobby);
+    }
+
+    @GetMapping
+    public List<LobbyView> list(@CurrentUser DiscordUser user) {
+        return lobbies.list();
+    }
+
+    @GetMapping("/{lobbyId}")
+    public LobbyView get(@PathVariable String lobbyId, @CurrentUser DiscordUser user) {
+        return lobbies.get(lobbyId);
+    }
+
+    @PostMapping("/{lobbyId}/join")
+    public LobbyView join(@PathVariable String lobbyId, @CurrentUser DiscordUser user) {
+        return lobbies.join(lobbyId, user);
+    }
+
+    /** 200 with the lobby, or 204 if the last member left and the lobby was deleted. */
+    @PostMapping("/{lobbyId}/leave")
+    public ResponseEntity<LobbyView> leave(@PathVariable String lobbyId, @CurrentUser DiscordUser user) {
+        return lobbies.leave(lobbyId, user)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @PutMapping("/{lobbyId}/settings")
+    public LobbyView settings(@PathVariable String lobbyId, @Valid @RequestBody SettingsRequest request,
+                              @CurrentUser DiscordUser user) {
+        return lobbies.updateSettings(lobbyId, user, request.map(), request.teams());
+    }
+
+    @PostMapping("/{lobbyId}/start")
+    public LobbyView start(@PathVariable String lobbyId, @CurrentUser DiscordUser user) {
+        return lobbies.start(lobbyId, user);
+    }
+}
