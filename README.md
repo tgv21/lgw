@@ -27,10 +27,28 @@ Everything runs on Docker (`docker-compose.yml`).
 
 ## Getting started
 
+Requirement: Docker (Docker Desktop on Windows / macOS). Nothing else: each image builds its
+subproject itself (Maven, npm).
+
 ```bash
-cp .env.example .env
-docker compose up -d
+cp .env.example .env                     # ports, backend profile
+cp backend/.env.example backend/.env     # Discord credentials (DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET)
+docker compose up --build -d             # core, then backend, then frontend
 ```
+
+Then open http://localhost:5173. Each service starts once the previous one is healthy
+(`docker compose ps` shows it). In the Discord developer portal (OAuth2 → Redirects), the redirect URI
+is `http://localhost:5173/login/oauth2/code/discord`.
+
+Without Discord: `SPRING_PROFILES_ACTIVE=dev` in `.env`, then log in with any player name (one browser
+tab per player).
+
+```bash
+docker compose logs -f backend           # logs of a service
+docker compose down                      # stop everything
+```
+
+The games are in the backend's memory: restarting the backend (or `down`) forgets them.
 
 ## Contributing
 

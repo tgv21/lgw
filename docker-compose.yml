@@ -1,12 +1,64 @@
-# Loup Garou World orchestration.
-# The core / backend / frontend services will be enabled once their Dockerfile exists
-# (each Dockerfile lives in its own subproject).
+# Loup Garou World orchestration: core, then backend, then frontend.
+#
+#   cp .env.example .env                    # ports, profile
+#   cp backend/.env.example backend/.env    # Discord credentials (not needed with the dev profile)
+#   docker compose up --build               # → http://localhost:5173
+#
+# Each service waits for the previous one to be healthy (see the HEALTHCHECK of each Dockerfile).
 
 name: lgw
 
 services:
+  core:
+    build: ./core
+    environment:
+      CORE_SOCKET_PORT: ${CORE_SOCKET_PORT:-9000}
+    # Only the backend talks to the core: the port stays inside the network.
+    expose:
+      - "${CORE_SOCKET_PORT:-9000}"
+    restart: unless-stopped
+    networks:
+      - lgw
+
+  backend:
+    build: ./backend
+    depends_on:
+      core:
+        condition: service_healthy
+    # Discord credentials: the same backend/.env as when the backend runs outside Docker.
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      CORE_SOCKET_HOST: core
+      LGW_CORE_PORT: ${CORE_SOCKET_PORT:-9000}
+      # Where the browser lands after the Discord login.
+      FRONTEND_URL: http://localhost:${FRONTEND_PORT:-5173}
+      # Empty: Discord login. "dev": no Discord, dev login (one browser tab per player).
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    restart: unless-stopped
+    networks:
+      - lgw
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend:8080
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    restart: unless-stopped
+    networks:
+      - lgw
+
+  # Not used by the backend yet: only started with `docker compose --profile db up`.
   db:
     image: postgres:16-alpine
+    profiles: ["db"]
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-lgw}
@@ -18,32 +70,6 @@ services:
       - db-data:/var/lib/postgresql/data
     networks:
       - lgw
-
-  # core:
-  #   build: ./core
-  #   expose:
-  #     - "${CORE_SOCKET_PORT:-9000}"
-  #   networks:
-  #     - lgw
-
-  # backend:
-  #   build: ./backend
-  #   depends_on:
-  #     - db
-  #     - core
-  #   ports:
-  #     - "${BACKEND_PORT:-8080}:8080"
-  #   networks:
-  #     - lgw
-
-  # frontend:
-  #   build: ./frontend
-  #   depends_on:
-  #     - backend
-  #   ports:
-  #     - "${FRONTEND_PORT:-5173}:80"
-  #   networks:
-  #     - lgw
 
 volumes:
   db-data:
