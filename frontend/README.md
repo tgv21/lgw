@@ -47,6 +47,19 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
 
 The interface only avoids sending what would be refused; the backend and the core decide.
 
+## Docker
+
+```bash
+docker build -t lgw-frontend .
+docker run -p 5173:80 -e BACKEND_URL=http://backend:8080 lgw-frontend
+```
+
+The image builds the app (Node stage), then serves `dist/` with nginx
+([`docker/default.conf.template`](docker/default.conf.template)): unknown paths fall back to
+`index.html`, and `/api`, `/oauth2`, `/login/oauth2` go to `BACKEND_URL` with the browser's Host
+header, like the Vite proxy. So the Discord redirect URI stays `http://localhost:5173/login/oauth2/code/discord`.
+The whole project runs with `docker compose up` from the repository root.
+
 ## Build and tests
 
 ```bash

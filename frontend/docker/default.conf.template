@@ -1,0 +1,49 @@
+# nginx of the frontend image: serves the built app, and forwards the backend's paths to it, like the
+# Vite proxy in dev. ${BACKEND_URL} is replaced at startup (nginx image templates).
+
+# Scheme the browser used: the one given by a proxy in front (HTTPS on a server), else this one's.
+map $http_x_forwarded_proto $browser_scheme {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
+# Port the browser used: the one given by a proxy in front, else the one of the Host header
+# (localhost:5173 → 5173). Empty (header not sent): the backend takes the default port of the scheme.
+# Without it, the backend would replace the port of the Host header by the default one (80).
+map $http_host $host_port {
+    "~:(?<port>[0-9]+)$" $port;
+    default            "";
+}
+map $http_x_forwarded_port $browser_port {
+    default $http_x_forwarded_port;
+    ""      $host_port;
+}
+
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    # Backend: REST API, Discord login and its callback. The Host header the browser sent is kept
+    # ($http_host, e.g. localhost:5173), so the backend builds the Discord redirect URI on this origin:
+    # http://localhost:5173/login/oauth2/code/discord, or https://your.domain/… behind HTTPS.
+    location ~ ^/(api|oauth2|login/oauth2)(/|$) {
+        proxy_pass ${BACKEND_URL};
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $browser_scheme;
+        proxy_set_header X-Forwarded-Port $browser_port;
+    }
+
+    # Built files: cached for a long time (their names change with their content).
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    # Single-page app: every other path is the app (/lobbies/…, /games/…).
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache";
+    }
+}
