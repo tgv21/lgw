@@ -7,15 +7,10 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.Queue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,16 +21,18 @@ import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * TCP client to the core.
+ * TCP connection to the core.
  *
- * <p>Protocol (details in {@code docs/protocol-core.md}, to be written): newline-delimited JSON
- * in UTF-8. Each request is one compact JSON document on one line, answered by one JSON document
- * on one line, in the order of the requests. Serialization uses Jackson.
+ * <p>Protocol (see {@code core/README.md}): newline-delimited JSON in UTF-8, one JSON object per line,
+ * in both directions. The protocol is asynchronous: the core may send messages at any time (a game
+ * ending, the core shutting down), so this client does not pair requests with responses. It sends
+ * messages with {@link #send(Object)} and hands every received message to its
+ * {@link CoreConnectionListener listeners}.
  *
- * <p>Each connection has a reader thread that reads the responses as they arrive. It notices at once
- * when the core closes the connection: the loss is logged, pending requests fail, and once
- * {@link #start()} was called the client reconnects in the background, with an exponential backoff
- * (see {@link CoreProperties.Reconnect}). A request made while disconnected tries to connect directly.
+ * <p>Each connection has a reader thread. It notices at once when the core closes the connection:
+ * the loss is logged, listeners are told, and once {@link #start()} was called the client reconnects
+ * in the background with an exponential backoff (see {@link CoreProperties.Reconnect}).
+ * Sending while disconnected tries to connect directly.
  */
 public class CoreSocketClient implements AutoCloseable {
 
@@ -44,7 +41,8 @@ public class CoreSocketClient implements AutoCloseable {
     private final CoreProperties properties;
     private final JsonMapper jsonMapper;
     private final ObjectWriter lineWriter;
-    /** Guards connection changes and writes, so a request and its place in the queue stay in order. */
+    private final List<CoreConnectionListener> listeners = new CopyOnWriteArrayList<>();
+    /** Guards connection changes and writes. */
     private final ReentrantLock lock = new ReentrantLock();
 
     private Connection current;
@@ -56,6 +54,11 @@ public class CoreSocketClient implements AutoCloseable {
         this.properties = properties;
         this.jsonMapper = jsonMapper;
         this.lineWriter = jsonMapper.writer().without(SerializationFeature.INDENT_OUTPUT);
+    }
+
+    /** Registers a listener for the connections opened from now on. */
+    public void addListener(CoreConnectionListener listener) {
+        listeners.add(listener);
     }
 
     /**
@@ -97,36 +100,30 @@ public class CoreSocketClient implements AutoCloseable {
     }
 
     /**
-     * Sends a message to the core as JSON and reads its JSON response.
+     * Sends a message to the core as one line of compact JSON. Connects first if needed.
      *
-     * @param message      the request, serialized with Jackson
-     * @param responseType the class the response is read into
-     * @return the response of the core
-     * @throws CoreProtocolException if the response is not valid JSON for {@code responseType}
-     * @throws IOException           if the core cannot be reached, closes the connection or does not answer
-     *                               in time; the connection is then dropped and reopened
+     * @param message serialized with Jackson; must produce a JSON object
+     * @throws IOException if the core cannot be reached or the write fails (the connection is then dropped)
      */
-    public <T> T request(Object message, Class<T> responseType) throws IOException {
-        String response = exchange(toJsonLine(message));
-        try {
-            return jsonMapper.readValue(response, responseType);
-        } catch (JacksonException e) {
-            throw new CoreProtocolException("Invalid response from core: " + abbreviate(response), e);
+    public void send(Object message) throws IOException {
+        if (message == null) {
+            throw new IllegalArgumentException("A core message cannot be null");
         }
-    }
-
-    /**
-     * Sends a message to the core as JSON and returns its response as a JSON tree,
-     * for responses whose shape is not known in advance.
-     *
-     * @see #request(Object, Class)
-     */
-    public JsonNode request(Object message) throws IOException {
-        String response = exchange(toJsonLine(message));
+        // Compact output: JSON escapes line breaks inside strings, so the document fits on one line.
+        String line = lineWriter.writeValueAsString(message);
+        lock.lock();
         try {
-            return jsonMapper.readTree(response);
-        } catch (JacksonException e) {
-            throw new CoreProtocolException("Invalid response from core: " + abbreviate(response), e);
+            Connection connection = connectUnlocked("");
+            try {
+                connection.writer.write(line);
+                connection.writer.write('\n');
+                connection.writer.flush();
+            } catch (IOException e) {
+                drop(connection, "write failed: " + e.getMessage());
+                throw e;
+            }
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -144,8 +141,7 @@ public class CoreSocketClient implements AutoCloseable {
             reconnecting = reconnectThread;
             reconnectThread = null;
             if (current != null) {
-                current.close(new IOException("Core client closed"));
-                current = null;
+                drop(current, "client closed");
                 log.info("Disconnected from core");
             }
         } finally {
@@ -153,53 +149,6 @@ public class CoreSocketClient implements AutoCloseable {
         }
         if (reconnecting != null) {
             reconnecting.interrupt();
-        }
-    }
-
-    private String toJsonLine(Object message) {
-        if (message == null) {
-            throw new IllegalArgumentException("A core message cannot be null");
-        }
-        // Compact output: JSON escapes line breaks inside strings, so the document fits on one line.
-        return lineWriter.writeValueAsString(message);
-    }
-
-    /** Writes one line and waits for the matching response line, read by the reader thread. */
-    private String exchange(String line) throws IOException {
-        CompletableFuture<String> response = new CompletableFuture<>();
-        Connection connection;
-        lock.lock();
-        try {
-            connection = connectUnlocked("");
-            connection.pending.add(response);
-            try {
-                connection.writer.write(line);
-                connection.writer.write('\n');
-                connection.writer.flush();
-            } catch (IOException e) {
-                connectionLost(connection, "write failed: " + e.getMessage(), e);
-                throw e;
-            }
-        } finally {
-            lock.unlock();
-        }
-
-        try {
-            return response.get(properties.readTimeout().toMillis(), TimeUnit.MILLISECONDS);
-        } catch (TimeoutException e) {
-            // A late response would be matched with the next request: drop the connection to stay in sync.
-            SocketTimeoutException timeout = new SocketTimeoutException(
-                    "Core did not answer within " + format(properties.readTimeout()));
-            connectionLost(connection, "no response within " + format(properties.readTimeout()), timeout);
-            throw timeout;
-        } catch (ExecutionException e) {
-            if (e.getCause() instanceof IOException io) {
-                throw io;
-            }
-            throw new IOException("Core request failed", e.getCause());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while waiting for the core", e);
         }
     }
 
@@ -229,55 +178,92 @@ public class CoreSocketClient implements AutoCloseable {
             throw e;
         }
         current = connection;
-        Thread.ofVirtual().name("core-reader").start(() -> readLoop(connection));
         log.info("Connected to core at {}:{}{}", properties.host(), properties.port(), logSuffix);
+        Thread.ofVirtual().name("core-reader").start(() -> readLoop(connection));
         return connection;
     }
 
-    /** Runs on the reader thread of {@code connection} until the connection ends. */
+    /**
+     * Runs on the reader thread of {@code connection} until the connection ends. The only thread that
+     * calls the listeners for this connection, so they see its events in order.
+     */
     private void readLoop(Connection connection) {
+        notifyListeners(CoreConnectionListener::onConnected);
         String reason;
-        IOException cause = null;
         try {
             String line;
             while ((line = connection.reader.readLine()) != null) {
-                CompletableFuture<String> response = connection.pending.poll();
-                if (response == null) {
-                    log.warn("Ignoring unexpected message from core: {}", abbreviate(line));
-                } else {
-                    response.complete(line);
+                if (!line.isBlank()) {
+                    dispatch(line);
                 }
             }
             reason = "closed by core";
         } catch (IOException e) {
             reason = e.getMessage();
-            cause = e;
         }
-        connectionLost(connection, reason, cause);
+        connectionEnded(connection, reason);
+    }
+
+    private void dispatch(String line) {
+        JsonNode message;
+        try {
+            message = jsonMapper.readTree(line);
+        } catch (JacksonException e) {
+            log.warn("Ignoring invalid JSON from core: {}", abbreviate(line));
+            return;
+        }
+        if (message == null || !message.isObject()) {
+            log.warn("Ignoring non-object message from core: {}", abbreviate(line));
+            return;
+        }
+        notifyListeners(listener -> listener.onMessage(message));
     }
 
     /**
-     * Called once a connection ends, whatever ended it. Does nothing if the connection
-     * was already replaced or closed on purpose.
+     * Closes a connection from outside the reader thread. The reader thread then ends and reports the
+     * loss with {@code reason}. Caller holds the lock.
      */
-    private void connectionLost(Connection connection, String reason, IOException cause) {
+    private void drop(Connection connection, String reason) {
+        if (current == connection) {
+            current = null;
+        }
+        connection.close(reason);
+    }
+
+    /** Called by the reader thread when its connection ended, whatever ended it. */
+    private void connectionEnded(Connection connection, String readerReason) {
+        String reason;
+        boolean reconnect;
         lock.lock();
         try {
-            if (current != connection) {
-                return;
+            reason = connection.closeReason != null ? connection.closeReason : readerReason;
+            boolean wasCurrent = current == connection;
+            if (wasCurrent) {
+                current = null;
             }
-            current = null;
-            IOException failure = new IOException("Core connection lost: " + reason, cause);
-            connection.close(failure);
-            if (running) {
-                log.warn("Connection to core at {}:{} lost ({}); reconnecting",
-                        properties.host(), properties.port(), reason);
+            connection.close(reason);
+            reconnect = running && !closed;
+            if (!closed) {
+                log.warn("Connection to core at {}:{} lost ({}){}", properties.host(), properties.port(),
+                        reason, reconnect ? "; reconnecting" : "");
+            }
+            if (reconnect && current == null) {
                 startReconnecting(true);
-            } else {
-                log.warn("Connection to core at {}:{} lost ({})", properties.host(), properties.port(), reason);
             }
         } finally {
             lock.unlock();
+        }
+        String finalReason = reason;
+        notifyListeners(listener -> listener.onDisconnected(finalReason));
+    }
+
+    private void notifyListeners(java.util.function.Consumer<CoreConnectionListener> notification) {
+        for (CoreConnectionListener listener : listeners) {
+            try {
+                notification.accept(listener);
+            } catch (RuntimeException e) {
+                log.error("Core connection listener failed", e);
+            }
         }
     }
 
@@ -336,13 +322,15 @@ public class CoreSocketClient implements AutoCloseable {
         }
     }
 
-    /** One TCP connection: its streams and the requests waiting for a response on it. */
+    /** One TCP connection and its streams. */
     private static final class Connection {
 
         final Socket socket;
         final BufferedReader reader;
         final BufferedWriter writer;
-        final Queue<CompletableFuture<String>> pending = new ConcurrentLinkedQueue<>();
+        /** Set by whoever closes the connection on purpose, reported instead of the reader's error. */
+        volatile String closeReason;
+        private boolean closed;
 
         Connection(Socket socket) throws IOException {
             this.socket = socket;
@@ -350,15 +338,21 @@ public class CoreSocketClient implements AutoCloseable {
             this.writer = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
         }
 
-        /** Closes the streams and the socket, and fails the requests still waiting. */
-        void close(IOException failure) {
-            closeQuietly(writer, "writer");
-            closeQuietly(reader, "reader");
-            closeQuietly(socket, "socket");
-            CompletableFuture<String> response;
-            while ((response = pending.poll()) != null) {
-                response.completeExceptionally(failure);
+        /**
+         * Closes the socket first (releasing a reader blocked in {@code readLine()}), then the streams.
+         * Idempotent.
+         */
+        synchronized void close(String reason) {
+            if (closed) {
+                return;
             }
+            closed = true;
+            if (closeReason == null) {
+                closeReason = reason;
+            }
+            closeQuietly(socket, "socket");
+            closeQuietly(reader, "reader");
+            closeQuietly(writer, "writer");
         }
     }
 

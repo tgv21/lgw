@@ -61,7 +61,7 @@ class CoreConfigTest {
                 .run(context -> {
                     CoreProperties properties = context.getBean(CoreProperties.class);
                     assertThat(properties.connectTimeout()).isEqualTo(Duration.ofSeconds(5));
-                    assertThat(properties.readTimeout()).isEqualTo(Duration.ofSeconds(10));
+                    assertThat(properties.responseTimeout()).isEqualTo(Duration.ofSeconds(10));
                     assertThat(properties.reconnect().initialDelay()).isEqualTo(Duration.ofSeconds(1));
                     assertThat(properties.reconnect().maxDelay()).isEqualTo(Duration.ofSeconds(30));
                 });

@@ -16,7 +16,7 @@ import org.springframework.validation.annotation.Validated;
  * @param host           host of the core (default {@code localhost})
  * @param port           port of the core, given as a program argument
  * @param connectTimeout maximum time to open the connection
- * @param readTimeout    maximum time to wait for a response
+ * @param responseTimeout maximum time to wait for the core to answer a command
  * @param reconnect      delays between reconnection attempts once the connection is lost
  */
 @Validated
@@ -25,7 +25,7 @@ public record CoreProperties(
         @DefaultValue("localhost") @NotBlank String host,
         @NotNull @Min(1) @Max(65535) Integer port,
         @DefaultValue("5s") Duration connectTimeout,
-        @DefaultValue("10s") Duration readTimeout,
+        @DefaultValue("10s") Duration responseTimeout,
         @DefaultValue Reconnect reconnect) {
 
     /** The constructor Spring binds the properties to (the record has two constructors). */
@@ -34,8 +34,8 @@ public record CoreProperties(
     }
 
     /** Connection settings with the default reconnection delays. */
-    public CoreProperties(String host, Integer port, Duration connectTimeout, Duration readTimeout) {
-        this(host, port, connectTimeout, readTimeout, new Reconnect(Duration.ofSeconds(1), Duration.ofSeconds(30)));
+    public CoreProperties(String host, Integer port, Duration connectTimeout, Duration responseTimeout) {
+        this(host, port, connectTimeout, responseTimeout, new Reconnect(Duration.ofSeconds(1), Duration.ofSeconds(30)));
     }
 
     /**

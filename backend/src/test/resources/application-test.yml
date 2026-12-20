@@ -12,4 +12,4 @@ lgw:
   core:
     port: 9000
     connect-timeout: 200ms
-    read-timeout: 1s
+    response-timeout: 1s

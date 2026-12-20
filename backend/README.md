@@ -23,7 +23,7 @@ export DISCORD_CLIENT_SECRET=...
 
 `9000` is the port of the core socket. It can also be given as `--lgw.core.port=9000`
 or by the `LGW_CORE_PORT` environment variable. The backend starts even if the core is not up
-yet: it reconnects on the next request.
+yet: it keeps retrying in the background.
 
 ### Configuration
 
@@ -50,27 +50,56 @@ In the Discord developer portal, add the redirect URI
 The session is kept by the `JSESSIONID` cookie. For `POST`/`PUT`/`DELETE` requests, the frontend
 sends back the `XSRF-TOKEN` cookie value in the `X-XSRF-TOKEN` header (Axios does it by default).
 
-## Core socket
+## Games
 
-Newline-delimited JSON in UTF-8, serialized with Jackson: each request is one compact JSON
-document on one line, answered by one JSON document on one line. The message types are still
-to be defined in `docs/protocol-core.md`.
+The core is the referee of every game: the backend sends it the configuration and the events, and
+keeps a copy of each game updated from the core's answers (in memory for now).
 
-```java
-Ack ack = coreSocketClient.request(new Move("move", playerId, x, y), Ack.class); // typed response
-JsonNode state = coreSocketClient.request(Map.of("type", "state"));            // untyped response
+| Endpoint                         | Body                                                 | Answer                                                   |
+|----------------------------------|------------------------------------------------------|----------------------------------------------------------|
+| `POST /api/games`                | `{"players":["a","b",…],"teams":{"VILLAGER":3,"WEREWOLF":2}}` | 201 + game: the core validated the configuration, started the game and gave the teams. 422 if the core rejects the configuration |
+| `GET /api/games`                 |                                                      | every game, most recent first                            |
+| `GET /api/games/{id}`            |                                                      | the game: status, players (team, alive), winners. 404 if unknown |
+| `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game. 409 if the referee refuses (unknown or dead player, game over) |
+
+A game is `RUNNING`, then `ENDED` (one team left: `winningTeam`, `winners`) or `INTERRUPTED` (core shut
+down). The end follows the last kill asynchronously: the kill answer may still show `RUNNING`, a
+`GET` right after shows `ENDED`. Errors are `application/problem+json` (`title`, `detail` = the core's
+reason). 503 when the core is unreachable or does not answer within `lgw.core.response-timeout` (10s).
+
+The endpoints need a logged-in player and the CSRF token, like the rest of `/api`.
+
+### Try it locally
+
+The `dev` profile turns security off (no Discord, no CSRF) to try the API with curl or
+[`http/games.http`](http/games.http) (VS Code REST Client / IntelliJ). Never use it in production.
+
+```bash
+mvn -f core/pom.xml package -DskipTests && java -jar core/target/lgw-core.jar 9000   # terminal 1
+cd backend && ./mvnw spring-boot:run -Dspring-boot.run.arguments="9000 --spring.profiles.active=dev"  # terminal 2
+
+curl -s -X POST localhost:8080/api/games -H "Content-Type: application/json" \
+  -d '{"players":["alice","bob","carol"],"teams":{"VILLAGER":2,"WEREWOLF":1}}'
+curl -s -X POST localhost:8080/api/games/<id>/kills -H "Content-Type: application/json" -d '{"target":"carol"}'
+curl -s localhost:8080/api/games/<id>
 ```
 
-A response that is not valid JSON, or does not fit the expected type, raises
-`CoreProtocolException`; the connection is kept.
+## Core socket
+
+Protocol: see `core/README.md` ("Socket protocol"). Newline-delimited JSON in UTF-8, one JSON object
+per line, serialized with Jackson. It is asynchronous: the core sends messages on its own
+(`GAME_ENDED`, `CORE_SHUTDOWN`) and the messages of different games interleave. So the client does not
+pair requests with responses: `CoreSocketClient` sends, and hands every received message to its
+listeners; `GameService` matches each answer with the operation waiting for it (by game id, and for
+kills by target or order within the game).
 
 ### Connection loss and reconnection
 
 A reader thread reads the core's responses as they arrive, so the backend notices at once when the
 core closes the connection, even when no request is in progress. The loss is logged, pending requests
-fail with an `IOException`, and the client retries in the background: after 1s, 2s, 4s… up to 30s
+fail with a 503, and the client retries in the background: after 1s, 2s, 4s… up to 30s
 (`lgw.core.reconnect.initial-delay` / `max-delay`). The same loop connects at startup if the core is
-not up yet. A request made while disconnected tries to connect directly.
+not up yet. A command sent while disconnected tries to connect directly.
 
 ```
 WARN  Core at localhost:9000 is not reachable (Connection refused); retrying with a delay from 1s up to 30s
@@ -79,14 +108,23 @@ WARN  Connection to core at localhost:9000 lost (closed by core); reconnecting
 INFO  Connected to core at localhost:9000 (reconnected after 3 attempts)
 ```
 
-The core must not send messages on its own for now: each line it sends is taken as the response
-to the oldest pending request (an unexpected line is logged and ignored).
+If the core crashes (end of stream without `CORE_SHUTDOWN`), the backend keeps its games as they were:
+the protocol has no way yet to tell which games survived. After a clean shutdown (`CORE_SHUTDOWN`), the
+listed games become `INTERRUPTED`.
 
 ## Tests
 
 ```bash
-./mvnw test
+./mvnw test                                        # unit and Spring slice tests (fake core)
+
+# End-to-end: whole games through the REST API against the real core, started in its own JVM
+mvn -f ../core/pom.xml package -DskipTests
+./mvnw test -Dlgw.core.jar=../core/target/lgw-core.jar
 ```
+
+The end-to-end test (`e2e/GameEndToEndTest`) is skipped without `-Dlgw.core.jar`. It plays whole games
+(villagers win, werewolves win), checks the configurations the core rejects, runs games at the same
+time, and kills the core to check the backend reconnects to it once restarted.
 
 ## Structure
 
@@ -94,8 +132,11 @@ to the oldest pending request (an unexpected line is logged and ignored).
 backend/
 ├── src/main/java/com/lgw/backend/
 │   ├── auth/      # Discord user, /api/me
-│   ├── config/    # Spring Security, core client bean
-│   └── core/      # socket client to the core, port argument
+│   ├── config/    # Spring Security (+ dev profile), core client and game service beans
+│   ├── core/      # socket client to the core, port argument
+│   │   └── protocol/  # core messages (CoreCommand, CoreEvent)
+│   └── game/      # games: REST API, GameService (state + matching the core's answers)
 ├── src/main/resources/application.yml
-└── src/test/      # unit and Spring slice tests
+├── src/test/      # unit, Spring slice and end-to-end tests
+└── http/games.http  # manual test of a game
 ```

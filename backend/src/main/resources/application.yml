@@ -32,7 +32,7 @@ lgw:
     # port: given as program argument (`java -jar lgw-backend.jar 9000` or `--lgw.core.port=9000`)
     #       or by the LGW_CORE_PORT environment variable.
     connect-timeout: 5s
-    read-timeout: 10s
+    response-timeout: 10s
     # When the connection to the core is lost (or not up at startup): retry after 1s, 2s, 4s… up to 30s.
     reconnect:
       initial-delay: 1s
@@ -43,3 +43,5 @@ management:
     web:
       exposure:
         include: health
+
+spring.mvc.problemdetails.enabled: true

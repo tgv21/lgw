@@ -9,9 +9,9 @@ import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
@@ -20,7 +20,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
-import java.util.function.UnaryOperator;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,13 +34,39 @@ class CoreSocketClientTest {
     record Move(String type, String player, int x, int y) {
     }
 
-    record Ack(boolean ok, String error) {
+    /** Records what the client reports, as {@code "connected"}, the JSON of a message, or {@code "disconnected: <reason>"}. */
+    static final class RecordingListener implements CoreConnectionListener {
+        final BlockingQueue<String> events = new LinkedBlockingQueue<>();
+
+        @Override
+        public void onConnected() {
+            events.add("connected");
+        }
+
+        @Override
+        public void onMessage(JsonNode message) {
+            events.add(message.toString());
+        }
+
+        @Override
+        public void onDisconnected(String reason) {
+            events.add("disconnected: " + reason);
+        }
+
+        String next() throws InterruptedException {
+            String event = events.poll(3, TimeUnit.SECONDS);
+            assertThat(event).as("an event from the client").isNotNull();
+            return event;
+        }
     }
 
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private final AtomicInteger connections = new AtomicInteger();
     /** Raw lines received by the fake core. */
     private final BlockingQueue<String> received = new LinkedBlockingQueue<>();
+    private final RecordingListener listener = new RecordingListener();
+    /** Output streams of the connections the fake core accepted, to push messages. */
+    private final List<PrintWriter> coreOutputs = new ArrayList<>();
 
     private ServerSocket server;
     private CoreSocketClient client;
@@ -63,8 +89,10 @@ class CoreSocketClientTest {
     }
 
     private CoreSocketClient clientFor(int port, JsonMapper mapper) {
-        return new CoreSocketClient(new CoreProperties("localhost", port, Duration.ofMillis(500), Duration.ofMillis(500),
-                new CoreProperties.Reconnect(Duration.ofMillis(50), Duration.ofMillis(200))), mapper);
+        CoreSocketClient c = new CoreSocketClient(new CoreProperties("localhost", port, Duration.ofMillis(500),
+                Duration.ofMillis(500), new CoreProperties.Reconnect(Duration.ofMillis(50), Duration.ofMillis(200))), mapper);
+        c.addListener(listener);
+        return c;
     }
 
     private static void waitUntil(BooleanSupplier condition, String description) throws InterruptedException {
@@ -74,6 +102,57 @@ class CoreSocketClientTest {
                 throw new AssertionError("Timed out waiting until " + description);
             }
             Thread.sleep(10);
+        }
+    }
+
+    /**
+     * Fake core: records every line it receives and passes it to {@code onLine} with the output of the
+     * connection. Closes a connection after {@code maxLines} lines (-1 = never).
+     */
+    private void serve(int maxLines, java.util.function.BiConsumer<String, PrintWriter> onLine) {
+        Thread.ofVirtual().start(() -> {
+            while (!server.isClosed()) {
+                try (Socket s = server.accept();
+                     BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+                     PrintWriter out = new PrintWriter(s.getOutputStream(), true, StandardCharsets.UTF_8)) {
+                    connections.incrementAndGet();
+                    synchronized (coreOutputs) {
+                        coreOutputs.add(out);
+                    }
+                    String line;
+                    int count = 0;
+                    while ((line = in.readLine()) != null) {
+                        received.add(line);
+                        onLine.accept(line, out);
+                        if (maxLines > 0 && ++count >= maxLines) {
+                            break;
+                        }
+                    }
+                } catch (IOException ignored) {
+                    // server closed
+                }
+            }
+        });
+    }
+
+    /** Fake core sending every line back unchanged. */
+    private void serveEcho(int maxLines) {
+        serve(maxLines, (line, out) -> out.println(line));
+    }
+
+    /** Fake core that only reads, so the test can push messages itself. */
+    private void serveSilently() {
+        serve(-1, (line, out) -> { });
+    }
+
+    private void pushFromCore(Consumer<PrintWriter> push) throws InterruptedException {
+        waitUntil(() -> {
+            synchronized (coreOutputs) {
+                return !coreOutputs.isEmpty();
+            }
+        }, "the core accepted the connection");
+        synchronized (coreOutputs) {
+            push.accept(coreOutputs.getLast());
         }
     }
 
@@ -91,153 +170,138 @@ class CoreSocketClientTest {
         });
     }
 
-    /**
-     * Fake core answering every line with {@code responder(line)},
-     * closing the connection after {@code maxLines} lines (-1 = never).
-     */
-    private void serve(int maxLines, UnaryOperator<String> responder) {
-        Thread.ofVirtual().start(() -> {
-            while (!server.isClosed()) {
-                try (Socket s = server.accept();
-                     BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
-                     PrintWriter out = new PrintWriter(s.getOutputStream(), true, StandardCharsets.UTF_8)) {
-                    connections.incrementAndGet();
-                    String line;
-                    int count = 0;
-                    while ((line = in.readLine()) != null) {
-                        received.add(line);
-                        out.println(responder.apply(line));
-                        if (maxLines > 0 && ++count >= maxLines) {
-                            break;
-                        }
-                    }
-                } catch (IOException ignored) {
-                    // server closed
-                }
-            }
-        });
-    }
-
-    /** Fake core sending every JSON line back unchanged. */
-    private void serveEcho(int maxLines) {
-        serve(maxLines, UnaryOperator.identity());
-    }
+    // --- Sending ---
 
     @Test
-    void sendsJsonAndReadsTypedResponse() throws Exception {
-        serve(-1, line -> "{\"ok\":true,\"error\":null}");
+    void sendsOneCompactJsonLinePerMessage() throws Exception {
+        serveSilently();
         client = clientFor(server.getLocalPort());
 
-        Ack ack = client.request(new Move("move", "loup", 3, 4), Ack.class);
+        client.send(new Move("move", "loup", 3, 4));
+        client.send(Map.of("type", "ping"));
 
-        assertThat(ack).isEqualTo(new Ack(true, null));
-        JsonNode sent = jsonMapper.readTree(received.poll(1, TimeUnit.SECONDS));
-        assertThat(sent.get("type").asString()).isEqualTo("move");
-        assertThat(sent.get("player").asString()).isEqualTo("loup");
-        assertThat(sent.get("x").asInt()).isEqualTo(3);
-        assertThat(sent.get("y").asInt()).isEqualTo(4);
-    }
-
-    @Test
-    void roundTripsRecordsWithUnicodeAndLineBreaks() throws IOException {
-        serveEcho(-1);
-        client = clientFor(server.getLocalPort());
-        Move move = new Move("chat", "Loup-garou é 🐺\nligne 2", -1, 0);
-
-        assertThat(client.request(move, Move.class)).isEqualTo(move);
-        assertThat(client.isConnected()).isTrue();
+        JsonNode first = jsonMapper.readTree(received.poll(1, TimeUnit.SECONDS));
+        assertThat(first.get("type").asString()).isEqualTo("move");
+        assertThat(first.get("player").asString()).isEqualTo("loup");
+        assertThat(first.get("x").asInt()).isEqualTo(3);
+        assertThat(jsonMapper.readTree(received.poll(1, TimeUnit.SECONDS)).get("type").asString()).isEqualTo("ping");
         assertThat(connections).hasValue(1);
     }
 
     @Test
-    void messageIsSentOnOneLineEvenWithIndentingMapper() throws Exception {
-        serveEcho(-1);
+    void messageIsSentOnOneLineEvenWithIndentingMapperAndLineBreaksInStrings() throws Exception {
+        serveSilently();
         JsonMapper indenting = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
         client = clientFor(server.getLocalPort(), indenting);
 
-        client.request(Map.of("type", "ping", "lines", List.of("a\nb", "c")));
+        client.send(Map.of("type", "chat", "lines", List.of("a\nb", "é 🐺")));
 
         String line = received.poll(1, TimeUnit.SECONDS);
         assertThat(line).doesNotContain("\n", "\r").startsWith("{").endsWith("}");
-        assertThat(jsonMapper.readTree(line).get("lines").get(0).asString()).isEqualTo("a\nb");
-    }
-
-    @Test
-    void readsUntypedResponseAsTree() throws IOException {
-        serve(-1, line -> "{\"phase\":\"night\",\"alive\":[\"a\",\"b\"]}");
-        client = clientFor(server.getLocalPort());
-
-        JsonNode state = client.request(Map.of("type", "state"));
-
-        assertThat(state.get("phase").asString()).isEqualTo("night");
-        assertThat(state.get("alive")).hasSize(2);
-    }
-
-    @Test
-    void invalidJsonResponseIsAProtocolErrorAndKeepsTheConnection() throws IOException {
-        serve(-1, line -> line.contains("bad") ? "not json" : "{\"ok\":true}");
-        client = clientFor(server.getLocalPort());
-
-        assertThatThrownBy(() -> client.request(Map.of("type", "bad"), Ack.class))
-                .isInstanceOf(CoreProtocolException.class)
-                .hasMessageContaining("not json");
-        assertThatThrownBy(() -> client.request(Map.of("type", "bad")))
-                .isInstanceOf(CoreProtocolException.class);
-
-        assertThat(client.isConnected()).isTrue();
-        assertThat(client.request(Map.of("type", "good"), Ack.class).ok()).isTrue();
-        assertThat(connections).hasValue(1);
-    }
-
-    @Test
-    void responseOfWrongShapeIsAProtocolError() {
-        serve(-1, line -> "{\"ok\":\"maybe\"}");
-        client = clientFor(server.getLocalPort());
-
-        assertThatThrownBy(() -> client.request(Map.of("type", "ping"), Ack.class))
-                .isInstanceOf(CoreProtocolException.class);
+        JsonNode lines = jsonMapper.readTree(line).get("lines");
+        assertThat(lines.get(0).asString()).isEqualTo("a\nb");
+        assertThat(lines.get(1).asString()).isEqualTo("é 🐺");
     }
 
     @Test
     void nullMessageIsRejected() {
         client = clientFor(server.getLocalPort());
 
-        assertThatThrownBy(() -> client.request(null, Ack.class)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> client.request(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> client.send(null)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void connectIsIdempotent() throws IOException {
-        serveEcho(-1);
+        serveSilently();
         client = clientFor(server.getLocalPort());
 
         client.connect();
         client.connect();
-        client.request(Map.of("type", "ping"));
+        client.send(Map.of("type", "ping"));
 
         assertThat(connections).hasValue(1);
     }
 
     @Test
-    void reconnectsAfterCoreClosedConnection() throws IOException {
-        serveEcho(1);
-        client = clientFor(server.getLocalPort());
-        Move first = new Move("move", "a", 1, 1);
-        Move second = new Move("move", "a", 2, 2);
+    void failsWhenCoreIsNotListening() throws IOException {
+        int port = server.getLocalPort();
+        server.close();
+        client = clientFor(port);
 
-        assertThat(client.request(first, Move.class)).isEqualTo(first);
-        // The core closed the socket after one line: the next request fails or reconnects.
-        Move response;
-        try {
-            response = client.request(second, Move.class);
-        } catch (IOException e) {
-            assertThat(e).isNotInstanceOf(CoreProtocolException.class);
-            assertThat(client.isConnected()).isFalse();
-            response = client.request(second, Move.class);
-        }
-        assertThat(response).isEqualTo(second);
-        assertThat(connections.get()).isGreaterThanOrEqualTo(2);
+        assertThatThrownBy(client::connect).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> client.send(Map.of("type", "ping"))).isInstanceOf(IOException.class);
+        assertThat(client.isConnected()).isFalse();
     }
+
+    // --- Receiving ---
+
+    @Test
+    void listenersSeeConnectionThenMessagesInOrder() throws Exception {
+        serveEcho(-1);
+        client = clientFor(server.getLocalPort());
+
+        client.send(Map.of("n", 1));
+        client.send(Map.of("n", 2));
+
+        assertThat(listener.next()).isEqualTo("connected");
+        assertThat(listener.next()).isEqualTo("{\"n\":1}");
+        assertThat(listener.next()).isEqualTo("{\"n\":2}");
+    }
+
+    @Test
+    void receivesMessagesTheCoreSendsOnItsOwn() throws Exception {
+        serveSilently();
+        client = clientFor(server.getLocalPort());
+        client.connect();
+        assertThat(listener.next()).isEqualTo("connected");
+
+        pushFromCore(out -> {
+            out.println("{\"type\":\"GAME_ENDED\",\"gameId\":\"g1\"}");
+            out.println("{\"type\":\"GAME_ENDED\",\"gameId\":\"g2\"}");
+        });
+
+        assertThat(listener.next()).contains("g1");
+        assertThat(listener.next()).contains("g2");
+    }
+
+    @Test
+    void invalidLinesAreIgnoredAndTheConnectionKept() throws Exception {
+        serveSilently();
+        client = clientFor(server.getLocalPort());
+        client.connect();
+        assertThat(listener.next()).isEqualTo("connected");
+
+        pushFromCore(out -> {
+            out.println("not json");
+            out.println("[1,2]");
+            out.println("");
+            out.println("{\"ok\":true}");
+        });
+
+        assertThat(listener.next()).isEqualTo("{\"ok\":true}");
+        assertThat(client.isConnected()).isTrue();
+    }
+
+    @Test
+    void aFailingListenerDoesNotStopTheOthers() throws Exception {
+        serveSilently();
+        client = clientFor(server.getLocalPort());
+        client.addListener(message -> {
+            throw new IllegalStateException("boom");
+        });
+        RecordingListener second = new RecordingListener();
+        client.addListener(second);
+        client.connect();
+
+        pushFromCore(out -> out.println("{\"a\":1}"));
+        pushFromCore(out -> out.println("{\"a\":2}"));
+
+        assertThat(second.next()).isEqualTo("connected");
+        assertThat(second.next()).isEqualTo("{\"a\":1}");
+        assertThat(second.next()).isEqualTo("{\"a\":2}");
+    }
+
+    // --- Connection loss and reconnection ---
 
     @Test
     void detectsCoreClosingAnIdleConnection() throws Exception {
@@ -252,30 +316,13 @@ class CoreSocketClientTest {
         });
         client = clientFor(server.getLocalPort());
         client.connect();
-        assertThat(client.isConnected()).isTrue();
+        assertThat(listener.next()).isEqualTo("connected");
 
         hangUp.countDown();
 
-        // No request is made: the reader thread notices the end of the stream by itself.
-        waitUntil(() -> !client.isConnected(), "the client sees the connection closed");
-    }
-
-    @Test
-    void pendingRequestFailsAtOnceWhenCoreClosesTheConnection() {
-        Thread.ofVirtual().start(() -> {
-            try (Socket s = server.accept();
-                 BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8))) {
-                in.readLine();
-            } catch (IOException ignored) {
-                // closes the connection without answering
-            }
-        });
-        client = clientFor(server.getLocalPort());
-
-        assertThatThrownBy(() -> client.request(Map.of("type", "ping")))
-                .isInstanceOf(IOException.class)
-                .isNotInstanceOf(SocketTimeoutException.class)
-                .hasMessageContaining("closed by core");
+        // Nothing is sent: the reader thread notices the end of the stream by itself.
+        assertThat(listener.next()).isEqualTo("disconnected: closed by core");
+        assertThat(client.isConnected()).isFalse();
     }
 
     @Test
@@ -303,9 +350,11 @@ class CoreSocketClientTest {
 
         client.start();
 
-        waitUntil(() -> accepted.get() >= 2 && client.isConnected(), "the client reconnects");
-        Move move = new Move("move", "a", 1, 2);
-        assertThat(client.request(move, Move.class)).isEqualTo(move);
+        assertThat(listener.next()).isEqualTo("connected");
+        assertThat(listener.next()).isEqualTo("disconnected: closed by core");
+        assertThat(listener.next()).isEqualTo("connected");
+        client.send(Map.of("back", true));
+        assertThat(listener.next()).isEqualTo("{\"back\":true}");
     }
 
     @Test
@@ -322,7 +371,7 @@ class CoreSocketClientTest {
         serveEcho(-1);
 
         waitUntil(client::isConnected, "the client connects once the core is up");
-        assertThat(client.request(Map.of("type", "ping")).get("type").asString()).isEqualTo("ping");
+        assertThat(listener.next()).isEqualTo("connected");
     }
 
     @Test
@@ -349,57 +398,24 @@ class CoreSocketClientTest {
 
     @Test
     void doesNotReconnectAfterClose() throws Exception {
-        serveEcho(-1);
+        serveSilently();
         client = clientFor(server.getLocalPort());
         client.start();
         waitUntil(client::isConnected, "the client connects");
+        assertThat(listener.next()).isEqualTo("connected");
 
         client.close();
         Thread.sleep(300);
 
+        assertThat(listener.next()).isEqualTo("disconnected: client closed");
         assertThat(client.isConnected()).isFalse();
         assertThat(connections).hasValue(1);
-        assertThatThrownBy(() -> client.request(Map.of("type", "ping")))
+        assertThatThrownBy(() -> client.send(Map.of("type", "ping")))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("closed");
     }
 
-    @Test
-    void durationsAreLoggedReadably() {
-        assertThat(CoreSocketClient.format(Duration.ofSeconds(30))).isEqualTo("30s");
-        assertThat(CoreSocketClient.format(Duration.ofMillis(1500))).isEqualTo("1500ms");
-        assertThat(CoreSocketClient.format(Duration.ofMillis(200))).isEqualTo("200ms");
-    }
-
-    @Test
-    void failsWhenCoreIsNotListening() throws IOException {
-        int port = server.getLocalPort();
-        server.close();
-        client = clientFor(port);
-
-        assertThatThrownBy(client::connect).isInstanceOf(IOException.class);
-        assertThat(client.isConnected()).isFalse();
-    }
-
-    @Test
-    void timesOutWhenCoreDoesNotAnswer() throws Exception {
-        CountDownLatch accepted = new CountDownLatch(1);
-        Thread.ofVirtual().start(() -> {
-            try (Socket s = server.accept()) {
-                accepted.countDown();
-                // Keep the connection open without answering.
-                s.getInputStream().readNBytes(Integer.MAX_VALUE);
-            } catch (IOException ignored) {
-                // test finished
-            }
-        });
-        client = clientFor(server.getLocalPort());
-
-        assertThatThrownBy(() -> client.request(Map.of("type", "ping")))
-                .isInstanceOf(SocketTimeoutException.class);
-        assertThat(accepted.await(1, TimeUnit.SECONDS)).isTrue();
-        assertThat(client.isConnected()).isFalse();
-    }
+    // --- Closing ---
 
     @Test
     void closeReleasesTheStreams() throws Exception {
@@ -433,13 +449,9 @@ class CoreSocketClientTest {
     }
 
     @Test
-    void closeDropsTheConnection() throws IOException {
-        serveEcho(-1);
-        client = clientFor(server.getLocalPort());
-        client.connect();
-
-        client.close();
-
-        assertThat(client.isConnected()).isFalse();
+    void durationsAreLoggedReadably() {
+        assertThat(CoreSocketClient.format(Duration.ofSeconds(30))).isEqualTo("30s");
+        assertThat(CoreSocketClient.format(Duration.ofMillis(1500))).isEqualTo("1500ms");
+        assertThat(CoreSocketClient.format(Duration.ofMillis(200))).isEqualTo("200ms");
     }
 }

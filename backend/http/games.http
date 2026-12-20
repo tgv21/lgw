@@ -1,0 +1,51 @@
+### Manual test of a game, with the VS Code "REST Client" extension or IntelliJ HTTP Client.
+#
+# 1. Start the core:     java -jar core/target/lgw-core.jar 9000
+# 2. Start the backend in dev mode (no Discord login, no CSRF):
+#      cd backend && ./mvnw spring-boot:run -Dspring-boot.run.arguments="9000 --spring.profiles.active=dev"
+# 3. Send the requests below one by one. Replace {{gameId}} and the targets with the values returned.
+
+@api = http://localhost:8080/api
+@gameId = paste-the-id-returned-by-the-creation
+
+### Send a configuration: the core validates it, starts the game and gives the teams
+POST {{api}}/games
+Content-Type: application/json
+
+{
+  "players": ["alice", "bob", "carol", "dave", "erin"],
+  "teams": { "VILLAGER": 3, "WEREWOLF": 2 }
+}
+
+### Illegal configuration (a single team) → 422 with the reason given by the core
+POST {{api}}/games
+Content-Type: application/json
+
+{
+  "players": ["alice", "bob"],
+  "teams": { "VILLAGER": 2 }
+}
+
+### State of the game: teams, who is alive, winners once over
+GET {{api}}/games/{{gameId}}
+
+### Every game, most recent first
+GET {{api}}/games
+
+### Kill a player → 200 with the updated game
+POST {{api}}/games/{{gameId}}/kills
+Content-Type: application/json
+
+{ "target": "alice" }
+
+### Kill the same player again → 409 "player is already dead"
+POST {{api}}/games/{{gameId}}/kills
+Content-Type: application/json
+
+{ "target": "alice" }
+
+### Kill an unknown player → 409
+POST {{api}}/games/{{gameId}}/kills
+Content-Type: application/json
+
+{ "target": "nobody" }
