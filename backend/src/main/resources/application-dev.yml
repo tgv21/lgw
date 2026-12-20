@@ -1,5 +1,6 @@
 # Local testing without Discord: `--spring.profiles.active=dev` (see README).
-# Security is disabled (DevSecurityConfig); the Discord credentials are placeholders unless set.
+# Security is disabled (DevSecurityConfig), players log in with the dev login (lgw.dev-login below);
+# the Discord credentials are placeholders unless set.
 spring:
   security:
     oauth2:
@@ -12,3 +13,7 @@ spring:
 logging:
   level:
     com.lgw: DEBUG
+
+lgw:
+  # Dev login: the player is named by the X-Lgw-Dev-User header, no Discord needed (one browser tab per player).
+  dev-login: true

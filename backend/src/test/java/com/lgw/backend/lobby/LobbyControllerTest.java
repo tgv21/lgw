@@ -1,0 +1,158 @@
+package com.lgw.backend.lobby;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oauth2Login;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.lgw.backend.config.SecurityConfig;
+import com.lgw.backend.core.CoreUnavailableException;
+import com.lgw.backend.game.GameExceptionHandler;
+import com.lgw.backend.game.GameExceptions.GameRejectedException;
+import com.lgw.backend.lobby.LobbyExceptions.LobbyConflictException;
+import com.lgw.backend.lobby.LobbyExceptions.LobbyNotFoundException;
+import com.lgw.backend.lobby.LobbyExceptions.NotHostException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+@WebMvcTest(LobbyController.class)
+@Import({SecurityConfig.class, GameExceptionHandler.class, LobbyExceptionHandler.class})
+@ActiveProfiles("test")
+class LobbyControllerTest {
+
+    private static final LobbyView WAITING = new LobbyView("l1", LobbyStatus.WAITING, "alice", "hamlet",
+            Map.of("VILLAGER", 1, "WEREWOLF", 1), false,
+            List.of(new LobbyView.Member("alice", "Alice", null), new LobbyView.Member("bob", "Bob", null)),
+            List.of(), null, Instant.parse("2026-12-20T12:00:00Z"));
+
+    @Autowired
+    private MockMvc mvc;
+
+    @MockitoBean
+    private LobbyService lobbies;
+
+    private static RequestPostProcessor alice() {
+        return oauth2Login().attributes(attrs -> {
+            attrs.put("sub", "alice");
+            attrs.put("id", "alice");
+            attrs.put("global_name", "Alice");
+        });
+    }
+
+    @Test
+    void createAnswers201WithTheLobbyHostedByTheLoggedInPlayer() throws Exception {
+        when(lobbies.create(argThat(user -> user.id().equals("alice") && user.displayName().equals("Alice")),
+                eq("hamlet"), isNull())).thenReturn(WAITING);
+
+        mvc.perform(post("/api/lobbies").with(alice()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"map":"hamlet"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/lobbies/l1"))
+                .andExpect(jsonPath("$.hostId").value("alice"))
+                .andExpect(jsonPath("$.teams.WEREWOLF").value(1))
+                .andExpect(jsonPath("$.members[1].name").value("Bob"))
+                .andExpect(jsonPath("$.problems").isEmpty());
+    }
+
+    @Test
+    void createWithoutMapAnswers400() throws Exception {
+        mvc.perform(post("/api/lobbies").with(alice()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+        verify(lobbies, never()).create(any(), any(), any());
+    }
+
+    @Test
+    void listAndGetAnswerTheLobbies() throws Exception {
+        when(lobbies.list()).thenReturn(List.of(WAITING));
+        when(lobbies.get("l1")).thenReturn(WAITING);
+        when(lobbies.get("nope")).thenThrow(new LobbyNotFoundException("nope"));
+
+        mvc.perform(get("/api/lobbies").with(alice())).andExpect(jsonPath("$[0].id").value("l1"));
+        mvc.perform(get("/api/lobbies/l1").with(alice())).andExpect(jsonPath("$.status").value("WAITING"));
+        mvc.perform(get("/api/lobbies/nope").with(alice()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Unknown lobby: nope"));
+    }
+
+    @Test
+    void joinAndLeave() throws Exception {
+        when(lobbies.join(eq("l1"), any())).thenReturn(WAITING);
+        when(lobbies.leave(eq("l1"), any())).thenReturn(Optional.of(WAITING));
+        when(lobbies.leave(eq("l2"), any())).thenReturn(Optional.empty());
+
+        mvc.perform(post("/api/lobbies/l1/join").with(alice()).with(csrf())).andExpect(status().isOk());
+        mvc.perform(post("/api/lobbies/l1/leave").with(alice()).with(csrf())).andExpect(status().isOk());
+        mvc.perform(post("/api/lobbies/l2/leave").with(alice()).with(csrf())).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void joiningAStartedLobbyAnswers409() throws Exception {
+        when(lobbies.join(eq("l1"), any())).thenThrow(new LobbyConflictException("the game has already started"));
+
+        mvc.perform(post("/api/lobbies/l1/join").with(alice()).with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("the game has already started"));
+    }
+
+    @Test
+    void settingsByAnotherPlayerAnswers403() throws Exception {
+        when(lobbies.updateSettings(eq("l1"), any(), eq("duo"), eq(Map.of("VILLAGER", 1, "WEREWOLF", 1))))
+                .thenThrow(new NotHostException());
+
+        mvc.perform(put("/api/lobbies/l1/settings").with(alice()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"map":"duo","teams":{"VILLAGER":1,"WEREWOLF":1}}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("only the host can do this"));
+    }
+
+    @Test
+    void startAnswersTheStartedLobbyOrTheCoreErrors() throws Exception {
+        LobbyView started = new LobbyView("l1", LobbyStatus.STARTED, "alice", "hamlet", WAITING.teams(), false,
+                WAITING.members(), List.of(), "g1", WAITING.createdAt());
+        when(lobbies.start(eq("l1"), any())).thenReturn(started);
+        when(lobbies.start(eq("l2"), any())).thenThrow(new GameRejectedException("no spawn points"));
+        when(lobbies.start(eq("l3"), any())).thenThrow(new CoreUnavailableException("Cannot reach the core"));
+
+        mvc.perform(post("/api/lobbies/l1/start").with(alice()).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gameId").value("g1"));
+        mvc.perform(post("/api/lobbies/l2/start").with(alice()).with(csrf()))
+                .andExpect(status().isUnprocessableContent());
+        mvc.perform(post("/api/lobbies/l3/start").with(alice()).with(csrf()))
+                .andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    void lobbiesRequireLoginAndTheCsrfToken() throws Exception {
+        mvc.perform(get("/api/lobbies")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/lobbies/l1/join").with(alice())).andExpect(status().isForbidden());
+        verify(lobbies, never()).join(any(), any());
+    }
+}

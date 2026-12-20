@@ -1,0 +1,272 @@
+package com.lgw.backend.lobby;
+
+import com.lgw.backend.auth.DiscordUser;
+import com.lgw.backend.game.GameService;
+import com.lgw.backend.game.GameView;
+import com.lgw.backend.lobby.LobbyExceptions.LobbyConflictException;
+import com.lgw.backend.lobby.LobbyExceptions.LobbyNotFoundException;
+import com.lgw.backend.lobby.LobbyExceptions.NotHostException;
+import com.lgw.backend.map.GameMap;
+import com.lgw.backend.map.MapService;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Lobbies: where players gather before a game (in memory for now).
+ *
+ * <p>A player creates a lobby and becomes its host; others join and leave. The host chooses the map and the
+ * teams (by default, one werewolf per 4 players, at least one) and starts the game once the lobby is ready:
+ * {@link #problems} lists what is wrong (number of players not supported by the map, teams not matching the
+ * number of players…). The core still has the last word: it may reject the configuration (→ 422).
+ */
+public class LobbyService {
+
+    private static final Logger log = LoggerFactory.getLogger(LobbyService.class);
+
+    static final String VILLAGER = "VILLAGER";
+    static final String WEREWOLF = "WEREWOLF";
+
+    private final GameService games;
+    private final MapService maps;
+    private final Clock clock;
+    private final Supplier<String> idGenerator;
+    private final Map<String, Lobby> lobbies = new ConcurrentHashMap<>();
+
+    public LobbyService(GameService games, MapService maps) {
+        this(games, maps, Clock.systemUTC(), () -> UUID.randomUUID().toString());
+    }
+
+    LobbyService(GameService games, MapService maps, Clock clock, Supplier<String> idGenerator) {
+        this.games = games;
+        this.maps = maps;
+        this.clock = clock;
+        this.idGenerator = idGenerator;
+    }
+
+    /**
+     * Creates a lobby hosted by {@code user}, who joins it.
+     *
+     * @param teams the teams, or {@code null} for the default composition
+     */
+    public LobbyView create(DiscordUser user, String map, Map<String, Integer> teams) {
+        Lobby lobby = new Lobby(idGenerator.get(), clock.instant(), member(user), map, teams);
+        lobbies.put(lobby.id, lobby);
+        log.info("Lobby {} created by {} on map {}", lobby.id, user.id(), map);
+        return view(lobby);
+    }
+
+    /** Every lobby, most recent first. */
+    public List<LobbyView> list() {
+        return lobbies.values().stream()
+                .map(this::view)
+                .sorted(Comparator.comparing(LobbyView::createdAt).reversed())
+                .toList();
+    }
+
+    public LobbyView get(String lobbyId) {
+        return view(find(lobbyId));
+    }
+
+    /** {@code user} joins the lobby; nothing changes if already in it. */
+    public LobbyView join(String lobbyId, DiscordUser user) {
+        Lobby lobby = find(lobbyId);
+        synchronized (lobby) {
+            if (!lobby.members.containsKey(user.id())) {
+                requireWaiting(lobby);
+                lobby.members.put(user.id(), member(user));
+                log.info("Lobby {}: {} joined", lobbyId, user.id());
+            }
+            return view(lobby);
+        }
+    }
+
+    /**
+     * {@code user} leaves the lobby. If the host leaves, the next member becomes the host; the last member
+     * leaving deletes the lobby.
+     *
+     * @return the lobby, or empty if it was deleted
+     */
+    public Optional<LobbyView> leave(String lobbyId, DiscordUser user) {
+        Lobby lobby = find(lobbyId);
+        synchronized (lobby) {
+            if (!lobby.members.containsKey(user.id())) {
+                return Optional.of(view(lobby));
+            }
+            requireWaiting(lobby);
+            lobby.members.remove(user.id());
+            log.info("Lobby {}: {} left", lobbyId, user.id());
+            if (lobby.members.isEmpty()) {
+                lobbies.remove(lobbyId);
+                log.info("Lobby {} deleted: nobody left", lobbyId);
+                return Optional.empty();
+            }
+            if (lobby.hostId.equals(user.id())) {
+                lobby.hostId = lobby.members.keySet().iterator().next();
+            }
+            return Optional.of(view(lobby));
+        }
+    }
+
+    /**
+     * The host changes the map and the teams.
+     *
+     * @param teams the teams, or {@code null} for the default composition
+     */
+    public LobbyView updateSettings(String lobbyId, DiscordUser user, String map, Map<String, Integer> teams) {
+        Lobby lobby = find(lobbyId);
+        synchronized (lobby) {
+            requireHost(lobby, user);
+            requireWaiting(lobby);
+            lobby.map = map;
+            lobby.teams = teams == null ? null : new LinkedHashMap<>(teams);
+            return view(lobby);
+        }
+    }
+
+    /**
+     * The host starts the game: the configuration goes to the core, which gives the teams and the places.
+     *
+     * @throws LobbyConflictException if the lobby is not ready (see {@link LobbyView#problems()}) or already started
+     * @throws com.lgw.backend.game.GameExceptions.GameRejectedException if the core rejected the configuration
+     * @throws com.lgw.backend.core.CoreUnavailableException             if the core cannot be reached
+     */
+    public LobbyView start(String lobbyId, DiscordUser user) {
+        Lobby lobby = find(lobbyId);
+        String map;
+        List<String> players;
+        Map<String, Integer> teams;
+        Map<String, String> names;
+        synchronized (lobby) {
+            requireHost(lobby, user);
+            requireWaiting(lobby);
+            List<String> problems = problems(lobby);
+            if (!problems.isEmpty()) {
+                throw new LobbyConflictException("the lobby is not ready: " + String.join("; ", problems));
+            }
+            // STARTING: nobody joins, leaves or changes the settings while the core answers.
+            lobby.status = LobbyStatus.STARTING;
+            map = lobby.map;
+            players = lobby.memberIds();
+            teams = effectiveTeams(lobby);
+            names = lobby.members.values().stream()
+                    .collect(Collectors.toMap(LobbyView.Member::id, LobbyView.Member::name));
+        }
+        try {
+            GameView game = games.createGame(map, players, teams, user.id(), names);
+            synchronized (lobby) {
+                lobby.status = LobbyStatus.STARTED;
+                lobby.gameId = game.id();
+                log.info("Lobby {}: game {} started", lobbyId, game.id());
+                return view(lobby);
+            }
+        } catch (RuntimeException e) {
+            synchronized (lobby) {
+                lobby.status = LobbyStatus.WAITING;
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * The default composition: one werewolf per 4 players (at least one), the others villagers.
+     */
+    static Map<String, Integer> defaultTeams(int players) {
+        int werewolves = Math.max(1, players / 4);
+        Map<String, Integer> teams = new LinkedHashMap<>();
+        teams.put(VILLAGER, players - werewolves);
+        teams.put(WEREWOLF, werewolves);
+        return teams;
+    }
+
+    private List<String> problems(Lobby lobby) {
+        List<String> problems = new ArrayList<>();
+        int players = lobby.members.size();
+        Optional<GameMap> map = maps.findStored(lobby.map);
+        if (map.isEmpty()) {
+            problems.add(maps.isLoaded()
+                    ? "unknown map " + lobby.map
+                    : "the map sets are not loaded yet (is the core up?)");
+        } else if (!map.get().playerCounts().contains(players)) {
+            problems.add("the map " + lobby.map + " is for " + counts(map.get().playerCounts())
+                    + " players, there " + (players == 1 ? "is 1 player" : "are " + players + " players"));
+        }
+        Map<String, Integer> teams = effectiveTeams(lobby);
+        if (teams.values().stream().anyMatch(count -> count == null || count < 0)) {
+            problems.add("a team cannot have a negative number of players");
+        } else {
+            long teamsWithPlayers = teams.values().stream().filter(count -> count > 0).count();
+            if (teamsWithPlayers < 2) {
+                problems.add("at least 2 teams must have players");
+            }
+            int total = teams.values().stream().mapToInt(Integer::intValue).sum();
+            if (total != players) {
+                problems.add("the teams account for " + total + " players, there "
+                        + (players == 1 ? "is 1" : "are " + players));
+            }
+        }
+        return problems;
+    }
+
+    private static String counts(List<Integer> counts) {
+        if (counts.isEmpty()) {
+            return "no number of";
+        }
+        boolean range = counts.getLast() - counts.getFirst() == counts.size() - 1;
+        if (range && counts.size() > 1) {
+            return counts.getFirst() + " to " + counts.getLast();
+        }
+        return counts.stream().map(String::valueOf).collect(Collectors.joining(", "));
+    }
+
+    private static Map<String, Integer> effectiveTeams(Lobby lobby) {
+        return lobby.teams != null ? lobby.teams : defaultTeams(lobby.members.size());
+    }
+
+    private LobbyView view(Lobby lobby) {
+        synchronized (lobby) {
+            return new LobbyView(lobby.id, lobby.status, lobby.hostId, lobby.map,
+                    Map.copyOf(effectiveTeams(lobby)), lobby.teams != null,
+                    List.copyOf(lobby.members.values()),
+                    lobby.status == LobbyStatus.WAITING ? List.copyOf(problems(lobby)) : List.of(),
+                    lobby.gameId, lobby.createdAt);
+        }
+    }
+
+    private static void requireHost(Lobby lobby, DiscordUser user) {
+        if (!lobby.hostId.equals(user.id())) {
+            throw new NotHostException();
+        }
+    }
+
+    private static void requireWaiting(Lobby lobby) {
+        switch (lobby.status) {
+            case WAITING -> {
+            }
+            case STARTING -> throw new LobbyConflictException("the game is starting");
+            case STARTED -> throw new LobbyConflictException("the game has already started");
+        }
+    }
+
+    private Lobby find(String lobbyId) {
+        Lobby lobby = lobbies.get(lobbyId);
+        if (lobby == null) {
+            throw new LobbyNotFoundException(lobbyId);
+        }
+        return lobby;
+    }
+
+    private static LobbyView.Member member(DiscordUser user) {
+        return new LobbyView.Member(user.id(), user.displayName(), user.avatarUrl());
+    }
+}

@@ -51,12 +51,39 @@ In the Discord developer portal, add the redirect URI
 | Endpoint                              | Purpose                                                    |
 |---------------------------------------|------------------------------------------------------------|
 | `GET /oauth2/authorization/discord`   | Starts the Discord login, then redirects to `FRONTEND_URL` |
-| `GET /api/me`                         | Discord account of the logged-in player (401 otherwise)    |
+| `GET /api/me`                         | Account of the logged-in player (401 otherwise)            |
+| `GET /api/auth/options`               | Public: `{"discord":true,"devLogin":false}`, the login buttons the frontend shows |
 | `POST /api/logout`                    | Ends the session (204). Needs the CSRF token               |
 | `GET /actuator/health`                | Health check, public                                       |
 
 The session is kept by the `JSESSIONID` cookie. For `POST`/`PUT`/`DELETE` requests, the frontend
 sends back the `XSRF-TOKEN` cookie value in the `X-XSRF-TOKEN` header (Axios does it by default).
+
+**Dev login** (`dev` profile only, `lgw.dev-login=true`): no Discord, the player is whoever the
+`X-Lgw-Dev-User` header names (letters, digits, `-`, `_`, at most 32), shown with the URL-encoded
+`X-Lgw-Dev-Name` header if given. The frontend uses it in dev mode to play several players locally, one
+tab per player.
+
+## Lobbies
+
+Players gather in a lobby before a game (in memory for now). Every endpoint needs a logged-in player.
+
+| Endpoint                          | Body                                          | Answer                                       |
+|-----------------------------------|-----------------------------------------------|----------------------------------------------|
+| `POST /api/lobbies`               | `{"map":"hamlet","teams":{"VILLAGER":2,"WEREWOLF":1}}` (`teams` optional) | 201 + lobby; the player is its host and first member |
+| `GET /api/lobbies`                |                                               | every lobby, most recent first               |
+| `GET /api/lobbies/{id}`           |                                               | the lobby. 404 if unknown                    |
+| `POST /api/lobbies/{id}/join`     |                                               | 200 + lobby. 409 once the game has started   |
+| `POST /api/lobbies/{id}/leave`    |                                               | 200 + lobby (a new host if the host left), 204 if the last member left: the lobby is deleted |
+| `PUT /api/lobbies/{id}/settings`  | `{"map":"village","teams":null}`              | 200 + lobby. Host only (403)                 |
+| `POST /api/lobbies/{id}/start`    |                                               | 200 + lobby with `gameId`. Host only (403); 409 if not ready; 422 if the core rejects the configuration |
+
+A lobby is `WAITING`, `STARTING` (with the core), then `STARTED`. Without chosen `teams`, the
+composition follows the number of players: one werewolf per 4 players (at least one), the others
+villagers (`customTeams: false`). `problems` lists what prevents the start, e.g.
+`"the map hamlet is for 2 to 4 players, there is 1 player"` or `"the teams account for 3 players, there
+are 2"`: the host can start once it is empty. The players of the game are the members (Discord ids),
+shown with their Discord names.
 
 ## Maps
 
@@ -91,10 +118,16 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 |----------------------------------|------------------------------------------------------|----------------------------------------------------------|
 | `POST /api/games`                | `{"map":"village","players":["a","b",…],"teams":{"VILLAGER":3,"WEREWOLF":2}}` | 201 + game: the core validated the configuration, started the game, gave the teams and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
-| `GET /api/games/{id}`            |                                                      | the game: status, map, players (`team`, `alive`, `position`), winners. 404 if unknown |
+| `GET /api/games/{id}`            |                                                      | the game: status, map, players (`name`, `team`, `alive`, `position`), winners. 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
-| `POST /api/games/{id}/moves`     | `{"playerId":"a","destination":"well"}`              | 200 + game. 409 if the referee refuses: place not adjacent, full or unknown, dead player, or the player moved less than 5 s ago |
-| `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game; the dead player leaves the map (`position` null). 409 if the referee refuses (unknown or dead player, game over) |
+| `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, or the player moved less than 5 s ago |
+| `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game: the logged-in player kills `target`, who leaves the map (`position` null). 403 if the killer is not a living player of the game, 409 for themselves or if the referee refuses (unknown or dead target, game over) |
+
+Games are normally started from a lobby; `POST /api/games` is for tools and tests.
+
+**Secret teams**: while a game runs, a player sees their own team only (a werewolf also sees the other
+werewolves); the others' `team` is `null`. Every team is shown once the game is over. Without a logged-in
+player (`dev` profile without the dev login header), everything is shown and `playerId` says who moves.
 
 A game is `RUNNING`, then `ENDED` (one team left: `winningTeam`, `winners`) or `INTERRUPTED` (core shut
 down). The end follows the last kill asynchronously: the kill answer may still show `RUNNING`, a
@@ -206,11 +239,12 @@ queries from a small catalog, and delivers its answers on a reader thread like t
 ```
 backend/
 ├── src/main/java/com/lgw/backend/
-│   ├── auth/      # Discord user, /api/me
+│   ├── auth/      # Discord user, @CurrentUser (Discord or dev login), /api/me
 │   ├── config/    # Spring Security (+ dev profile), core client and game service beans
 │   ├── core/      # socket client to the core, port argument
 │   │   └── protocol/  # core messages (CoreCommand, CoreEvent)
 │   ├── game/      # games: REST API, GameService (state, positions + matching the core's answers)
+│   ├── lobby/     # lobbies: REST API, LobbyService (members, settings, start)
 │   └── map/       # map sets: REST API, MapService (copy of the core's map sets)
 ├── src/main/resources/application.yml
 ├── src/test/      # unit, Spring slice and end-to-end tests

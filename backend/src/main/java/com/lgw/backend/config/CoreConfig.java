@@ -5,6 +5,7 @@ import com.lgw.backend.core.CoreProperties;
 import com.lgw.backend.core.CoreSocketClient;
 import com.lgw.backend.core.protocol.CoreProtocol;
 import com.lgw.backend.game.GameService;
+import com.lgw.backend.lobby.LobbyService;
 import com.lgw.backend.map.MapService;
 import java.util.List;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -13,7 +14,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.EventListener;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Connection to the core, and the map and game services on top of it. */
+/** Connection to the core, and the map, game and lobby services on top of it. */
 @Configuration(proxyBeanMethods = false)
 public class CoreConfig {
 
@@ -33,6 +34,11 @@ public class CoreConfig {
         GameService games = new GameService(client::send, maps, properties.responseTimeout());
         client.addListener(new CoreEventDispatcher(new CoreProtocol(jsonMapper), List.of(maps, games)));
         return games;
+    }
+
+    @Bean
+    LobbyService lobbyService(GameService games, MapService maps) {
+        return new LobbyService(games, maps);
     }
 
     /**

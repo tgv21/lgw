@@ -19,6 +19,8 @@ final class Game {
     private final String mapName;
     /** Team of each player, in the order of the configuration. */
     private final Map<String, String> teams;
+    /** Name shown for each player (Discord display name); the id when unknown. */
+    private final Map<String, String> names = new LinkedHashMap<>();
     private final Map<String, Boolean> alive = new LinkedHashMap<>();
     /** Place of each living player on the map. */
     private final Map<String, String> positions = new LinkedHashMap<>();
@@ -34,9 +36,10 @@ final class Game {
      * @param playerOrder players in the order of the configuration (may be {@code null}: order of the assignments)
      * @param assignments team of each player, as given by the core
      * @param positions   starting place of each player, as given by the core
+     * @param names       name shown for each player (may be {@code null} or partial: the id is shown)
      */
     Game(String id, String createdBy, Instant createdAt, String mapName, GameMap map, List<String> playerOrder,
-         Map<String, String> assignments, Map<String, String> positions) {
+         Map<String, String> assignments, Map<String, String> positions, Map<String, String> names) {
         this.id = id;
         this.createdBy = createdBy;
         this.createdAt = createdAt;
@@ -52,6 +55,8 @@ final class Game {
         }
         assignments.forEach(teams::putIfAbsent);
         teams.keySet().forEach(player -> alive.put(player, true));
+        teams.keySet().forEach(player ->
+                this.names.put(player, names != null && names.get(player) != null ? names.get(player) : player));
         teams.keySet().forEach(player -> {
             if (positions.containsKey(player)) {
                 this.positions.put(player, positions.get(player));
@@ -79,6 +84,14 @@ final class Game {
 
     synchronized GameStatus status() {
         return status;
+    }
+
+    synchronized boolean hasPlayer(String player) {
+        return teams.containsKey(player);
+    }
+
+    synchronized boolean isAlive(String player) {
+        return Boolean.TRUE.equals(alive.get(player));
     }
 
     /** The player dies and leaves the map. */
@@ -109,7 +122,8 @@ final class Game {
     synchronized GameView view() {
         List<GameView.PlayerView> players = new ArrayList<>(teams.size());
         teams.forEach((player, team) ->
-                players.add(new GameView.PlayerView(player, team, alive.get(player), positions.get(player))));
+                players.add(new GameView.PlayerView(player, names.get(player), team, alive.get(player),
+                        positions.get(player))));
         return new GameView(id, status, mapName, List.copyOf(players), winningTeam, winners, interruptionReason,
                 createdBy, createdAt);
     }
