@@ -1,0 +1,32 @@
+package com.lgw.core.config;
+
+import com.lgw.core.domain.GameId;
+import com.lgw.core.domain.PlayerId;
+import com.lgw.core.domain.Team;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Everything the core needs to start a game, as sent by the backend.
+ *
+ * <p>This is raw input: it is not guaranteed to be legal. Use {@link ConfigurationValidator}
+ * before starting a game. Collections are defensively copied and unmodifiable (null entries are
+ * preserved so the validator can report them).
+ *
+ * @param gameId          unique id of the game
+ * @param players         unique ids of the players taking part in the game
+ * @param teamComposition number of players per team (e.g. VILLAGER=3, WEREWOLF=2)
+ */
+public record GameConfiguration(GameId gameId, List<PlayerId> players, Map<Team, Integer> teamComposition) {
+
+    public GameConfiguration {
+        players = players == null ? null : Collections.unmodifiableList(new ArrayList<>(players));
+        teamComposition = teamComposition == null
+                ? null
+                : Collections.unmodifiableMap(new LinkedHashMap<>(teamComposition));
+    }
+}
