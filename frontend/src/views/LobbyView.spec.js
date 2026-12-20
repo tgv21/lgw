@@ -96,6 +96,15 @@ describe('LobbyView', () => {
     expect(view.text()).toContain('Carol')
   })
 
+  it('says a closed lobby is over, without join nor start', async () => {
+    api.lobby.mockResolvedValue(lobby({ status: 'CLOSED', gameId: 'g1' }))
+    const { view } = await mountAs('carol')
+
+    expect(view.text()).toContain('La partie est terminée')
+    expect(view.text()).toContain('Voir le résultat')
+    expect(view.findAll('button').some((b) => ['Rejoindre', 'Lancer la partie'].includes(b.text()))).toBe(false)
+  })
+
   it('lets the host choose the roles', async () => {
     api.lobby.mockResolvedValue(lobby({ customTeams: true }))
     api.updateLobby.mockResolvedValue(lobby({ customTeams: true, teams: { VILLAGER: 2, WEREWOLF: 1 } }))
