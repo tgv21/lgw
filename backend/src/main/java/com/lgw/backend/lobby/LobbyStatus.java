@@ -6,6 +6,8 @@ public enum LobbyStatus {
     WAITING,
     /** The host started the game: the configuration is with the core. */
     STARTING,
-    /** The game runs (or ran): see {@link LobbyView#gameId()}. The members are fixed. */
-    STARTED
+    /** The game runs: see {@link LobbyView#gameId()}. The members are fixed. */
+    STARTED,
+    /** The game is over (ended or interrupted): the lobby is closed and no longer listed. */
+    CLOSED
 }

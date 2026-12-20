@@ -320,6 +320,12 @@ class GameEndToEndTest {
         JsonNode ended = asUser(get("/api/games/{id}", gameId), villagers.get(1), null).andReturnJson(status().isOk());
         assertThat(ended.get("winningTeam").asString()).isEqualTo("VILLAGER");
         assertThat(player(ended, werewolf).get("team").asString()).isEqualTo("WEREWOLF");
+
+        // 6. The game is over: its lobby is closed and no longer listed.
+        JsonNode listed = asUser(get("/api/lobbies"), "alice", null).andReturnJson(status().isOk());
+        List<String> lobbyIds = new ArrayList<>();
+        listed.forEach(l -> lobbyIds.add(l.get("id").asString()));
+        assertThat(lobbyIds).doesNotContain(lobbyId);
     }
 
     @Test

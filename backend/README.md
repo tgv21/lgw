@@ -91,14 +91,15 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 | Endpoint                          | Body                                          | Answer                                       |
 |-----------------------------------|-----------------------------------------------|----------------------------------------------|
 | `POST /api/lobbies`               | `{"map":"hamlet","teams":{"VILLAGER":2,"WEREWOLF":1}}` (`teams` optional) | 201 + lobby; the player is its host and first member |
-| `GET /api/lobbies`                |                                               | every lobby, most recent first               |
+| `GET /api/lobbies`                |                                               | the open lobbies (waiting, or game running), most recent first |
 | `GET /api/lobbies/{id}`           |                                               | the lobby. 404 if unknown                    |
 | `POST /api/lobbies/{id}/join`     |                                               | 200 + lobby. 409 once the game has started   |
 | `POST /api/lobbies/{id}/leave`    |                                               | 200 + lobby (a new host if the host left), 204 if the last member left: the lobby is deleted |
 | `PUT /api/lobbies/{id}/settings`  | `{"map":"village","teams":null}`              | 200 + lobby. Host only (403)                 |
 | `POST /api/lobbies/{id}/start`    |                                               | 200 + lobby with `gameId`. Host only (403); 409 if not ready; 422 if the core rejects the configuration |
 
-A lobby is `WAITING`, `STARTING` (with the core), then `STARTED`. Without chosen `teams`, the
+A lobby is `WAITING`, `STARTING` (with the core), `STARTED`, then `CLOSED` once its game is over (ended or
+interrupted): a closed lobby leaves `GET /api/lobbies` and is forgotten, the game stays readable. Without chosen `teams`, the
 composition follows the number of players: one werewolf per 4 players (at least one), the others
 villagers (`customTeams: false`). `problems` lists what prevents the start, e.g.
 `"the map hamlet is for 2 to 4 players, there is 1 player"` or `"the teams account for 3 players, there
