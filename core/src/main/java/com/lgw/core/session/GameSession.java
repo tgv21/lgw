@@ -1,0 +1,184 @@
+package com.lgw.core.session;
+
+import com.lgw.core.domain.GameId;
+import com.lgw.core.game.Game;
+import com.lgw.core.game.event.EventOutcome;
+import com.lgw.core.game.event.GameEvent;
+
+import java.time.Duration;
+import java.util.Objects;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.function.Consumer;
+
+/**
+ * Runs one game in its own thread.
+ *
+ * <p>Events are submitted from any thread and queued; the game thread processes them one by one,
+ * in submission order, so the {@link Game} itself never needs synchronization. When the game is over
+ * (or the session is stopped), the thread notifies the end, runs the termination callback and exits.
+ */
+public final class GameSession implements Runnable {
+
+    private static final System.Logger LOG = System.getLogger(GameSession.class.getName());
+
+    private sealed interface Task permits Process, Stop {
+    }
+
+    private record Process(GameEvent event) implements Task {
+    }
+
+    private record Stop() implements Task {
+    }
+
+    private final Game game;
+    private final GameListener listener;
+    private final Consumer<GameSession> onTermination;
+    private final BlockingQueue<Task> tasks = new LinkedBlockingQueue<>();
+    private final Object submissionLock = new Object();
+    private boolean acceptingEvents = true;
+    private volatile Thread thread;
+    private volatile boolean ended;
+
+    /**
+     * @param game          the game to run
+     * @param listener      notified of everything happening in the game
+     * @param onTermination called from the game thread right before it exits
+     */
+    public GameSession(Game game, GameListener listener, Consumer<GameSession> onTermination) {
+        this.game = Objects.requireNonNull(game, "game");
+        this.listener = Objects.requireNonNull(listener, "listener");
+        this.onTermination = Objects.requireNonNull(onTermination, "onTermination");
+    }
+
+    public GameId gameId() {
+        return game.id();
+    }
+
+    /**
+     * Starts the dedicated game thread, named {@code game-<id>}.
+     */
+    public synchronized void start() {
+        if (thread != null) {
+            throw new IllegalStateException("session " + gameId() + " already started");
+        }
+        thread = Thread.ofPlatform().name("game-" + gameId()).start(this);
+    }
+
+    /**
+     * Queues an event for the game thread.
+     *
+     * @return {@code false} if the game no longer accepts events (over or stopped)
+     */
+    public boolean submit(GameEvent event) {
+        Objects.requireNonNull(event, "event");
+        synchronized (submissionLock) {
+            if (!acceptingEvents) {
+                return false;
+            }
+            tasks.add(new Process(event));
+            return true;
+        }
+    }
+
+    /**
+     * Asks the game thread to stop without a winner (core shutdown). Pending events are rejected.
+     */
+    public void stop() {
+        synchronized (submissionLock) {
+            if (acceptingEvents) {
+                tasks.add(new Stop());
+            }
+        }
+    }
+
+    /**
+     * Waits for the game thread to exit.
+     *
+     * @return {@code true} if the thread is terminated (or was never started)
+     */
+    public boolean awaitTermination(Duration timeout) throws InterruptedException {
+        Thread current = thread;
+        if (current == null) {
+            return true;
+        }
+        current.join(timeout);
+        return !current.isAlive();
+    }
+
+    /**
+     * @return whether the game reached its end with a winner ({@code false} while running or if stopped)
+     */
+    public boolean hasEnded() {
+        return ended;
+    }
+
+    public boolean isRunning() {
+        Thread current = thread;
+        return current != null && current.isAlive();
+    }
+
+    @Override
+    public void run() {
+        try {
+            notifySafely(() -> listener.onGameStarted(game.id(), game.assignments()));
+            processUntilOverOrStopped();
+            closeSubmissions();
+            rejectPendingEvents();
+            game.result().ifPresent(result -> {
+                ended = true;
+                notifySafely(() -> listener.onGameEnded(result));
+            });
+        } catch (InterruptedException e) {
+            closeSubmissions();
+            Thread.currentThread().interrupt();
+        } finally {
+            onTermination.accept(this);
+        }
+    }
+
+    private void processUntilOverOrStopped() throws InterruptedException {
+        while (!game.isOver()) {
+            Task task = tasks.take();
+            if (task instanceof Process(GameEvent event)) {
+                process(event);
+            } else {
+                return;
+            }
+        }
+    }
+
+    private void process(GameEvent event) {
+        EventOutcome outcome = game.apply(event);
+        if (outcome.accepted()) {
+            notifySafely(() -> listener.onEventAccepted(game.id(), event));
+        } else {
+            notifySafely(() -> listener.onEventRejected(game.id(), event, outcome.reason()));
+        }
+    }
+
+    private void closeSubmissions() {
+        synchronized (submissionLock) {
+            acceptingEvents = false;
+        }
+    }
+
+    /** Events queued after the end were never applied: tell the listener. */
+    private void rejectPendingEvents() {
+        Task task;
+        while ((task = tasks.poll()) != null) {
+            if (task instanceof Process(GameEvent event)) {
+                notifySafely(() -> listener.onEventRejected(game.id(), event, "game is over"));
+            }
+        }
+    }
+
+    /** A failing listener must never break the game thread. */
+    private void notifySafely(Runnable notification) {
+        try {
+            notification.run();
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.ERROR, "listener failed in game " + game.id(), e);
+        }
+    }
+}
