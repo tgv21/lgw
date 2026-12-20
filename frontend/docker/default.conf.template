@@ -7,6 +7,18 @@ map $http_x_forwarded_proto $browser_scheme {
     ""      $scheme;
 }
 
+# Port the browser used: the one given by a proxy in front, else the one of the Host header
+# (localhost:5173 → 5173). Empty (header not sent): the backend takes the default port of the scheme.
+# Without it, the backend would replace the port of the Host header by the default one (80).
+map $http_host $host_port {
+    "~:(?<port>[0-9]+)$" $port;
+    default            "";
+}
+map $http_x_forwarded_port $browser_port {
+    default $http_x_forwarded_port;
+    ""      $host_port;
+}
+
 server {
     listen 80;
     server_name _;
@@ -20,6 +32,7 @@ server {
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $browser_scheme;
+        proxy_set_header X-Forwarded-Port $browser_port;
     }
 
     # Built files: cached for a long time (their names change with their content).
