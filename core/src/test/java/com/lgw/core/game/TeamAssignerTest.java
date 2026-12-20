@@ -28,7 +28,7 @@ class TeamAssignerTest {
         Map<Team, Integer> teams = new LinkedHashMap<>();
         teams.put(Team.VILLAGER, villagers);
         teams.put(Team.WEREWOLF, werewolves);
-        return new GameConfiguration(GameId.of("g1"), FIVE_PLAYERS, teams);
+        return new GameConfiguration(GameId.of("g1"), "line", FIVE_PLAYERS, teams);
     }
 
     private static long count(Map<PlayerId, Team> assignments, Team team) {

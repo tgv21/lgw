@@ -25,10 +25,29 @@ class MessageCodecTest {
     @Test
     void decodesCreateGame() throws ProtocolException {
         IncomingMessage message = codec.decode("""
-                {"type":"CREATE_GAME","gameId":"g1","players":["p1","p2","p3"],"teams":{"VILLAGER":2,"WEREWOLF":1}}""");
+                {"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3"],\
+                "teams":{"VILLAGER":2,"WEREWOLF":1}}""");
 
-        assertEquals(new CreateGameMessage("g1", List.of("p1", "p2", "p3"), Map.of("VILLAGER", 2, "WEREWOLF", 1)),
-                message);
+        assertEquals(new CreateGameMessage("g1", "village", List.of("p1", "p2", "p3"),
+                Map.of("VILLAGER", 2, "WEREWOLF", 1)), message);
+    }
+
+    @Test
+    void decodesMovePlayer() throws ProtocolException {
+        IncomingMessage message = codec.decode(
+                "{\"type\":\"MOVE_PLAYER\",\"gameId\":\"g1\",\"playerId\":\"p1\",\"destination\":\"mill\"}");
+
+        assertEquals(new MovePlayerMessage("g1", "p1", "mill"), message);
+    }
+
+    @Test
+    void decodesListMaps() throws ProtocolException {
+        assertEquals(new ListMapsMessage(), codec.decode("{\"type\":\"LIST_MAPS\"}"));
+    }
+
+    @Test
+    void decodesGetMap() throws ProtocolException {
+        assertEquals(new GetMapMessage("village"), codec.decode("{\"type\":\"GET_MAP\",\"map\":\"village\"}"));
     }
 
     @Test
@@ -96,13 +115,67 @@ class MessageCodecTest {
         Map<String, String> assignments = new LinkedHashMap<>();
         assignments.put("p1", "VILLAGER");
         assignments.put("p2", "WEREWOLF");
+        Map<String, String> positions = new LinkedHashMap<>();
+        positions.put("p1", "church");
+        positions.put("p2", "farm");
 
-        JsonNode json = encode(new GameCreatedMessage("g1", assignments));
+        JsonNode json = encode(new GameCreatedMessage("g1", "village", assignments, positions));
 
         assertEquals("GAME_CREATED", json.get("type").asText());
         assertEquals("g1", json.get("gameId").asText());
+        assertEquals("village", json.get("map").asText());
         assertEquals("VILLAGER", json.get("assignments").get("p1").asText());
         assertEquals("WEREWOLF", json.get("assignments").get("p2").asText());
+        assertEquals("church", json.get("positions").get("p1").asText());
+        assertEquals("farm", json.get("positions").get("p2").asText());
+    }
+
+    @Test
+    void encodesPlayerMoved() throws Exception {
+        JsonNode json = encode(new PlayerMovedMessage("g1", "p1", "farm", "mill"));
+
+        assertEquals("PLAYER_MOVED", json.get("type").asText());
+        assertEquals("g1", json.get("gameId").asText());
+        assertEquals("p1", json.get("playerId").asText());
+        assertEquals("farm", json.get("from").asText());
+        assertEquals("mill", json.get("to").asText());
+    }
+
+    @Test
+    void encodesMapList() throws Exception {
+        JsonNode json = encode(new MapListMessage(List.of(
+                new MapListMessage.MapSummary("hamlet", "small", List.of(2, 3, 4)))));
+
+        assertEquals("MAP_LIST", json.get("type").asText());
+        JsonNode map = json.get("maps").get(0);
+        assertEquals("hamlet", map.get("name").asText());
+        assertEquals("small", map.get("description").asText());
+        assertEquals(List.of(2, 3, 4), mapper.convertValue(map.get("playerCounts"), List.class));
+    }
+
+    @Test
+    void encodesMapDetails() throws Exception {
+        Map<Integer, List<String>> spawns = new LinkedHashMap<>();
+        spawns.put(2, List.of("a", "b"));
+        JsonNode json = encode(new MapDetailsMessage("duo", "two places",
+                List.of(new MapDetailsMessage.Node("a", 2), new MapDetailsMessage.Node("b", 1)),
+                List.of(List.of("a", "b")), spawns));
+
+        assertEquals("MAP_DETAILS", json.get("type").asText());
+        assertEquals("duo", json.get("name").asText());
+        assertEquals("a", json.get("nodes").get(0).get("name").asText());
+        assertEquals(2, json.get("nodes").get(0).get("capacity").asInt());
+        assertEquals(List.of("a", "b"), mapper.convertValue(json.get("edges").get(0), List.class));
+        assertEquals(List.of("a", "b"), mapper.convertValue(json.get("spawns").get("2"), List.class));
+    }
+
+    @Test
+    void encodesMapNotFound() throws Exception {
+        JsonNode json = encode(new MapNotFoundMessage("atlantis", "unknown map: atlantis"));
+
+        assertEquals("MAP_NOT_FOUND", json.get("type").asText());
+        assertEquals("atlantis", json.get("map").asText());
+        assertEquals("unknown map: atlantis", json.get("reason").asText());
     }
 
     @Test

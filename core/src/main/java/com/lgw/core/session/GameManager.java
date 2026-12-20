@@ -4,16 +4,13 @@ import com.lgw.core.config.ConfigurationValidator;
 import com.lgw.core.config.GameConfiguration;
 import com.lgw.core.config.InvalidConfigurationException;
 import com.lgw.core.domain.GameId;
-import com.lgw.core.domain.PlayerId;
-import com.lgw.core.domain.Team;
 import com.lgw.core.game.Game;
-import com.lgw.core.game.TeamAssigner;
+import com.lgw.core.game.GameFactory;
 import com.lgw.core.game.event.GameEvent;
 
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -28,28 +25,28 @@ public final class GameManager {
     static final String SHUTTING_DOWN = "core is shutting down";
 
     private final ConfigurationValidator validator;
-    private final TeamAssigner teamAssigner;
+    private final GameFactory gameFactory;
     private final GameListener listener;
     private final ConcurrentMap<GameId, GameSession> sessions = new ConcurrentHashMap<>();
     private final Object lifecycleLock = new Object();
     private boolean shuttingDown;
 
-    public GameManager(ConfigurationValidator validator, TeamAssigner teamAssigner, GameListener listener) {
+    public GameManager(ConfigurationValidator validator, GameFactory gameFactory, GameListener listener) {
         this.validator = Objects.requireNonNull(validator, "validator");
-        this.teamAssigner = Objects.requireNonNull(teamAssigner, "teamAssigner");
+        this.gameFactory = Objects.requireNonNull(gameFactory, "gameFactory");
         this.listener = Objects.requireNonNull(listener, "listener");
     }
 
     /**
-     * Validates the configuration, gives a team to every player and starts the game thread.
+     * Validates the configuration, gives a team and a starting place to every player and starts the
+     * game thread.
      *
      * @throws InvalidConfigurationException if the configuration is illegal, the game id is in use or
      *                                       the manager is shutting down
      */
     public void createGame(GameConfiguration configuration) throws InvalidConfigurationException {
         validator.validate(configuration);
-        Map<PlayerId, Team> assignments = teamAssigner.assign(configuration);
-        Game game = new Game(configuration.gameId(), assignments);
+        Game game = gameFactory.create(configuration);
         GameSession session = new GameSession(game, listener, this::unregister);
         synchronized (lifecycleLock) {
             if (shuttingDown) {

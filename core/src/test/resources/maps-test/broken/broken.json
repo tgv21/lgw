@@ -1,0 +1,1 @@
+{"name": "broken", "nodes": [{"name": "a", "capacity": 1}, {"name": "b", "capacity": 1}], "edges": [], "spawns": {"2": ["a", "b"]}}

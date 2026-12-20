@@ -1,18 +1,25 @@
 package com.lgw.core.application;
 
-import com.lgw.core.config.ConfigurationValidator;
 import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
-import com.lgw.core.game.TeamAssigner;
 import com.lgw.core.game.event.KillPlayerEvent;
+import com.lgw.core.game.event.MovePlayerEvent;
 import com.lgw.core.protocol.CreateGameMessage;
 import com.lgw.core.protocol.EventRejectedMessage;
 import com.lgw.core.protocol.GameRejectedMessage;
+import com.lgw.core.protocol.GetMapMessage;
 import com.lgw.core.protocol.KillPlayerMessage;
+import com.lgw.core.protocol.ListMapsMessage;
+import com.lgw.core.protocol.MapListMessage;
+import com.lgw.core.protocol.MapNotFoundMessage;
+import com.lgw.core.protocol.MovePlayerMessage;
 import com.lgw.core.protocol.OutgoingMessage;
 import com.lgw.core.session.GameManager;
+import com.lgw.core.testsupport.MutableClock;
 import com.lgw.core.testsupport.RecordingGameListener;
+import com.lgw.core.testsupport.TestEngine;
+import com.lgw.core.testsupport.TestMaps;
 import com.lgw.core.testsupport.RecordingGameListener.Accepted;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,7 +31,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,8 +49,8 @@ class CommandHandlerTest {
     @BeforeEach
     void setUp() {
         listener = new RecordingGameListener();
-        manager = new GameManager(new ConfigurationValidator(), new TeamAssigner(new Random(5)), listener);
-        handler = new CommandHandler(manager);
+        manager = TestEngine.gameManager(TestMaps.catalog(), 5, new MutableClock(), listener);
+        handler = new CommandHandler(manager, TestMaps.catalog());
     }
 
     @AfterEach
@@ -53,7 +59,11 @@ class CommandHandlerTest {
     }
 
     private Optional<OutgoingMessage> create(String gameId, List<String> players, Map<String, Integer> teams) {
-        return handler.handle(new CreateGameMessage(gameId, players, teams));
+        return handler.handle(new CreateGameMessage(gameId, TestMaps.LINE, players, teams));
+    }
+
+    private void assertMoveRejected(Optional<OutgoingMessage> reply, String gameId, String reason) {
+        assertEquals(Optional.of(new EventRejectedMessage(gameId, "MOVE_PLAYER", reason)), reply);
     }
 
     private void assertGameRejected(Optional<OutgoingMessage> reply, String gameId, String reason) {
@@ -154,8 +164,67 @@ class CommandHandlerTest {
     }
 
     @Test
+    void passesTheMapToTheGame() {
+        create("g1", PLAYERS, TEAMS);
+
+        assertEquals(TestMaps.LINE, listener.awaitStarted(GameId.of("g1")).start().mapName());
+    }
+
+    @Test
+    void rejectsAGameWithoutMapOrWithAnUnknownMap() {
+        assertGameRejected(handler.handle(new CreateGameMessage("g1", null, PLAYERS, TEAMS)), "g1", "map is missing");
+        assertGameRejected(handler.handle(new CreateGameMessage("g1", "atlantis", PLAYERS, TEAMS)),
+                "g1", "unknown map: atlantis");
+    }
+
+    @Test
+    void forwardsAMoveToTheGame() {
+        create("g1", PLAYERS, TEAMS);
+
+        assertEquals(Optional.empty(), handler.handle(new MovePlayerMessage("g1", "p1", "b")));
+
+        Accepted accepted = listener.await(Accepted.class, a -> a.gameId().equals(GameId.of("g1")));
+        assertEquals(new MovePlayerEvent(PlayerId.of("p1"), "b"), accepted.event());
+    }
+
+    @Test
+    void rejectsIncompleteMoves() {
+        assertMoveRejected(handler.handle(new MovePlayerMessage(null, "p1", "b")), null, "game id is missing");
+        assertMoveRejected(handler.handle(new MovePlayerMessage("g1", " ", "b")), "g1", "player id is missing");
+        assertMoveRejected(handler.handle(new MovePlayerMessage("g1", "p1", null)), "g1", "destination is missing");
+    }
+
+    @Test
+    void rejectsAMoveInAnUnknownGame() {
+        assertMoveRejected(handler.handle(new MovePlayerMessage("nope", "p1", "b")), "nope", "unknown game: nope");
+    }
+
+    @Test
+    void listsTheMaps() {
+        assertEquals(Optional.of(new MapListMessage(List.of(new MapListMessage.MapSummary(
+                        "line", "test line", List.of(2, 3, 4, 5, 6, 7, 8, 9, 10))))),
+                handler.handle(new ListMapsMessage()));
+    }
+
+    @Test
+    void describesAMap() {
+        Optional<OutgoingMessage> reply = handler.handle(new GetMapMessage("line"));
+
+        assertEquals(Optional.of(MapViews.details(TestMaps.line())), reply);
+    }
+
+    @Test
+    void reportsAnUnknownOrMissingMap() {
+        assertEquals(Optional.of(new MapNotFoundMessage("atlantis", "unknown map: atlantis")),
+                handler.handle(new GetMapMessage("atlantis")));
+        assertEquals(Optional.of(new MapNotFoundMessage(null, "map is missing")),
+                handler.handle(new GetMapMessage(null)));
+    }
+
+    @Test
     void validatesItsArguments() {
-        assertThrows(NullPointerException.class, () -> new CommandHandler(null));
+        assertThrows(NullPointerException.class, () -> new CommandHandler(null, TestMaps.catalog()));
+        assertThrows(NullPointerException.class, () -> new CommandHandler(manager, null));
         assertThrows(NullPointerException.class, () -> handler.handle(null));
     }
 }

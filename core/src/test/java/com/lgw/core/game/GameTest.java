@@ -4,7 +4,11 @@ import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.game.event.EventOutcome;
+import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
+import com.lgw.core.map.MapDefinition;
+import com.lgw.core.testsupport.MutableClock;
+import com.lgw.core.testsupport.TestMaps;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -37,7 +41,14 @@ class GameTest {
         assignments.put(V2, Team.VILLAGER);
         assignments.put(V3, Team.VILLAGER);
         assignments.put(W2, Team.WEREWOLF);
-        game = new Game(GAME_ID, assignments);
+        game = newGame(assignments);
+    }
+
+    /** Every player starts on {@code a} of the test line map. */
+    private static Game newGame(Map<PlayerId, Team> assignments) {
+        Map<PlayerId, String> positions = new LinkedHashMap<>();
+        assignments.keySet().forEach(player -> positions.put(player, "a"));
+        return new Game(GAME_ID, assignments, TestMaps.line(), positions, new MutableClock());
     }
 
     private static KillPlayerEvent kill(PlayerId target) {
@@ -54,6 +65,18 @@ class GameTest {
     }
 
     @Test
+    void describesItsStart() {
+        GameStart start = game.start();
+
+        assertEquals(GAME_ID, start.gameId());
+        assertEquals(TestMaps.LINE, start.mapName());
+        assertEquals(game.assignments(), start.assignments());
+        assertEquals(List.of(V1, W1, V2, V3, W2), List.copyOf(start.positions().keySet()));
+        assertTrue(start.positions().values().stream().allMatch("a"::equals));
+        assertEquals(TestMaps.LINE, game.map().name());
+    }
+
+    @Test
     void exposesAssignmentsInConfigurationOrder() {
         assertEquals(List.of(V1, W1, V2, V3, W2), List.copyOf(game.assignments().keySet()));
         assertEquals(Team.WEREWOLF, game.assignments().get(W1));
@@ -63,9 +86,20 @@ class GameTest {
     void killsAPlayer() {
         EventOutcome outcome = game.apply(kill(V1));
 
-        assertEquals(EventOutcome.applied(), outcome);
+        assertEquals(EventOutcome.applied(new GameUpdate.PlayerKilled(V1)), outcome);
         assertFalse(game.player(V1).orElseThrow().isAlive());
         assertFalse(game.isOver());
+    }
+
+    @Test
+    void aDeadPlayerLeavesTheMap() {
+        assertEquals(Optional.of("a"), game.positionOf(V1));
+        assertEquals(5, game.occupancy("a"));
+
+        game.apply(kill(V1));
+
+        assertEquals(Optional.empty(), game.positionOf(V1));
+        assertEquals(4, game.occupancy("a"));
     }
 
     @Test
@@ -127,7 +161,7 @@ class GameTest {
 
     @Test
     void aSingleTeamGameIsOverFromTheStart() {
-        Game single = new Game(GAME_ID, Map.of(V1, Team.VILLAGER, V2, Team.VILLAGER));
+        Game single = newGame(Map.of(V1, Team.VILLAGER, V2, Team.VILLAGER));
 
         assertTrue(single.isOver());
         assertEquals(Team.VILLAGER, single.result().orElseThrow().winningTeam());
@@ -140,9 +174,22 @@ class GameTest {
 
     @Test
     void validatesItsArguments() {
-        assertThrows(NullPointerException.class, () -> new Game(null, Map.of(V1, Team.VILLAGER)));
-        assertThrows(NullPointerException.class, () -> new Game(GAME_ID, null));
-        assertThrows(IllegalArgumentException.class, () -> new Game(GAME_ID, Map.of()));
+        MapDefinition map = TestMaps.line();
+        MutableClock clock = new MutableClock();
+        Map<PlayerId, Team> teams = Map.of(V1, Team.VILLAGER, W1, Team.WEREWOLF);
+        Map<PlayerId, String> positions = Map.of(V1, "a", W1, "a");
+        assertThrows(NullPointerException.class, () -> new Game(null, teams, map, positions, clock));
+        assertThrows(NullPointerException.class, () -> new Game(GAME_ID, null, map, positions, clock));
+        assertThrows(NullPointerException.class, () -> new Game(GAME_ID, teams, null, positions, clock));
+        assertThrows(NullPointerException.class, () -> new Game(GAME_ID, teams, map, null, clock));
+        assertThrows(NullPointerException.class, () -> new Game(GAME_ID, teams, map, positions, null));
+        assertThrows(IllegalArgumentException.class, () -> new Game(GAME_ID, Map.of(), map, Map.of(), clock));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Game(GAME_ID, teams, map, Map.of(V1, "a"), clock), "a player without place");
+        assertThrows(IllegalArgumentException.class,
+                () -> new Game(GAME_ID, teams, map, Map.of(V1, "a", W1, "nowhere"), clock), "unknown place");
+        assertThrows(IllegalArgumentException.class,
+                () -> new Game(GAME_ID, teams, map, Map.of(V1, "b", W1, "b"), clock), "over capacity");
         assertThrows(NullPointerException.class, () -> game.apply(null));
     }
 

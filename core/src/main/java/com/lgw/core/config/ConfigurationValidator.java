@@ -2,10 +2,13 @@ package com.lgw.core.config;
 
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
+import com.lgw.core.map.MapCatalog;
+import com.lgw.core.map.MapDefinition;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -17,12 +20,19 @@ import java.util.Set;
  *   <li>at least one player, no missing id, no duplicate id;</li>
  *   <li>every team of the composition has a strictly positive player count;</li>
  *   <li>at least {@value #MIN_TEAMS} different teams (otherwise the game would already be over);</li>
- *   <li>the composition accounts for exactly as many players as provided.</li>
+ *   <li>the composition accounts for exactly as many players as provided;</li>
+ *   <li>the map set exists and has spawn points for this number of players.</li>
  * </ul>
  */
 public final class ConfigurationValidator {
 
     public static final int MIN_TEAMS = 2;
+
+    private final MapCatalog maps;
+
+    public ConfigurationValidator(MapCatalog maps) {
+        this.maps = Objects.requireNonNull(maps, "maps");
+    }
 
     public void validate(GameConfiguration configuration) throws InvalidConfigurationException {
         if (configuration == null) {
@@ -37,6 +47,19 @@ public final class ConfigurationValidator {
         if (composedPlayers != providedPlayers) {
             throw new InvalidConfigurationException("team composition accounts for " + composedPlayers
                     + " players but " + providedPlayers + " players were provided");
+        }
+        validateMap(configuration.mapName(), providedPlayers);
+    }
+
+    private void validateMap(String mapName, int playerCount) throws InvalidConfigurationException {
+        if (mapName == null || mapName.isBlank()) {
+            throw new InvalidConfigurationException("map is missing");
+        }
+        MapDefinition map = maps.find(mapName)
+                .orElseThrow(() -> new InvalidConfigurationException("unknown map: " + mapName));
+        if (!map.supports(playerCount)) {
+            throw new InvalidConfigurationException("map " + mapName + " does not support " + playerCount
+                    + " players (supported: " + map.supportedPlayerCounts() + ")");
         }
     }
 

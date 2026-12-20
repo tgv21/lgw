@@ -2,6 +2,8 @@ package com.lgw.core;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lgw.core.testsupport.Await;
+import com.lgw.core.testsupport.MutableClock;
+import com.lgw.core.testsupport.TestMaps;
 import com.lgw.core.testsupport.TestBackendClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,7 +45,7 @@ class CoreApplicationIntegrationTest {
     @BeforeEach
     void setUp() throws IOException {
         processOutput = tempDir.resolve("core-process.log");
-        application = new CoreApplication(0, new Random(2026));
+        application = new CoreApplication(0, new Random(2026), TestMaps.bundled(), new MutableClock());
         application.start();
     }
 
@@ -57,7 +59,7 @@ class CoreApplicationIntegrationTest {
         try (TestBackendClient backend = TestBackendClient.connect(application.port())) {
             int gameCount = 5;
             for (int i = 0; i < gameCount; i++) {
-                backend.createGame("game" + i,
+                backend.createGame("game" + i, "village",
                         List.of("g" + i + "-p1", "g" + i + "-p2", "g" + i + "-p3", "g" + i + "-p4", "g" + i + "-p5"),
                         Map.of("VILLAGER", 3, "WEREWOLF", 2));
             }
@@ -112,9 +114,9 @@ class CoreApplicationIntegrationTest {
     @Test
     void closingTheApplicationStopsGamesAndTellsTheBackend() throws Exception {
         try (TestBackendClient backend = TestBackendClient.connect(application.port())) {
-            backend.createGame("g2", List.of("p1", "p2"), Map.of("VILLAGER", 1, "WEREWOLF", 1));
+            backend.createGame("g2", "village", List.of("p1", "p2"), Map.of("VILLAGER", 1, "WEREWOLF", 1));
             backend.receive("GAME_CREATED");
-            backend.createGame("g1", List.of("p1", "p2"), Map.of("VILLAGER", 1, "WEREWOLF", 1));
+            backend.createGame("g1", "village", List.of("p1", "p2"), Map.of("VILLAGER", 1, "WEREWOLF", 1));
             backend.receive("GAME_CREATED");
 
             application.close();
@@ -134,7 +136,7 @@ class CoreApplicationIntegrationTest {
     @Test
     void theShutdownHookTellsTheBackend() throws Exception {
         try (TestBackendClient backend = TestBackendClient.connect(application.port())) {
-            backend.createGame("g1", List.of("p1", "p2"), Map.of("VILLAGER", 1, "WEREWOLF", 1));
+            backend.createGame("g1", "village", List.of("p1", "p2"), Map.of("VILLAGER", 1, "WEREWOLF", 1));
             backend.receive("GAME_CREATED");
 
             Thread hook = CoreApplication.shutdownHook(application);
@@ -158,7 +160,7 @@ class CoreApplicationIntegrationTest {
         int port = freePort();
         Process process = startMain(String.valueOf(port));
         try (TestBackendClient backend = connectWithRetry(port)) {
-            backend.createGame("g1", List.of("p1", "p2"), Map.of("VILLAGER", 1, "WEREWOLF", 1));
+            backend.createGame("g1", "village", List.of("p1", "p2"), Map.of("VILLAGER", 1, "WEREWOLF", 1));
             backend.receive("GAME_CREATED");
 
             process.destroy();
@@ -197,7 +199,7 @@ class CoreApplicationIntegrationTest {
         int port = freePort();
         Process process = startMain(String.valueOf(port));
         try (TestBackendClient backend = connectWithRetry(port)) {
-            backend.createGame("g1", List.of("p1", "p2"), Map.of("VILLAGER", 1, "WEREWOLF", 1));
+            backend.createGame("g1", "village", List.of("p1", "p2"), Map.of("VILLAGER", 1, "WEREWOLF", 1));
             assertEquals("g1", backend.receive("GAME_CREATED").get("gameId").asText());
         } finally {
             process.destroy();

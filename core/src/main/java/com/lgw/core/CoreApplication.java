@@ -4,7 +4,12 @@ import com.lgw.core.application.BackendNotifier;
 import com.lgw.core.application.CommandHandler;
 import com.lgw.core.config.ConfigurationValidator;
 import com.lgw.core.domain.GameId;
+import com.lgw.core.game.GameFactory;
 import com.lgw.core.game.TeamAssigner;
+import com.lgw.core.map.InvalidMapException;
+import com.lgw.core.map.MapCatalog;
+import com.lgw.core.map.SpawnAssigner;
+import com.lgw.core.map.loader.MapCatalogLoader;
 import com.lgw.core.network.BackendLink;
 import com.lgw.core.network.CoreServer;
 import com.lgw.core.protocol.CoreShutdownMessage;
@@ -14,7 +19,9 @@ import com.lgw.core.session.ShutdownReport;
 
 import java.io.IOException;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.random.RandomGenerator;
 
@@ -35,11 +42,17 @@ public final class CoreApplication implements AutoCloseable {
     private final CoreServer server;
     private boolean closed;
 
-    public CoreApplication(int port, RandomGenerator random) {
+    /**
+     * @param port   port to listen on ({@code 0} for any free port)
+     * @param random source of the team and spawn draws
+     * @param maps   map sets available to the games
+     * @param clock  time source of the game rules (movement cooldown)
+     */
+    public CoreApplication(int port, RandomGenerator random, MapCatalog maps, InstantSource clock) {
         BackendLink link = new BackendLink();
-        this.gameManager = new GameManager(new ConfigurationValidator(), new TeamAssigner(random),
-                new BackendNotifier(link));
-        this.server = new CoreServer(port, new MessageCodec(), new CommandHandler(gameManager), link);
+        GameFactory factory = new GameFactory(new TeamAssigner(random), new SpawnAssigner(random), maps, clock);
+        this.gameManager = new GameManager(new ConfigurationValidator(maps), factory, new BackendNotifier(link));
+        this.server = new CoreServer(port, new MessageCodec(), new CommandHandler(gameManager, maps), link);
     }
 
     public void start() throws IOException {
@@ -112,7 +125,15 @@ public final class CoreApplication implements AutoCloseable {
      * @return the process exit code
      */
     static int run(int port) {
-        try (CoreApplication application = new CoreApplication(port, new SecureRandom())) {
+        MapCatalog maps;
+        try {
+            maps = MapCatalogLoader.loadBundled();
+        } catch (InvalidMapException e) {
+            System.err.println("cannot load the map sets: " + e.getMessage());
+            return EXIT_START_FAILURE;
+        }
+        SecureRandom random = new SecureRandom();
+        try (CoreApplication application = new CoreApplication(port, random, maps, Clock.systemUTC())) {
             try {
                 application.start();
             } catch (IOException e) {
