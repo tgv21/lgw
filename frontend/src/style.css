@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@theme {
+  --color-night-950: #070a14;
+  --color-night-900: #0d1222;
+  --color-night-800: #151b31;
+  --color-night-700: #212a47;
+  --color-night-600: #33406a;
+  --color-moon-300: #fbe2a8;
+  --color-moon-400: #f5c46b;
+  --color-moon-500: #e9a83c;
+  --color-blood-400: #f26d6d;
+  --color-blood-500: #dc3c3c;
+  --color-blood-600: #b32626;
+  --font-display: "Georgia", "Times New Roman", serif;
+}
+
+@utility card {
+  @apply rounded-2xl border border-night-700 bg-night-900/80 p-5 shadow-lg shadow-black/30;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition
+    disabled:cursor-not-allowed disabled:opacity-40;
+}
+@utility btn-primary {
+  @apply btn bg-moon-400 text-night-950 hover:bg-moon-300;
+}
+@utility btn-ghost {
+  @apply btn border border-night-600 text-slate-200 hover:border-moon-400 hover:text-moon-300;
+}
+@utility btn-danger {
+  @apply btn bg-blood-500 text-white hover:bg-blood-400;
+}
+@utility input {
+  @apply w-full rounded-xl border border-night-600 bg-night-800 px-3 py-2 text-sm text-slate-100
+    placeholder:text-slate-500 focus:border-moon-400 focus:outline-none;
+}
+@utility label {
+  @apply mb-1 block text-xs font-semibold tracking-wide text-slate-400 uppercase;
+}
