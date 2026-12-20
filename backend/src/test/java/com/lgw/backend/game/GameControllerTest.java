@@ -40,8 +40,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class GameControllerTest {
 
     private static final GameView RUNNING = new GameView("g1", GameStatus.RUNNING, "hamlet",
-            List.of(new GameView.PlayerView("alice", "alice", "VILLAGER", true, "barn"),
-                    new GameView.PlayerView("carol", "carol", "WEREWOLF", true, "chapel")),
+            List.of(new GameView.PlayerView("alice", "alice", null, "VILLAGER", true, "barn"),
+                    new GameView.PlayerView("carol", "carol", null, "WEREWOLF", true, "chapel")),
             null, null, null, "42", Instant.parse("2026-12-20T12:00:00Z"));
 
     private static final String CREATE_BODY = """
