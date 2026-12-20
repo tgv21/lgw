@@ -16,10 +16,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.lgw.backend.config.SecurityConfig;
-import com.lgw.backend.game.GameExceptions.CoreUnavailableException;
+import com.lgw.backend.core.CoreUnavailableException;
 import com.lgw.backend.game.GameExceptions.EventRejectedException;
 import com.lgw.backend.game.GameExceptions.GameNotFoundException;
 import com.lgw.backend.game.GameExceptions.GameRejectedException;
+import com.lgw.backend.map.GameMap;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -38,13 +39,13 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 @ActiveProfiles("test")
 class GameControllerTest {
 
-    private static final GameView RUNNING = new GameView("g1", GameStatus.RUNNING,
-            List.of(new GameView.PlayerView("alice", "VILLAGER", true),
-                    new GameView.PlayerView("carol", "WEREWOLF", true)),
+    private static final GameView RUNNING = new GameView("g1", GameStatus.RUNNING, "hamlet",
+            List.of(new GameView.PlayerView("alice", "VILLAGER", true, "barn"),
+                    new GameView.PlayerView("carol", "WEREWOLF", true, "chapel")),
             null, null, null, "42", Instant.parse("2026-12-20T12:00:00Z"));
 
     private static final String CREATE_BODY = """
-            {"players":["alice","carol"],"teams":{"VILLAGER":1,"WEREWOLF":1}}
+            {"map":"hamlet","players":["alice","carol"],"teams":{"VILLAGER":1,"WEREWOLF":1}}
             """;
 
     @Autowired
@@ -61,7 +62,7 @@ class GameControllerTest {
 
     @Test
     void createGameAnswers201WithTheGame() throws Exception {
-        when(games.createGame(eq(List.of("alice", "carol")), eq(Map.of("VILLAGER", 1, "WEREWOLF", 1)), anyString()))
+        when(games.createGame(eq("hamlet"), eq(List.of("alice", "carol")), eq(Map.of("VILLAGER", 1, "WEREWOLF", 1)), anyString()))
                 .thenReturn(RUNNING);
 
         mvc.perform(post("/api/games").with(player()).with(csrf())
@@ -71,12 +72,14 @@ class GameControllerTest {
                 .andExpect(jsonPath("$.id").value("g1"))
                 .andExpect(jsonPath("$.status").value("RUNNING"))
                 .andExpect(jsonPath("$.players[1].team").value("WEREWOLF"))
-                .andExpect(jsonPath("$.players[1].alive").value(true));
+                .andExpect(jsonPath("$.players[1].alive").value(true))
+                .andExpect(jsonPath("$.map").value("hamlet"))
+                .andExpect(jsonPath("$.players[1].position").value("chapel"));
     }
 
     @Test
     void rejectedConfigurationAnswers422WithTheReason() throws Exception {
-        when(games.createGame(any(), any(), any())).thenThrow(new GameRejectedException("at least 2 teams are required"));
+        when(games.createGame(any(), any(), any(), any())).thenThrow(new GameRejectedException("at least 2 teams are required"));
 
         mvc.perform(post("/api/games").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
@@ -89,16 +92,16 @@ class GameControllerTest {
     void invalidRequestAnswers400WithoutCallingTheCore() throws Exception {
         mvc.perform(post("/api/games").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"players":[],"teams":{}}
+                                {"map":"","players":[],"teams":{}}
                                 """))
                 .andExpect(status().isBadRequest());
 
-        verify(games, never()).createGame(any(), any(), any());
+        verify(games, never()).createGame(any(), any(), any(), any());
     }
 
     @Test
     void unavailableCoreAnswers503() throws Exception {
-        when(games.createGame(any(), any(), any())).thenThrow(new CoreUnavailableException("Cannot reach the core"));
+        when(games.createGame(any(), any(), any(), any())).thenThrow(new CoreUnavailableException("Cannot reach the core"));
 
         mvc.perform(post("/api/games").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
@@ -171,6 +174,62 @@ class GameControllerTest {
         verify(games, never()).killPlayer(any(), any());
     }
 
+    // --- Moves ---
+
+    @Test
+    void moveAnswersTheUpdatedGame() throws Exception {
+        when(games.movePlayer("g1", "alice", "well")).thenReturn(RUNNING);
+
+        mvc.perform(post("/api/games/g1/moves").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"playerId":"alice","destination":"well"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value("g1"));
+        verify(games).movePlayer("g1", "alice", "well");
+    }
+
+    @Test
+    void moveRejectedByTheRefereeAnswers409() throws Exception {
+        when(games.movePlayer("g1", "alice", "chapel"))
+                .thenThrow(new EventRejectedException("chapel is not adjacent to barn"));
+
+        mvc.perform(post("/api/games/g1/moves").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"playerId":"alice","destination":"chapel"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("chapel is not adjacent to barn"));
+    }
+
+    @Test
+    void moveWithoutDestinationAnswers400() throws Exception {
+        mvc.perform(post("/api/games/g1/moves").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"playerId":"alice"}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        verify(games, never()).movePlayer(any(), any(), any());
+    }
+
+    // --- Map of a game ---
+
+    @Test
+    void gameMapAnswersTheStoredMap() throws Exception {
+        when(games.getGameMap("g1")).thenReturn(new GameMap("hamlet", "A few houses", List.of(2),
+                List.of(new GameMap.Node("barn", 2), new GameMap.Node("chapel", 2)),
+                List.of(List.of("barn", "chapel")), Map.of(2, List.of("barn", "chapel"))));
+
+        mvc.perform(get("/api/games/g1/map").with(player()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("hamlet"))
+                .andExpect(jsonPath("$.nodes[0].name").value("barn"))
+                .andExpect(jsonPath("$.nodes[0].capacity").value(2))
+                .andExpect(jsonPath("$.edges[0][1]").value("chapel"))
+                .andExpect(jsonPath("$.spawns['2'][0]").value("barn"));
+    }
+
     // --- Security ---
 
     @Test
@@ -179,7 +238,7 @@ class GameControllerTest {
         mvc.perform(post("/api/games").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isUnauthorized());
 
-        verify(games, never()).createGame(any(), any(), isNull());
+        verify(games, never()).createGame(any(), any(), any(), isNull());
     }
 
     @Test

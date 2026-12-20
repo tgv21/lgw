@@ -1,9 +1,11 @@
 package com.lgw.backend.game;
 
-import com.lgw.backend.game.GameExceptions.CoreUnavailableException;
+import com.lgw.backend.core.CoreUnavailableException;
 import com.lgw.backend.game.GameExceptions.EventRejectedException;
 import com.lgw.backend.game.GameExceptions.GameNotFoundException;
 import com.lgw.backend.game.GameExceptions.GameRejectedException;
+import com.lgw.backend.map.MapController;
+import com.lgw.backend.map.MapNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -11,8 +13,8 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/** Turns game errors into {@code application/problem+json} responses. */
-@RestControllerAdvice(assignableTypes = GameController.class)
+/** Turns game and map errors into {@code application/problem+json} responses. */
+@RestControllerAdvice(assignableTypes = {GameController.class, MapController.class})
 public class GameExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GameExceptionHandler.class);
@@ -20,6 +22,11 @@ public class GameExceptionHandler {
     @ExceptionHandler
     ProblemDetail notFound(GameNotFoundException e) {
         return problem(HttpStatus.NOT_FOUND, "Game not found", e.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail mapNotFound(MapNotFoundException e) {
+        return problem(HttpStatus.NOT_FOUND, "Map not found", e.getMessage());
     }
 
     @ExceptionHandler

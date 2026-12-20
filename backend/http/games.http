@@ -5,18 +5,38 @@
 #      cd backend
 #      mvn spring-boot:run "-Dspring-boot.run.arguments=9000" "-Dspring-boot.run.profiles=dev"
 #    (keep the quotes in PowerShell, or it splits the -D arguments at the first dot)
-# 3. Send the requests below one by one. Replace {{gameId}} and the targets with the values returned.
+# 3. Send the requests below one by one. Replace {{gameId}} and the players with the values returned.
 
 @api = http://localhost:8080/api
 @gameId = paste-the-id-returned-by-the-creation
 
-### Send a configuration: the core validates it, starts the game and gives the teams
+### Map sets stored by the backend (downloaded from the core at each connection)
+GET {{api}}/maps
+
+### One map set: places (capacity), paths, spawn points per player count
+GET {{api}}/maps/hamlet
+
+### Unknown map set → 404
+GET {{api}}/maps/atlantis
+
+### Send a configuration: the core validates it, starts the game, gives the teams and places the players
 POST {{api}}/games
 Content-Type: application/json
 
 {
+  "map": "village",
   "players": ["alice", "bob", "carol", "dave", "erin"],
   "teams": { "VILLAGER": 3, "WEREWOLF": 2 }
+}
+
+### A smaller game on the hamlet (2 to 4 players)
+POST {{api}}/games
+Content-Type: application/json
+
+{
+  "map": "hamlet",
+  "players": ["alice", "bob", "carol"],
+  "teams": { "VILLAGER": 2, "WEREWOLF": 1 }
 }
 
 ### Illegal configuration (a single team) → 422 with the reason given by the core
@@ -24,17 +44,43 @@ POST {{api}}/games
 Content-Type: application/json
 
 {
+  "map": "hamlet",
   "players": ["alice", "bob"],
   "teams": { "VILLAGER": 2 }
 }
 
-### State of the game: teams, who is alive, winners once over
+### Too many players for the map (hamlet: 4 at most) → 422
+POST {{api}}/games
+Content-Type: application/json
+
+{
+  "map": "hamlet",
+  "players": ["a", "b", "c", "d", "e"],
+  "teams": { "VILLAGER": 3, "WEREWOLF": 2 }
+}
+
+### State of the game: map, teams, who is alive and where, winners once over
 GET {{api}}/games/{{gameId}}
+
+### Map set of the game (copy kept with the game)
+GET {{api}}/games/{{gameId}}/map
 
 ### Every game, most recent first
 GET {{api}}/games
 
-### Kill a player → 200 with the updated game
+### Move a player to an adjacent place → 200 with the updated game
+POST {{api}}/games/{{gameId}}/moves
+Content-Type: application/json
+
+{ "playerId": "alice", "destination": "well" }
+
+### Move the same player again at once → 409 (5 s between two moves)
+POST {{api}}/games/{{gameId}}/moves
+Content-Type: application/json
+
+{ "playerId": "alice", "destination": "barn" }
+
+### Kill a player → 200 with the updated game (the player leaves the map)
 POST {{api}}/games/{{gameId}}/kills
 Content-Type: application/json
 

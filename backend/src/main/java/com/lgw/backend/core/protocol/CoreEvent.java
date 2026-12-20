@@ -10,29 +10,38 @@ import java.util.Map;
  * (see {@code core/README.md}, "Core → backend").
  *
  * <p>Messages of a given game always arrive in order ({@code GAME_CREATED} first, {@code GAME_ENDED} last);
- * messages of different games may interleave.
+ * messages of different games may interleave. Map answers come right away, in the order of the queries.
  */
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({
         @JsonSubTypes.Type(value = CoreEvent.GameCreated.class, name = "GAME_CREATED"),
         @JsonSubTypes.Type(value = CoreEvent.GameRejected.class, name = "GAME_REJECTED"),
         @JsonSubTypes.Type(value = CoreEvent.PlayerKilled.class, name = "PLAYER_KILLED"),
+        @JsonSubTypes.Type(value = CoreEvent.PlayerMoved.class, name = "PLAYER_MOVED"),
         @JsonSubTypes.Type(value = CoreEvent.EventRejected.class, name = "EVENT_REJECTED"),
         @JsonSubTypes.Type(value = CoreEvent.GameEnded.class, name = "GAME_ENDED"),
         @JsonSubTypes.Type(value = CoreEvent.Error.class, name = "ERROR"),
-        @JsonSubTypes.Type(value = CoreEvent.CoreShutdown.class, name = "CORE_SHUTDOWN")
+        @JsonSubTypes.Type(value = CoreEvent.CoreShutdown.class, name = "CORE_SHUTDOWN"),
+        @JsonSubTypes.Type(value = CoreEvent.MapList.class, name = "MAP_LIST"),
+        @JsonSubTypes.Type(value = CoreEvent.MapDetails.class, name = "MAP_DETAILS"),
+        @JsonSubTypes.Type(value = CoreEvent.MapNotFound.class, name = "MAP_NOT_FOUND")
 })
 public sealed interface CoreEvent {
 
     /** Protocol name of the {@code KILL_PLAYER} event, as found in {@link EventRejected#eventType()}. */
     String KILL_PLAYER = "KILL_PLAYER";
+    /** Protocol name of the {@code MOVE_PLAYER} event, as found in {@link EventRejected#eventType()}. */
+    String MOVE_PLAYER = "MOVE_PLAYER";
 
     /**
      * {@code GAME_CREATED}: the game is running.
      *
+     * @param map         name of the map set of the game
      * @param assignments team name of each player id
+     * @param positions   starting place of each player id
      */
-    record GameCreated(String gameId, Map<String, String> assignments) implements CoreEvent {
+    record GameCreated(String gameId, String map, Map<String, String> assignments, Map<String, String> positions)
+            implements CoreEvent {
     }
 
     /**
@@ -43,14 +52,18 @@ public sealed interface CoreEvent {
     record GameRejected(String gameId, String reason) implements CoreEvent {
     }
 
-    /** {@code PLAYER_KILLED}: the referee accepted a kill; the player is dead. */
+    /** {@code PLAYER_KILLED}: the referee accepted a kill; the player is dead and leaves the map. */
     record PlayerKilled(String gameId, String playerId) implements CoreEvent {
+    }
+
+    /** {@code PLAYER_MOVED}: the referee accepted a move from {@code from} to {@code to}. */
+    record PlayerMoved(String gameId, String playerId, String from, String to) implements CoreEvent {
     }
 
     /**
      * {@code EVENT_REJECTED}: the referee refused an event; the game state is unchanged.
      *
-     * @param eventType type of the refused event, e.g. {@code KILL_PLAYER}
+     * @param eventType type of the refused event: {@link #KILL_PLAYER} or {@link #MOVE_PLAYER}
      */
     record EventRejected(String gameId, String eventType, String reason) implements CoreEvent {
     }
@@ -73,5 +86,32 @@ public sealed interface CoreEvent {
      * @param interruptedGames games stopped without a winner
      */
     record CoreShutdown(String reason, List<String> interruptedGames) implements CoreEvent {
+    }
+
+    /** {@code MAP_LIST}: every map set of the core, sorted by name. */
+    record MapList(List<MapSummary> maps) implements CoreEvent {
+
+        /** @param playerCounts numbers of players the map supports, sorted */
+        public record MapSummary(String name, String description, List<Integer> playerCounts) {
+        }
+    }
+
+    /**
+     * {@code MAP_DETAILS}: full description of a map set.
+     *
+     * @param nodes  places of the map
+     * @param edges  undirected links between places, each one a pair of place names
+     * @param spawns starting places per supported player count
+     */
+    record MapDetails(String name, String description, List<Node> nodes, List<List<String>> edges,
+                      Map<Integer, List<String>> spawns) implements CoreEvent {
+
+        /** @param capacity maximum number of players on the place at once */
+        public record Node(String name, int capacity) {
+        }
+    }
+
+    /** {@code MAP_NOT_FOUND}: answer to {@code GET_MAP} for an unknown map set. */
+    record MapNotFound(String map, String reason) implements CoreEvent {
     }
 }
