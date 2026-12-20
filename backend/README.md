@@ -58,6 +58,30 @@ In the Discord developer portal, add the redirect URI
 The session is kept by the `JSESSIONID` cookie. For `POST`/`PUT`/`DELETE` requests, the frontend
 sends back the `XSRF-TOKEN` cookie value in the `X-XSRF-TOKEN` header (Axios does it by default).
 
+## Maps
+
+A map set is a graph of places (each with a capacity) linked by paths, with spawn points per number of
+players. The map sets live in the core; the backend **stores a copy**: it downloads them from the core at
+each connection (`LIST_MAPS`, then `GET_MAP` for each) and serves them to the frontend from that copy,
+even while the core is down (in memory for now).
+
+| Endpoint              | Answer                                                                          |
+|-----------------------|---------------------------------------------------------------------------------|
+| `GET /api/maps`       | every map set: `name`, `description`, `playerCounts`                            |
+| `GET /api/maps/{name}`| the map set: `nodes` (`name`, `capacity`), `edges` (pairs of place names), `spawns` (player count → places). 404 if unknown |
+
+```json
+{
+  "name": "hamlet", "description": "A handful of houses around a well. …", "playerCounts": [2, 3, 4],
+  "nodes": [{"name": "well", "capacity": 4}, {"name": "barn", "capacity": 2}, …],
+  "edges": [["well", "barn"], ["well", "orchard"], …],
+  "spawns": {"2": ["barn", "chapel"], "3": ["barn", "orchard", "chapel"], …}
+}
+```
+
+Each game also keeps a copy of its map as it was when the game started (`GET /api/games/{id}/map`), so a
+game can always be drawn even if the core's map sets change later.
+
 ## Games
 
 The core is the referee of every game: the backend sends it the configuration and the events, and
@@ -65,10 +89,12 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 
 | Endpoint                         | Body                                                 | Answer                                                   |
 |----------------------------------|------------------------------------------------------|----------------------------------------------------------|
-| `POST /api/games`                | `{"players":["a","b",…],"teams":{"VILLAGER":3,"WEREWOLF":2}}` | 201 + game: the core validated the configuration, started the game and gave the teams. 422 if the core rejects the configuration |
+| `POST /api/games`                | `{"map":"village","players":["a","b",…],"teams":{"VILLAGER":3,"WEREWOLF":2}}` | 201 + game: the core validated the configuration, started the game, gave the teams and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
-| `GET /api/games/{id}`            |                                                      | the game: status, players (team, alive), winners. 404 if unknown |
-| `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game. 409 if the referee refuses (unknown or dead player, game over) |
+| `GET /api/games/{id}`            |                                                      | the game: status, map, players (`team`, `alive`, `position`), winners. 404 if unknown |
+| `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
+| `POST /api/games/{id}/moves`     | `{"playerId":"a","destination":"well"}`              | 200 + game. 409 if the referee refuses: place not adjacent, full or unknown, dead player, or the player moved less than 5 s ago |
+| `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game; the dead player leaves the map (`position` null). 409 if the referee refuses (unknown or dead player, game over) |
 
 A game is `RUNNING`, then `ENDED` (one team left: `winningTeam`, `winners`) or `INTERRUPTED` (core shut
 down). The end follows the last kill asynchronously: the kill answer may still show `RUNNING`, a
@@ -100,9 +126,13 @@ mvn spring-boot:run "-Dspring-boot.run.arguments=9000" "-Dspring-boot.run.profil
 Terminal 3, a game. PowerShell:
 
 ```powershell
+Invoke-RestMethod http://localhost:8080/api/maps                  # the map sets
 $game = Invoke-RestMethod -Method Post http://localhost:8080/api/games -ContentType application/json `
-  -Body '{"players":["alice","bob","carol"],"teams":{"VILLAGER":2,"WEREWOLF":1}}'
-$game.players                                   # team of each player
+  -Body '{"map":"hamlet","players":["alice","bob","carol"],"teams":{"VILLAGER":2,"WEREWOLF":1}}'
+$game.players                                   # team and place of each player
+(Invoke-RestMethod "http://localhost:8080/api/games/$($game.id)/map").edges   # where they can go
+Invoke-RestMethod -Method Post "http://localhost:8080/api/games/$($game.id)/moves" -ContentType application/json `
+  -Body '{"playerId":"alice","destination":"well"}'
 $wolf = ($game.players | Where-Object team -eq WEREWOLF).id
 Invoke-RestMethod -Method Post "http://localhost:8080/api/games/$($game.id)/kills" -ContentType application/json `
   -Body "{`"target`":`"$wolf`"}"
@@ -112,8 +142,10 @@ Invoke-RestMethod "http://localhost:8080/api/games/$($game.id)"   # status ENDED
 bash (in Windows PowerShell 5.1, `curl` is an alias of `Invoke-WebRequest`: use `curl.exe`):
 
 ```bash
+curl -s localhost:8080/api/maps
 curl -s -X POST localhost:8080/api/games -H "Content-Type: application/json" \
-  -d '{"players":["alice","bob","carol"],"teams":{"VILLAGER":2,"WEREWOLF":1}}'
+  -d '{"map":"hamlet","players":["alice","bob","carol"],"teams":{"VILLAGER":2,"WEREWOLF":1}}'
+curl -s -X POST localhost:8080/api/games/<id>/moves -H "Content-Type: application/json" -d '{"playerId":"alice","destination":"well"}'
 curl -s -X POST localhost:8080/api/games/<id>/kills -H "Content-Type: application/json" -d '{"target":"carol"}'
 curl -s localhost:8080/api/games/<id>
 ```
@@ -124,8 +156,10 @@ Protocol: see `core/README.md` ("Socket protocol"). Newline-delimited JSON in UT
 per line, serialized with Jackson. It is asynchronous: the core sends messages on its own
 (`GAME_ENDED`, `CORE_SHUTDOWN`) and the messages of different games interleave. So the client does not
 pair requests with responses: `CoreSocketClient` sends, and hands every received message to its
-listeners; `GameService` matches each answer with the operation waiting for it (by game id, and for
-kills by target or order within the game).
+listeners (`CoreEventDispatcher` decodes it once for `MapService` and `GameService`). `GameService`
+matches each answer with the operation waiting for it (by game id, then within the game by target for
+kills, by player for moves, by event type for rejections); `MapService` matches `MAP_LIST` in order and
+`MAP_DETAILS` / `MAP_NOT_FOUND` by map name.
 
 ### Connection loss and reconnection
 
@@ -156,9 +190,13 @@ mvn -f ../core/pom.xml package -DskipTests
 mvn test "-Dlgw.core.jar=../core/target/lgw-core.jar"
 ```
 
-The end-to-end test (`e2e/GameEndToEndTest`) is skipped without `-Dlgw.core.jar`. It plays whole games
-(villagers win, werewolves win), checks the configurations the core rejects, runs games at the same
-time, and kills the core to check the backend reconnects to it once restarted.
+The end-to-end test (`e2e/GameEndToEndTest`) is skipped without `-Dlgw.core.jar`. It checks the map sets
+the backend stored, plays whole games (villagers win, werewolves win, moves on the map), checks the
+configurations and moves the core rejects, runs games at the same time, and kills the core to check the
+stored maps are still served and the backend reconnects to it once restarted.
+
+`testsupport/FakeCore` is the fake core of the unit tests: it records the commands, answers the map
+queries from a small catalog, and delivers its answers on a reader thread like the real socket client.
 
 ## Structure
 
@@ -169,7 +207,8 @@ backend/
 │   ├── config/    # Spring Security (+ dev profile), core client and game service beans
 │   ├── core/      # socket client to the core, port argument
 │   │   └── protocol/  # core messages (CoreCommand, CoreEvent)
-│   └── game/      # games: REST API, GameService (state + matching the core's answers)
+│   ├── game/      # games: REST API, GameService (state, positions + matching the core's answers)
+│   └── map/       # map sets: REST API, MapService (copy of the core's map sets)
 ├── src/main/resources/application.yml
 ├── src/test/      # unit, Spring slice and end-to-end tests
 └── http/games.http  # manual test of a game

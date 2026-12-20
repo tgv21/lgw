@@ -3,20 +3,22 @@ package com.lgw.backend.game;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.lgw.backend.core.CoreCommandSender;
+import com.lgw.backend.core.CoreEventListener;
+import com.lgw.backend.core.CoreUnavailableException;
 import com.lgw.backend.core.protocol.CoreCommand;
 import com.lgw.backend.core.protocol.CoreEvent;
-import com.lgw.backend.game.GameExceptions.CoreUnavailableException;
 import com.lgw.backend.game.GameExceptions.EventRejectedException;
 import com.lgw.backend.game.GameExceptions.GameNotFoundException;
 import com.lgw.backend.game.GameExceptions.GameRejectedException;
+import com.lgw.backend.map.GameMap;
+import com.lgw.backend.map.MapService;
+import com.lgw.backend.testsupport.FakeCore;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,52 +28,31 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class GameServiceTest {
 
+    private static final String MAP = "hamlet";
     private static final Map<String, Integer> TEAMS = teams(2, 1);
     private static final List<String> PLAYERS = List.of("alice", "bob", "carol");
     private static final Map<String, String> ASSIGNMENTS = Map.of("alice", "VILLAGER", "bob", "VILLAGER", "carol", "WEREWOLF");
-
-    /**
-     * Fake core: records the commands and answers each one with the events {@code script} returns,
-     * delivered to the service on a separate thread, like the reader thread of the real connection.
-     */
-    private final class FakeCore implements CoreCommandSender {
-        final List<CoreCommand> commands = Collections.synchronizedList(new ArrayList<>());
-        final ExecutorService readerThread = Executors.newSingleThreadExecutor();
-        volatile Function<CoreCommand, List<CoreEvent>> script = command -> List.of();
-        /** The service the answers go to. */
-        volatile GameService receiver;
-
-        @Override
-        public void send(CoreCommand command) {
-            commands.add(command);
-            List<CoreEvent> answer = script.apply(command);
-            readerThread.execute(() -> answer.forEach(receiver::onEvent));
-        }
-
-        /** Pushes events as if the core sent them on its own. */
-        void push(CoreEvent... events) throws Exception {
-            readerThread.submit(() -> List.of(events).forEach(receiver::onEvent)).get(1, TimeUnit.SECONDS);
-        }
-    }
+    private static final Map<String, String> POSITIONS = Map.of("alice", "barn", "bob", "orchard", "carol", "chapel");
 
     private final FakeCore core = new FakeCore();
     private final AtomicInteger ids = new AtomicInteger();
-    private final Clock clock = Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC);
-    private final GameService service = new GameService(core, Duration.ofMillis(500), clock, () -> "g" + ids.incrementAndGet());
+    private final MutableClock clock = new MutableClock(Instant.parse("2026-12-20T12:00:00Z"));
+    private final MapService maps = new MapService(core, Duration.ofMillis(500));
+    private final GameService service = new GameService(core, maps, Duration.ofMillis(500), clock,
+            () -> "g" + ids.incrementAndGet());
 
     {
-        core.receiver = service;
+        core.listen(List.<CoreEventListener>of(maps, service));
     }
 
     @AfterEach
     void stopFakeCore() {
-        core.readerThread.shutdownNow();
+        core.close();
     }
 
     private static Map<String, Integer> teams(int villagers, int werewolves) {
@@ -81,17 +62,21 @@ class GameServiceTest {
         return teams;
     }
 
-    /** Core accepting every configuration with {@link #ASSIGNMENTS} and every kill. */
+    /** Core accepting every configuration (with {@link #ASSIGNMENTS} and {@link #POSITIONS}), kill and move. */
     private void coreAcceptsEverything() {
         core.script = command -> switch (command) {
-            case CoreCommand.CreateGame create -> List.of(new CoreEvent.GameCreated(create.gameId(), ASSIGNMENTS));
+            case CoreCommand.CreateGame create ->
+                    List.of(new CoreEvent.GameCreated(create.gameId(), create.map(), ASSIGNMENTS, POSITIONS));
             case CoreCommand.KillPlayer kill -> List.of(new CoreEvent.PlayerKilled(kill.gameId(), kill.target()));
+            case CoreCommand.MovePlayer move -> List.of(new CoreEvent.PlayerMoved(move.gameId(), move.playerId(),
+                    POSITIONS.get(move.playerId()), move.destination()));
+            default -> core.answerMapQuery(command);
         };
     }
 
     private GameView startGame() {
         coreAcceptsEverything();
-        return service.createGame(PLAYERS, TEAMS, "creator");
+        return service.createGame(MAP, PLAYERS, TEAMS, "creator");
     }
 
     // --- Creation ---
@@ -100,34 +85,36 @@ class GameServiceTest {
     void createGameSendsTheConfigurationAndReturnsTheRunningGame() {
         coreAcceptsEverything();
 
-        GameView game = service.createGame(PLAYERS, TEAMS, "discord-42");
+        GameView game = service.createGame(MAP, PLAYERS, TEAMS, "discord-42");
 
-        assertThat(core.commands).containsExactly(new CoreCommand.CreateGame("g1", PLAYERS, TEAMS));
+        assertThat(core.commands).containsExactly(new CoreCommand.CreateGame("g1", MAP, PLAYERS, TEAMS));
         assertThat(game.id()).isEqualTo("g1");
         assertThat(game.status()).isEqualTo(GameStatus.RUNNING);
+        assertThat(game.map()).isEqualTo(MAP);
         assertThat(game.createdBy()).isEqualTo("discord-42");
         assertThat(game.createdAt()).isEqualTo(Instant.parse("2026-12-20T12:00:00Z"));
-        // Players keep the order of the configuration, with the team given by the core.
+        // Players keep the order of the configuration, with the team and the place given by the core.
         assertThat(game.players()).containsExactly(
-                new GameView.PlayerView("alice", "VILLAGER", true),
-                new GameView.PlayerView("bob", "VILLAGER", true),
-                new GameView.PlayerView("carol", "WEREWOLF", true));
+                new GameView.PlayerView("alice", "VILLAGER", true, "barn"),
+                new GameView.PlayerView("bob", "VILLAGER", true, "orchard"),
+                new GameView.PlayerView("carol", "WEREWOLF", true, "chapel"));
         assertThat(service.getGame("g1")).isEqualTo(game);
     }
 
     @Test
     void rejectedConfigurationThrowsWithTheCoreReason() {
-        core.script = command -> List.of(new CoreEvent.GameRejected(command.gameId(), "at least 2 teams are required"));
+        core.script = command -> List.of(new CoreEvent.GameRejected(
+                ((CoreCommand.CreateGame) command).gameId(), "unknown map: atlantis"));
 
-        assertThatThrownBy(() -> service.createGame(PLAYERS, Map.of("VILLAGER", 3), null))
+        assertThatThrownBy(() -> service.createGame("atlantis", PLAYERS, TEAMS, null))
                 .isInstanceOf(GameRejectedException.class)
-                .hasMessage("at least 2 teams are required");
+                .hasMessage("unknown map: atlantis");
         assertThat(service.listGames()).isEmpty();
     }
 
     @Test
     void creationTimesOutWhenTheCoreDoesNotAnswer() {
-        assertThatThrownBy(() -> service.createGame(PLAYERS, TEAMS, null))
+        assertThatThrownBy(() -> service.createGame(MAP, PLAYERS, TEAMS, null))
                 .isInstanceOf(CoreUnavailableException.class)
                 .hasMessageContaining("did not answer");
     }
@@ -136,9 +123,9 @@ class GameServiceTest {
     void creationFailsWhenTheCoreCannotBeReached() {
         GameService unreachable = new GameService(command -> {
             throw new IOException("Connection refused");
-        }, Duration.ofMillis(500));
+        }, maps, Duration.ofMillis(500));
 
-        assertThatThrownBy(() -> unreachable.createGame(PLAYERS, TEAMS, null))
+        assertThatThrownBy(() -> unreachable.createGame(MAP, PLAYERS, TEAMS, null))
                 .isInstanceOf(CoreUnavailableException.class)
                 .hasMessageContaining("Connection refused");
     }
@@ -151,15 +138,16 @@ class GameServiceTest {
             CoreCommand.CreateGame create = (CoreCommand.CreateGame) command;
             if (create.gameId().equals("g1")) {
                 secondAnswered.join();
-                return List.of(new CoreEvent.GameCreated("g1", Map.of("a", "VILLAGER", "b", "WEREWOLF")));
+                return List.of(new CoreEvent.GameCreated("g1", MAP, Map.of("a", "VILLAGER", "b", "WEREWOLF"),
+                        Map.of("a", "barn", "b", "chapel")));
             }
             secondAnswered.complete(null);
             return List.of(new CoreEvent.GameRejected("g2", "not enough players"));
         };
         try (ExecutorService http = Executors.newFixedThreadPool(2)) {
-            Future<GameView> first = http.submit(() -> service.createGame(List.of("a", "b"), teams(1, 1), null));
+            Future<GameView> first = http.submit(() -> service.createGame(MAP, List.of("a", "b"), teams(1, 1), null));
             Thread.sleep(50);
-            Future<GameView> second = http.submit(() -> service.createGame(List.of("x"), teams(1, 1), null));
+            Future<GameView> second = http.submit(() -> service.createGame(MAP, List.of("x"), teams(1, 1), null));
 
             assertThat(first.get(1, TimeUnit.SECONDS).id()).isEqualTo("g1");
             assertThatThrownBy(() -> second.get(1, TimeUnit.SECONDS))
@@ -167,23 +155,68 @@ class GameServiceTest {
         }
     }
 
+    // --- Map of a game ---
+
+    @Test
+    void theGameKeepsACopyOfItsMap() {
+        coreAcceptsEverything();
+        maps.refresh();
+        GameView game = service.createGame(MAP, PLAYERS, TEAMS, null);
+        int sent = core.commands.size();
+
+        GameMap map = service.getGameMap(game.id());
+
+        assertThat(map).isEqualTo(GameMap.from(FakeCore.HAMLET));
+        assertThat(core.commands).as("served from the copy, without asking the core").hasSize(sent);
+    }
+
+    @Test
+    void theGameMapDoesNotChangeWhenTheCoreMapsChange() {
+        coreAcceptsEverything();
+        maps.refresh();
+        GameView game = service.createGame(MAP, PLAYERS, TEAMS, null);
+
+        // A new version of the core changes the hamlet.
+        core.catalog = List.of(new CoreEvent.MapDetails("hamlet", "rebuilt",
+                List.of(new CoreEvent.MapDetails.Node("ruins", 9)), List.of(), Map.of(9, List.of("ruins"))));
+        maps.refresh();
+
+        assertThat(maps.getMap("hamlet").description()).isEqualTo("rebuilt");
+        assertThat(service.getGameMap(game.id())).isEqualTo(GameMap.from(FakeCore.HAMLET));
+    }
+
+    @Test
+    void theMapIsFetchedIfTheStoredMapsWereNotLoadedWhenTheGameStarted() {
+        GameView game = startGame();   // maps never loaded
+
+        assertThat(service.getGameMap(game.id()).name()).isEqualTo(MAP);
+        int sent = core.commands.size();
+        assertThat(service.getGameMap(game.id()).name()).isEqualTo(MAP);
+        assertThat(core.commands).as("then kept with the game").hasSize(sent);
+    }
+
+    @Test
+    void mapOfUnknownGameIsNotFound() {
+        assertThatThrownBy(() -> service.getGameMap("nope")).isInstanceOf(GameNotFoundException.class);
+    }
+
     // --- Kills ---
 
     @Test
-    void killSendsTheEventAndReturnsTheUpdatedGame() {
+    void killSendsTheEventAndTheDeadPlayerLeavesTheMap() {
         GameView game = startGame();
 
         GameView afterKill = service.killPlayer(game.id(), "bob");
 
         assertThat(core.commands).last().isEqualTo(new CoreCommand.KillPlayer("g1", "bob"));
-        assertThat(afterKill.players()).contains(new GameView.PlayerView("bob", "VILLAGER", false));
+        assertThat(afterKill.players()).contains(new GameView.PlayerView("bob", "VILLAGER", false, null));
         assertThat(afterKill.status()).isEqualTo(GameStatus.RUNNING);
     }
 
     @Test
     void killRejectedByTheRefereeThrowsWithTheCoreReason() {
         GameView game = startGame();
-        core.script = command -> List.of(new CoreEvent.EventRejected(command.gameId(), "KILL_PLAYER", "player is already dead"));
+        core.script = command -> List.of(new CoreEvent.EventRejected("g1", "KILL_PLAYER", "player is already dead"));
 
         assertThatThrownBy(() -> service.killPlayer(game.id(), "bob"))
                 .isInstanceOf(EventRejectedException.class)
@@ -227,7 +260,71 @@ class GameServiceTest {
                     .hasCauseInstanceOf(EventRejectedException.class)
                     .hasMessageContaining("protected tonight");
             assertThat(killCarol.get(1, TimeUnit.SECONDS).players())
-                    .contains(new GameView.PlayerView("carol", "WEREWOLF", false));
+                    .contains(new GameView.PlayerView("carol", "WEREWOLF", false, null));
+        }
+    }
+
+    // --- Moves ---
+
+    @Test
+    void moveSendsTheEventAndUpdatesThePosition() {
+        GameView game = startGame();
+
+        GameView afterMove = service.movePlayer(game.id(), "alice", "well");
+
+        assertThat(core.commands).last().isEqualTo(new CoreCommand.MovePlayer("g1", "alice", "well"));
+        assertThat(afterMove.players()).contains(new GameView.PlayerView("alice", "VILLAGER", true, "well"));
+        assertThat(service.getGame(game.id()).players().getFirst().position()).isEqualTo("well");
+    }
+
+    @Test
+    void moveRejectedByTheRefereeThrowsAndKeepsThePosition() {
+        GameView game = startGame();
+        core.script = command -> List.of(new CoreEvent.EventRejected("g1", "MOVE_PLAYER", "chapel is not adjacent to barn"));
+
+        assertThatThrownBy(() -> service.movePlayer(game.id(), "alice", "chapel"))
+                .isInstanceOf(EventRejectedException.class)
+                .hasMessage("chapel is not adjacent to barn");
+        assertThat(service.getGame(game.id()).players().getFirst().position()).isEqualTo("barn");
+    }
+
+    @Test
+    void moveInEndedGameIsRejectedWithoutAskingTheCore() throws Exception {
+        GameView game = startGame();
+        core.push(new CoreEvent.GameEnded(game.id(), "VILLAGER", List.of("alice", "bob")));
+        int sent = core.commands.size();
+
+        assertThatThrownBy(() -> service.movePlayer(game.id(), "alice", "well"))
+                .isInstanceOf(EventRejectedException.class)
+                .hasMessage("game is over");
+        assertThat(core.commands).hasSize(sent);
+    }
+
+    @Test
+    void rejectionsAreMatchedWithTheirEventType() throws Exception {
+        GameView game = startGame();
+        // A move and a kill are pending at the same time; the core refuses the move and accepts the kill.
+        // The core does not answer by itself: the test answers once both events are pending.
+        core.script = command -> List.of();
+        try (ExecutorService http = Executors.newFixedThreadPool(2)) {
+            Future<GameView> kill = http.submit(() -> service.killPlayer(game.id(), "carol"));
+            Future<GameView> move = http.submit(() -> service.movePlayer(game.id(), "alice", "well"));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (core.commandsOf(CoreCommand.KillPlayer.class).isEmpty()
+                    || core.commandsOf(CoreCommand.MovePlayer.class).isEmpty()) {
+                assertThat(System.nanoTime()).as("both events sent").isLessThan(deadline);
+                Thread.sleep(5);
+            }
+
+            // The rejection names its event type: it must go to the move, even though the kill is older.
+            core.push(new CoreEvent.EventRejected(game.id(), "MOVE_PLAYER", "too soon"),
+                    new CoreEvent.PlayerKilled(game.id(), "carol"));
+
+            assertThatThrownBy(() -> move.get(1, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(EventRejectedException.class)
+                    .hasMessageContaining("too soon");
+            assertThat(kill.get(1, TimeUnit.SECONDS).players())
+                    .contains(new GameView.PlayerView("carol", "WEREWOLF", false, null));
         }
     }
 
@@ -261,7 +358,7 @@ class GameServiceTest {
     @Test
     void pendingOperationsFailAtOnceWhenTheConnectionIsLost() throws Exception {
         try (ExecutorService http = Executors.newSingleThreadExecutor()) {
-            Future<GameView> creation = http.submit(() -> service.createGame(PLAYERS, TEAMS, null));
+            Future<GameView> creation = http.submit(() -> service.createGame(MAP, PLAYERS, TEAMS, null));
             while (core.commands.isEmpty()) {
                 Thread.sleep(5);
             }
@@ -277,6 +374,7 @@ class GameServiceTest {
     @Test
     void messagesAboutUnknownGamesAreIgnored() throws Exception {
         core.push(new CoreEvent.PlayerKilled("ghost", "p1"),
+                new CoreEvent.PlayerMoved("ghost", "p1", "a", "b"),
                 new CoreEvent.GameEnded("ghost", "VILLAGER", List.of("p1")),
                 new CoreEvent.EventRejected(null, "KILL_PLAYER", "game id is missing"),
                 new CoreEvent.Error("malformed message"));
@@ -287,17 +385,14 @@ class GameServiceTest {
     @Test
     void listGamesReturnsMostRecentFirst() {
         coreAcceptsEverything();
-        MutableClock time = new MutableClock(Instant.parse("2026-12-20T12:00:00Z"));
-        GameService games = new GameService(core, Duration.ofMillis(500), time, () -> "g" + ids.incrementAndGet());
-        core.receiver = games;
 
-        games.createGame(PLAYERS, TEAMS, null);
-        time.advance(Duration.ofMinutes(1));
-        games.createGame(PLAYERS, TEAMS, null);
-        time.advance(Duration.ofMinutes(1));
-        games.createGame(PLAYERS, TEAMS, null);
+        service.createGame(MAP, PLAYERS, TEAMS, null);
+        clock.advance(Duration.ofMinutes(1));
+        service.createGame(MAP, PLAYERS, TEAMS, null);
+        clock.advance(Duration.ofMinutes(1));
+        service.createGame(MAP, PLAYERS, TEAMS, null);
 
-        assertThat(games.listGames()).extracting(GameView::id).containsExactly("g3", "g2", "g1");
+        assertThat(service.listGames()).extracting(GameView::id).containsExactly("g3", "g2", "g1");
     }
 
     /** A clock the test moves forward. */
@@ -318,12 +413,12 @@ class GameServiceTest {
         }
 
         @Override
-        public java.time.ZoneId getZone() {
+        public ZoneId getZone() {
             return ZoneOffset.UTC;
         }
 
         @Override
-        public Clock withZone(java.time.ZoneId zone) {
+        public Clock withZone(ZoneId zone) {
             return this;
         }
     }

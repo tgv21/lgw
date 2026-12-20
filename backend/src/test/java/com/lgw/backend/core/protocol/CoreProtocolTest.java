@@ -28,10 +28,10 @@ class CoreProtocolTest {
         teams.put("WEREWOLF", 2);
 
         String sent = jsonMapper.writeValueAsString(
-                new CoreCommand.CreateGame("g1", List.of("p1", "p2", "p3", "p4", "p5"), teams));
+                new CoreCommand.CreateGame("g1", "village", List.of("p1", "p2", "p3", "p4", "p5"), teams));
 
         assertThat(json(sent)).isEqualTo(json("""
-                {"type":"CREATE_GAME","gameId":"g1","players":["p1","p2","p3","p4","p5"],"teams":{"VILLAGER":3,"WEREWOLF":2}}
+                {"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3","p4","p5"],"teams":{"VILLAGER":3,"WEREWOLF":2}}
                 """));
     }
 
@@ -44,13 +44,77 @@ class CoreProtocolTest {
                 """));
     }
 
+    @Test
+    void movePlayerIsSerializedAsTheCoreExpects() {
+        String sent = jsonMapper.writeValueAsString(new CoreCommand.MovePlayer("g1", "p1", "square"));
+
+        assertThat(json(sent)).isEqualTo(json("""
+                {"type":"MOVE_PLAYER","gameId":"g1","playerId":"p1","destination":"square"}
+                """));
+    }
+
+    @Test
+    void listMapsIsSerializedAsTheCoreExpects() {
+        String sent = jsonMapper.writeValueAsString(new CoreCommand.ListMaps());
+
+        assertThat(json(sent)).isEqualTo(json("""
+                {"type":"LIST_MAPS"}
+                """));
+    }
+
+    @Test
+    void getMapIsSerializedAsTheCoreExpects() {
+        String sent = jsonMapper.writeValueAsString(new CoreCommand.GetMap("village"));
+
+        assertThat(json(sent)).isEqualTo(json("""
+                {"type":"GET_MAP","map":"village"}
+                """));
+    }
+
     // --- Core → backend ---
+
+    @Test
+    void decodesPlayerMoved() {
+        assertThat(protocol.decode(json("""
+                {"type":"PLAYER_MOVED","gameId":"g1","playerId":"p1","from":"church","to":"square"}
+                """))).contains(new CoreEvent.PlayerMoved("g1", "p1", "church", "square"));
+    }
+
+    @Test
+    void decodesMapList() {
+        assertThat(protocol.decode(json("""
+                {"type":"MAP_LIST","maps":[{"name":"hamlet","description":"small","playerCounts":[2,3,4]}]}
+                """))).contains(new CoreEvent.MapList(
+                List.of(new CoreEvent.MapList.MapSummary("hamlet", "small", List.of(2, 3, 4)))));
+    }
+
+    @Test
+    void decodesMapDetails() {
+        assertThat(protocol.decode(json("""
+                {"type":"MAP_DETAILS","name":"duo","description":"two places",
+                 "nodes":[{"name":"a","capacity":2},{"name":"b","capacity":1}],
+                 "edges":[["a","b"]],
+                 "spawns":{"2":["a","b"]}}
+                """))).contains(new CoreEvent.MapDetails("duo", "two places",
+                List.of(new CoreEvent.MapDetails.Node("a", 2), new CoreEvent.MapDetails.Node("b", 1)),
+                List.of(List.of("a", "b")),
+                Map.of(2, List.of("a", "b"))));
+    }
+
+    @Test
+    void decodesMapNotFound() {
+        assertThat(protocol.decode(json("""
+                {"type":"MAP_NOT_FOUND","map":"atlantis","reason":"unknown map: atlantis"}
+                """))).contains(new CoreEvent.MapNotFound("atlantis", "unknown map: atlantis"));
+    }
 
     @Test
     void decodesGameCreated() {
         assertThat(protocol.decode(json("""
-                {"type":"GAME_CREATED","gameId":"g1","assignments":{"p1":"VILLAGER","p2":"WEREWOLF"}}
-                """))).contains(new CoreEvent.GameCreated("g1", Map.of("p1", "VILLAGER", "p2", "WEREWOLF")));
+                {"type":"GAME_CREATED","gameId":"g1","map":"hamlet",
+                 "assignments":{"p1":"VILLAGER","p2":"WEREWOLF"},"positions":{"p1":"barn","p2":"chapel"}}
+                """))).contains(new CoreEvent.GameCreated("g1", "hamlet",
+                Map.of("p1", "VILLAGER", "p2", "WEREWOLF"), Map.of("p1", "barn", "p2", "chapel")));
     }
 
     @Test

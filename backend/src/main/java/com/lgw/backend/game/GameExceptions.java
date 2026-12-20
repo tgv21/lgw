@@ -1,6 +1,9 @@
 package com.lgw.backend.game;
 
-/** Errors of game operations, turned into HTTP responses by {@link GameExceptionHandler}. */
+/**
+ * Errors of game operations, turned into HTTP responses by {@link GameExceptionHandler}.
+ * See also {@link com.lgw.backend.core.CoreUnavailableException} (→ 503).
+ */
 public final class GameExceptions {
 
     private GameExceptions() {
@@ -20,21 +23,10 @@ public final class GameExceptions {
         }
     }
 
-    /** The core (referee) refused an event, e.g. killing a dead player. → 409 */
+    /** The core (referee) refused an event, e.g. killing a dead player or moving too far. → 409 */
     public static class EventRejectedException extends RuntimeException {
         public EventRejectedException(String reason) {
             super(reason);
-        }
-    }
-
-    /** The core cannot be reached, did not answer in time, or is shutting down. → 503 */
-    public static class CoreUnavailableException extends RuntimeException {
-        public CoreUnavailableException(String message) {
-            super(message);
-        }
-
-        public CoreUnavailableException(String message, Throwable cause) {
-            super(message, cause);
         }
     }
 }
