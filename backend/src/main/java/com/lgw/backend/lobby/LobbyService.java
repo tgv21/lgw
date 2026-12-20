@@ -1,7 +1,9 @@
 package com.lgw.backend.lobby;
 
 import com.lgw.backend.auth.DiscordUser;
+import com.lgw.backend.game.GameExceptions.GameNotFoundException;
 import com.lgw.backend.game.GameService;
+import com.lgw.backend.game.GameStatus;
 import com.lgw.backend.game.GameView;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyConflictException;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyNotFoundException;
@@ -66,10 +68,17 @@ public class LobbyService {
         return view(lobby);
     }
 
-    /** Every lobby, most recent first. */
+    /**
+     * The open lobbies (waiting for players, or with a game running), most recent first. The lobbies whose
+     * game is over are closed and forgotten.
+     */
     public List<LobbyView> list() {
-        return lobbies.values().stream()
-                .map(this::view)
+        List<LobbyView> views = lobbies.values().stream().map(this::view).toList();
+        views.stream()
+                .filter(view -> view.status() == LobbyStatus.CLOSED)
+                .forEach(view -> lobbies.remove(view.id()));
+        return views.stream()
+                .filter(view -> view.status() != LobbyStatus.CLOSED)
                 .sorted(Comparator.comparing(LobbyView::createdAt).reversed())
                 .toList();
     }
@@ -235,6 +244,7 @@ public class LobbyService {
 
     private LobbyView view(Lobby lobby) {
         synchronized (lobby) {
+            closeIfGameOver(lobby);
             return new LobbyView(lobby.id, lobby.status, lobby.hostId, lobby.map,
                     Map.copyOf(effectiveTeams(lobby)), lobby.teams != null,
                     List.copyOf(lobby.members.values()),
@@ -255,6 +265,24 @@ public class LobbyService {
             }
             case STARTING -> throw new LobbyConflictException("the game is starting");
             case STARTED -> throw new LobbyConflictException("the game has already started");
+            case CLOSED -> throw new LobbyConflictException("the game is over");
+        }
+    }
+
+    /** A started lobby closes once its game is over: ended, interrupted, or no longer known. */
+    private void closeIfGameOver(Lobby lobby) {
+        if (lobby.status != LobbyStatus.STARTED || lobby.gameId == null) {
+            return;
+        }
+        boolean over;
+        try {
+            over = games.getGame(lobby.gameId).status() != GameStatus.RUNNING;
+        } catch (GameNotFoundException e) {
+            over = true;
+        }
+        if (over) {
+            lobby.status = LobbyStatus.CLOSED;
+            log.info("Lobby {} closed: game {} is over", lobby.id, lobby.gameId);
         }
     }
 

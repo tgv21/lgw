@@ -215,6 +215,55 @@ class LobbyServiceTest {
         assertThat(lobbies.join("l1", BOB).members()).hasSize(2);
     }
 
+    // --- End of the game ---
+
+    @Test
+    void theLobbyClosesAndLeavesTheListOnceItsGameIsOver() throws Exception {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, "hamlet", null);
+        lobbies.join("l1", BOB);
+        LobbyView started = lobbies.start("l1", ALICE);
+        lobbies.create(CAROL, "duo", null);
+        assertThat(lobbies.list()).extracting(LobbyView::id).containsExactlyInAnyOrder("l1", "l2");
+
+        core.push(new CoreEvent.GameEnded(started.gameId(), "VILLAGER", List.of("alice")));
+
+        assertThat(lobbies.list()).extracting(LobbyView::id).containsExactly("l2");
+        // Forgotten once out of the list; the game itself stays readable.
+        assertThatThrownBy(() -> lobbies.get("l1")).isInstanceOf(LobbyNotFoundException.class);
+        assertThat(games.getGame(started.gameId()).winningTeam()).isEqualTo("VILLAGER");
+    }
+
+    @Test
+    void anInterruptedGameClosesItsLobbyToo() throws Exception {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, "hamlet", null);
+        lobbies.join("l1", BOB);
+        LobbyView started = lobbies.start("l1", ALICE);
+
+        core.push(new CoreEvent.CoreShutdown("maintenance", List.of(started.gameId())));
+
+        LobbyView closed = lobbies.get("l1");
+        assertThat(closed.status()).isEqualTo(LobbyStatus.CLOSED);
+        assertThat(closed.gameId()).isEqualTo(started.gameId());
+        assertThatThrownBy(() -> lobbies.join("l1", CAROL)).isInstanceOf(LobbyConflictException.class)
+                .hasMessage("the game is over");
+        assertThat(lobbies.list()).isEmpty();
+    }
+
+    @Test
+    void aRunningGameKeepsItsLobbyListed() {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, "hamlet", null);
+        lobbies.join("l1", BOB);
+        lobbies.start("l1", ALICE);
+
+        assertThat(lobbies.list()).extracting(LobbyView::status).containsExactly(LobbyStatus.STARTED);
+    }
+
     @Test
     void aConfigurationRejectedByTheCoreLeavesTheLobbyWaiting() {
         loadMaps();
