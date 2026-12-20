@@ -190,6 +190,9 @@ mvn -f ../core/pom.xml package -DskipTests
 mvn test "-Dlgw.core.jar=../core/target/lgw-core.jar"
 ```
 
+The console shows only the test results; what each test class prints (Spring and backend logs) is in
+`target/surefire-reports/<test class>-output.txt`, next to the reports of the failures.
+
 The end-to-end test (`e2e/GameEndToEndTest`) is skipped without `-Dlgw.core.jar`. It checks the map sets
 the backend stored, plays whole games (villagers win, werewolves win, moves on the map), checks the
 configurations and moves the core rejects, runs games at the same time, and kills the core to check the

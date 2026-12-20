@@ -72,6 +72,18 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
+            <plugin>
+                <!-- Only the test results in the console: what the tests print (Spring and backend logs)
+                     goes to target/surefire-reports/<test class>-output.txt -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <redirectTestOutputToFile>true</redirectTestOutputToFile>
+                    <!-- JVM warnings printed before the redirection: class data sharing with the
+                         appended boot classpath (Mockito), final fields set by Spring Security -->
+                    <argLine>-Xshare:off --enable-final-field-mutation=ALL-UNNAMED</argLine>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>
