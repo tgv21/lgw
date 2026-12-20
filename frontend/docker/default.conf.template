@@ -1,5 +1,12 @@
 # nginx of the frontend image: serves the built app, and forwards the backend's paths to it, like the
 # Vite proxy in dev. ${BACKEND_URL} is replaced at startup (nginx image templates).
+
+# Scheme the browser used: the one given by a proxy in front (HTTPS on a server), else this one's.
+map $http_x_forwarded_proto $browser_scheme {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
 server {
     listen 80;
     server_name _;
@@ -7,12 +14,12 @@ server {
 
     # Backend: REST API, Discord login and its callback. The Host header the browser sent is kept
     # ($http_host, e.g. localhost:5173), so the backend builds the Discord redirect URI on this origin:
-    # http://localhost:5173/login/oauth2/code/discord.
+    # http://localhost:5173/login/oauth2/code/discord, or https://your.domain/… behind HTTPS.
     location ~ ^/(api|oauth2|login/oauth2)(/|$) {
         proxy_pass ${BACKEND_URL};
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Proto $browser_scheme;
     }
 
     # Built files: cached for a long time (their names change with their content).
