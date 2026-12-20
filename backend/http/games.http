@@ -2,7 +2,9 @@
 #
 # 1. Start the core:     java -jar core/target/lgw-core.jar 9000
 # 2. Start the backend in dev mode (no Discord login, no CSRF):
-#      cd backend && ./mvnw spring-boot:run -Dspring-boot.run.arguments="9000 --spring.profiles.active=dev"
+#      cd backend
+#      mvn spring-boot:run "-Dspring-boot.run.arguments=9000" "-Dspring-boot.run.profiles=dev"
+#    (keep the quotes in PowerShell, or it splits the -D arguments at the first dot)
 # 3. Send the requests below one by one. Replace {{gameId}} and the targets with the values returned.
 
 @api = http://localhost:8080/api

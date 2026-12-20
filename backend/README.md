@@ -10,15 +10,23 @@ Backend of Loup Garou World: accounts, games, persistence, and gateway between t
 
 ## Run
 
-Requirements: JDK 25+. Maven is optional, the wrapper (`./mvnw`) downloads it.
+Requirements: JDK 25+ and Maven 3.9+ (or the wrapper: `./mvnw`, `.\mvnw.cmd` on Windows, which downloads Maven).
 
 ```bash
 export DISCORD_CLIENT_ID=...       # from https://discord.com/developers/applications
 export DISCORD_CLIENT_SECRET=...
 
-./mvnw spring-boot:run -Dspring-boot.run.arguments=9000
+mvn spring-boot:run -Dspring-boot.run.arguments=9000
 # or
-./mvnw package && java -jar target/lgw-backend-0.0.1-SNAPSHOT.jar 9000
+mvn package && java -jar target/lgw-backend-0.0.1-SNAPSHOT.jar 9000
+```
+
+**PowerShell**: quote every `-D...` argument, or PowerShell splits it at the first dot
+(`Unknown lifecycle phase ".run.arguments=..."`):
+
+```powershell
+$env:DISCORD_CLIENT_ID = "..."; $env:DISCORD_CLIENT_SECRET = "..."
+mvn spring-boot:run "-Dspring-boot.run.arguments=9000"
 ```
 
 `9000` is the port of the core socket. It can also be given as `--lgw.core.port=9000`
@@ -74,10 +82,36 @@ The endpoints need a logged-in player and the CSRF token, like the rest of `/api
 The `dev` profile turns security off (no Discord, no CSRF) to try the API with curl or
 [`http/games.http`](http/games.http) (VS Code REST Client / IntelliJ). Never use it in production.
 
-```bash
-mvn -f core/pom.xml package -DskipTests && java -jar core/target/lgw-core.jar 9000   # terminal 1
-cd backend && ./mvnw spring-boot:run -Dspring-boot.run.arguments="9000 --spring.profiles.active=dev"  # terminal 2
+Terminal 1, the core:
 
+```bash
+cd core
+mvn package -DskipTests
+java -jar target/lgw-core.jar 9000
+```
+
+Terminal 2, the backend (the quotes are needed in PowerShell, harmless in bash):
+
+```bash
+cd backend
+mvn spring-boot:run "-Dspring-boot.run.arguments=9000" "-Dspring-boot.run.profiles=dev"
+```
+
+Terminal 3, a game. PowerShell:
+
+```powershell
+$game = Invoke-RestMethod -Method Post http://localhost:8080/api/games -ContentType application/json `
+  -Body '{"players":["alice","bob","carol"],"teams":{"VILLAGER":2,"WEREWOLF":1}}'
+$game.players                                   # team of each player
+$wolf = ($game.players | Where-Object team -eq WEREWOLF).id
+Invoke-RestMethod -Method Post "http://localhost:8080/api/games/$($game.id)/kills" -ContentType application/json `
+  -Body "{`"target`":`"$wolf`"}"
+Invoke-RestMethod "http://localhost:8080/api/games/$($game.id)"   # status ENDED, winners
+```
+
+bash (in Windows PowerShell 5.1, `curl` is an alias of `Invoke-WebRequest`: use `curl.exe`):
+
+```bash
 curl -s -X POST localhost:8080/api/games -H "Content-Type: application/json" \
   -d '{"players":["alice","bob","carol"],"teams":{"VILLAGER":2,"WEREWOLF":1}}'
 curl -s -X POST localhost:8080/api/games/<id>/kills -H "Content-Type: application/json" -d '{"target":"carol"}'
@@ -115,11 +149,11 @@ listed games become `INTERRUPTED`.
 ## Tests
 
 ```bash
-./mvnw test                                        # unit and Spring slice tests (fake core)
+mvn test                                          # unit and Spring slice tests (fake core)
 
 # End-to-end: whole games through the REST API against the real core, started in its own JVM
 mvn -f ../core/pom.xml package -DskipTests
-./mvnw test -Dlgw.core.jar=../core/target/lgw-core.jar
+mvn test "-Dlgw.core.jar=../core/target/lgw-core.jar"
 ```
 
 The end-to-end test (`e2e/GameEndToEndTest`) is skipped without `-Dlgw.core.jar`. It plays whole games
