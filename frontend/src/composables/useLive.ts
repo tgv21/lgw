@@ -1,15 +1,18 @@
-// Follows a lobby or a game as the backend pushes it (Server-Sent Events), instead of polling it.
+// Follows the list of lobbies, a lobby or a game as the backend pushes it (Server-Sent Events), instead of
+// polling it.
 //
 // - The stream sends the whole state at once, then after each change: no request while nothing happens.
 // - When the stream breaks (backend restarted, network…), it is opened again, after 1 s, 2 s, 4 s… up to 15 s;
 //   meanwhile the state is read with a plain request every few seconds, so the page stays up to date.
 // - A stream ending normally (the server closes it after a while) is opened again at once.
-// - `gone` (lobby deleted) or a 404 ends it all, with a 404 `error`, like the polling did.
+// - `gone` (lobby deleted) or a 404 ends it all, with a 404 `error`.
 
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 import { ApiError } from '../api/client'
 import { openEventStream, type ServerEvent } from '../api/events'
-import type { PollingError } from './usePolling'
+
+/** An error of a read: an `ApiError` (with its HTTP `status`) or any other error. */
+export type LiveError = Error & { status?: number }
 
 export interface LiveOptions<T> {
   /** Path of the stream, e.g. `/api/games/g1/events`. */
@@ -26,7 +29,7 @@ export interface LiveOptions<T> {
 
 export interface Live {
   /** Error of the last attempt, `null` once the state arrives. */
-  error: Ref<PollingError | null>
+  error: Ref<LiveError | null>
   /** Whether the stream is open and delivering. */
   connected: Ref<boolean>
 }
@@ -35,7 +38,7 @@ const FIRST_RETRY_MS = 1000
 
 export function useLive<T>(options: LiveOptions<T>): Live {
   const { fallbackMs = 3000, maxRetryMs = 15000 } = options
-  const error = ref<PollingError | null>(null)
+  const error = ref<LiveError | null>(null)
   const connected = ref(false)
   let stopped = false
   let controller: AbortController | null = null

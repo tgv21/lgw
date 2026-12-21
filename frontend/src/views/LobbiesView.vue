@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { api } from '../api/lgw'
 import type { Lobby, MapSummary } from '../api/types'
 import { session } from '../auth/session'
-import { usePolling } from '../composables/usePolling'
+import { useLive } from '../composables/useLive'
 import { toastError } from '../composables/useToast'
 import { describePlayerCounts } from '../lib/game'
 import PlayerToken from '../components/PlayerToken.vue'
@@ -15,9 +15,11 @@ const maps = ref<MapSummary[]>([])
 const chosenMap = ref('')
 const busy = ref(false)
 
-const { error } = usePolling(async () => {
-  lobbies.value = await api.lobbies()
-}, 2000)
+const { error } = useLive<Lobby[]>({
+  path: () => api.lobbiesEvents(),
+  load: () => api.lobbies(),
+  onData: (data) => (lobbies.value = data),
+})
 
 onMounted(async () => {
   try {
