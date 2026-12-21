@@ -10,6 +10,7 @@ vi.mock('../api/lgw', () => ({
   api: {
     lobby: vi.fn(),
     maps: vi.fn(),
+    roles: vi.fn(),
     joinLobby: vi.fn(),
     leaveLobby: vi.fn(),
     startLobby: vi.fn(),
@@ -22,8 +23,9 @@ const lobby = (overrides: Partial<Lobby> = {}): Lobby => ({
   status: 'WAITING',
   hostId: 'alice',
   map: 'hamlet',
-  teams: { VILLAGER: 1, WEREWOLF: 1 },
-  customTeams: false,
+  roles: { villager: 1, werewolf: 1 },
+  customRoles: false,
+  phaseDurationSeconds: 120,
   members: [
     { id: 'alice', name: 'Alice', avatarUrl: null },
     { id: 'bob', name: 'Bob', avatarUrl: null },
@@ -54,6 +56,10 @@ async function mountAs(userId: string) {
 describe('LobbyView', () => {
   beforeEach(() => {
     vi.mocked(api.maps).mockResolvedValue([{ name: 'hamlet', description: 'A few houses', playerCounts: [2, 3, 4] }])
+    vi.mocked(api.roles).mockResolvedValue([
+      { name: 'villager', baseTeam: 'VILLAGER', abilities: [] },
+      { name: 'werewolf', baseTeam: 'WEREWOLF', abilities: [{ name: 'NIGHT_KILL', description: 'kill', limit: '1 per phase' }] },
+    ])
   })
 
   afterEach(() => {
@@ -107,14 +113,28 @@ describe('LobbyView', () => {
   })
 
   it('lets the host choose the roles', async () => {
-    vi.mocked(api.lobby).mockResolvedValue(lobby({ customTeams: true }))
-    vi.mocked(api.updateLobby).mockResolvedValue(lobby({ customTeams: true, teams: { VILLAGER: 2, WEREWOLF: 1 } }))
+    vi.mocked(api.lobby).mockResolvedValue(lobby({ customRoles: true }))
+    vi.mocked(api.updateLobby).mockResolvedValue(lobby({ customRoles: true, roles: { villager: 2, werewolf: 1 } }))
     const { view } = await mountAs('alice')
 
+    expect(view.text()).toContain('Loups-garous')
     await view.find('button[aria-label="Un Villageois de plus"]').trigger('click')
     await flushPromises()
 
-    expect(api.updateLobby).toHaveBeenCalledWith('l1', 'hamlet', { VILLAGER: 2, WEREWOLF: 1 })
-    expect(view.find('[data-team="VILLAGER"]').text()).toBe('2')
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: { villager: 2, werewolf: 1 }, phaseDurationSeconds: 120 })
+    expect(view.find('[data-role="villager"]').text()).toBe('2')
+  })
+
+  it('lets the host choose the length of a day and of a night', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    vi.mocked(api.updateLobby).mockResolvedValue(lobby({ phaseDurationSeconds: 90 }))
+    const { view } = await mountAs('alice')
+    expect(view.find('[data-test="phase-duration"]').text()).toContain('2 min')
+
+    await view.find('#lobby-phase').setValue('90')
+    await flushPromises()
+
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 90 })
+    expect(view.find('[data-test="phase-duration"]').text()).toContain('1 min 30 s')
   })
 })

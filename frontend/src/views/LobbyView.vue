@@ -2,11 +2,11 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api/lgw'
-import type { Lobby, LobbyStatus, MapSummary } from '../api/types'
+import type { GameRole, Lobby, LobbySettings, LobbyStatus, MapSummary } from '../api/types'
 import { session } from '../auth/session'
 import { usePolling } from '../composables/usePolling'
 import { toast, toastError } from '../composables/useToast'
-import { describePlayerCounts, teamColor, teamLabel, TEAMS } from '../lib/game'
+import { describePlayerCounts, roleColor, roleLabel, ROLES } from '../lib/game'
 import PlayerToken from '../components/PlayerToken.vue'
 
 const props = defineProps<{ id: string }>()
@@ -14,6 +14,7 @@ const router = useRouter()
 
 const lobby = ref<Lobby | null>(null)
 const maps = ref<MapSummary[]>([])
+const roles = ref<GameRole[]>([])
 const busy = ref(false)
 
 const { error } = usePolling(async () => {
@@ -22,7 +23,7 @@ const { error } = usePolling(async () => {
 
 onMounted(async () => {
   try {
-    maps.value = await api.maps()
+    ;[maps.value, roles.value] = await Promise.all([api.maps(), api.roles().catch(() => [])])
   } catch (e) {
     toastError(e)
   }
@@ -67,24 +68,44 @@ async function leave() {
   router.push({ name: 'lobbies' })
 }
 
-function changeMap(name: string) {
+/** Sends the current settings, with `changes`. */
+function update(changes: Partial<LobbySettings>) {
   const current = lobby.value
   if (!current) return
-  run(() => api.updateLobby(props.id, name, current.customTeams ? current.teams : null))
+  const settings: LobbySettings = {
+    map: current.map,
+    roles: current.customRoles ? current.roles : null,
+    phaseDurationSeconds: current.phaseDurationSeconds,
+    ...changes,
+  }
+  run(() => api.updateLobby(props.id, settings))
 }
 
-function setCustomTeams(custom: boolean) {
-  const current = lobby.value
-  if (!current) return
-  run(() => api.updateLobby(props.id, current.map, custom ? { ...current.teams } : null))
+const changeMap = (map: string) => update({ map })
+
+function setCustomRoles(custom: boolean) {
+  update({ roles: custom ? { ...lobby.value?.roles } : null })
 }
 
-function changeTeam(team: string, delta: number) {
-  const current = lobby.value
-  if (!current) return
-  const teams = { ...current.teams }
-  teams[team] = Math.max(0, (teams[team] ?? 0) + delta)
-  run(() => api.updateLobby(props.id, current.map, teams))
+function changeRole(role: string, delta: number) {
+  const chosen = { ...lobby.value?.roles }
+  chosen[role] = Math.max(0, (chosen[role] ?? 0) + delta)
+  update({ roles: chosen })
+}
+
+function changePhaseDuration(value: string) {
+  const seconds = Math.round(Number(value))
+  if (Number.isFinite(seconds) && seconds > 0) {
+    update({ phaseDurationSeconds: seconds })
+  }
+}
+
+/** "2 min", "1 min 30 s", "45 s". */
+function describeDuration(seconds: number): string {
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  if (!minutes) return `${rest} s`
+  return rest ? `${minutes} min ${rest} s` : `${minutes} min`
 }
 
 const statusText: Partial<Record<LobbyStatus, string>> = {
@@ -93,11 +114,13 @@ const statusText: Partial<Record<LobbyStatus, string>> = {
   CLOSED: 'La partie est terminée : ce salon est fermé.',
 }
 
-const teamNames = computed(() => {
-  const names = new Set(Object.keys(TEAMS))
-  Object.keys(lobby.value?.teams ?? {}).forEach((t) => names.add(t))
+/** The roles of the core (else the known ones), and those of the lobby. */
+const roleNames = computed(() => {
+  const names = new Set(roles.value.length ? roles.value.map((r) => r.name) : Object.keys(ROLES))
+  Object.keys(lobby.value?.roles ?? {}).forEach((r) => names.add(r))
   return [...names]
 })
+const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.baseTeam ?? null
 </script>
 
 <template>
@@ -135,15 +158,19 @@ const teamNames = computed(() => {
       <div class="card">
         <h2 class="label">Rôles</h2>
         <div class="mt-3 flex flex-wrap gap-3">
-          <div v-for="team in teamNames" :key="team" class="flex items-center gap-3 rounded-xl bg-night-800/70 px-4 py-2">
-            <span :class="teamColor(team)" class="font-semibold">{{ teamLabel(team, true) }}</span>
-            <button v-if="isHost && waiting && lobby.customTeams" class="btn-ghost h-7 w-7 p-0" :disabled="busy" :aria-label="`Un ${teamLabel(team)} de moins`" @click="changeTeam(team, -1)">−</button>
-            <span class="w-6 text-center text-lg font-bold" :data-team="team">{{ lobby.teams[team] ?? 0 }}</span>
-            <button v-if="isHost && waiting && lobby.customTeams" class="btn-ghost h-7 w-7 p-0" :disabled="busy" :aria-label="`Un ${teamLabel(team)} de plus`" @click="changeTeam(team, 1)">+</button>
+          <div v-for="role in roleNames" :key="role" class="flex items-center gap-3 rounded-xl bg-night-800/70 px-4 py-2">
+            <span :class="roleColor(role, baseTeam(role))" class="font-semibold">{{ roleLabel(role, true) }}</span>
+            <button v-if="isHost && waiting && lobby.customRoles" class="btn-ghost h-7 w-7 p-0" :disabled="busy" :aria-label="`Un ${roleLabel(role)} de moins`" @click="changeRole(role, -1)">−</button>
+            <span class="w-6 text-center text-lg font-bold" :data-role="role">{{ lobby.roles[role] ?? 0 }}</span>
+            <button v-if="isHost && waiting && lobby.customRoles" class="btn-ghost h-7 w-7 p-0" :disabled="busy" :aria-label="`Un ${roleLabel(role)} de plus`" @click="changeRole(role, 1)">+</button>
           </div>
         </div>
-        <p v-if="!lobby.customTeams" class="mt-3 text-xs text-slate-400">
+        <p v-if="!lobby.customRoles" class="mt-3 text-xs text-slate-400">
           Répartition automatique : un loup-garou pour 4 joueurs, au moins un.
+        </p>
+        <p class="mt-3 text-sm text-slate-300" data-test="phase-duration">
+          La partie commence de jour ; jour et nuit durent {{ describeDuration(lobby.phaseDurationSeconds) }} chacun.
+          Les loups-garous dévorent la nuit.
         </p>
       </div>
     </section>
@@ -158,9 +185,13 @@ const teamNames = computed(() => {
           </select>
         </div>
         <label class="flex items-center gap-2 text-sm">
-          <input type="checkbox" class="h-4 w-4 accent-moon-400" :checked="lobby.customTeams" :disabled="busy" @change="setCustomTeams(($event.target as HTMLInputElement).checked)" />
+          <input type="checkbox" class="h-4 w-4 accent-moon-400" :checked="lobby.customRoles" :disabled="busy" @change="setCustomRoles(($event.target as HTMLInputElement).checked)" />
           Choisir les rôles moi-même
         </label>
+        <div>
+          <label class="label" for="lobby-phase">Durée d'un jour et d'une nuit (secondes)</label>
+          <input id="lobby-phase" type="number" min="1" step="1" class="input" :value="lobby.phaseDurationSeconds" :disabled="busy" @change="changePhaseDuration(($event.target as HTMLInputElement).value)" />
+        </div>
       </div>
 
       <div class="card space-y-4">

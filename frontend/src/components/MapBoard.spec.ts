@@ -18,9 +18,12 @@ const game: Game = {
   id: 'g1',
   map: 'hamlet',
   status: 'RUNNING',
+  phase: 'DAY',
+  day: 1,
+  phaseDurationSeconds: 60,
   players: [
-    { id: 'alice', name: 'Alice', team: 'VILLAGER', alive: true, position: 'barn' },
-    { id: 'bob', name: 'Bob', team: null, alive: true, position: 'chapel' },
+    { id: 'alice', name: 'Alice', role: 'villager', team: 'VILLAGER', alive: true, position: 'barn' },
+    { id: 'bob', name: 'Bob', role: null, team: null, alive: true, position: 'chapel' },
   ],
 }
 

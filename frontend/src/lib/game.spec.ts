@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import type { Game, GameMap } from '../api/types'
-import { canKill, canMoveTo, describePlayerCounts, initials, isHidden, neighbours, occupants, seesPlace, teamColor, teamLabel } from './game'
+import {
+  canDevour,
+  canMoveTo,
+  describePlayerCounts,
+  formatCountdown,
+  initials,
+  isHidden,
+  neighbours,
+  occupants,
+  phaseLabel,
+  phaseLeftMs,
+  roleColor,
+  roleLabel,
+  seesPlace,
+  teamColor,
+  teamLabel,
+} from './game'
 
 const MAP: GameMap = {
   name: 'hamlet',
@@ -19,10 +35,13 @@ const game = (overrides: Partial<Game> = {}): Game => ({
   id: 'g1',
   map: 'hamlet',
   status: 'RUNNING',
+  phase: 'DAY',
+  day: 1,
+  phaseDurationSeconds: 60,
   players: [
-    { id: 'alice', name: 'Alice', team: 'VILLAGER', alive: true, position: 'barn' },
-    { id: 'bob', name: 'Bob', team: null, alive: true, position: 'orchard' },
-    { id: 'carol', name: 'Carol', team: null, alive: false, position: null },
+    { id: 'alice', name: 'Alice', role: 'villager', team: 'VILLAGER', alive: true, position: 'barn' },
+    { id: 'bob', name: 'Bob', role: null, team: null, alive: true, position: 'orchard' },
+    { id: 'carol', name: 'Carol', role: null, team: null, alive: false, position: null },
   ],
   ...overrides,
 })
@@ -70,8 +89,8 @@ describe('limited sight', () => {
   it('tells a hidden player from a dead one', () => {
     const g = game({
       players: [
-        { id: 'bob', name: 'Bob', team: null, alive: true, position: null },
-        { id: 'carol', name: 'Carol', team: null, alive: false, position: null },
+        { id: 'bob', name: 'Bob', role: null, team: null, alive: true, position: null },
+        { id: 'carol', name: 'Carol', role: null, team: null, alive: false, position: null },
       ],
     })
     expect(g.players.map(isHidden)).toEqual([true, false])
@@ -83,14 +102,45 @@ describe('limited sight', () => {
   })
 })
 
-describe('canKill', () => {
-  it('lets a living player kill another living player', () => {
-    const g = game()
-    expect(canKill(g, 'alice', g.players[1])).toBe(true)
-    expect(canKill(g, 'alice', g.players[0])).toBe(false) // themselves
-    expect(canKill(g, 'alice', g.players[2])).toBe(false) // already dead
-    expect(canKill(g, 'carol', g.players[1])).toBe(false) // dead killer
-    expect(canKill(game({ status: 'ENDED' }), 'alice', g.players[1])).toBe(false)
+describe('canDevour', () => {
+  // A night at the barn: the werewolf dave with alice; bob is elsewhere.
+  const night = (overrides: Partial<Game> = {}) =>
+    game({
+      phase: 'NIGHT',
+      players: [
+        ...game().players,
+        { id: 'dave', name: 'Dave', role: 'werewolf', team: 'WEREWOLF', alive: true, position: 'barn' },
+      ],
+      ...overrides,
+    })
+
+  it('lets a living werewolf devour, at night, a living player on the same place', () => {
+    const g = night()
+    expect(canDevour(g, 'dave', g.players[0])).toBe(true)
+    expect(canDevour(g, 'dave', g.players[1])).toBe(false) // elsewhere
+    expect(canDevour(g, 'dave', g.players[2])).toBe(false) // already dead
+    expect(canDevour(g, 'dave', g.players[3])).toBe(false) // themselves
+    expect(canDevour(g, 'alice', g.players[3])).toBe(false) // a villager
+  })
+
+  it('waits for the night, and for the next one once done', () => {
+    const g = night()
+    expect(canDevour(night({ phase: 'DAY' }), 'dave', g.players[0])).toBe(false)
+    expect(canDevour(g, 'dave', g.players[0], true)).toBe(false)
+    expect(canDevour(night({ status: 'ENDED' }), 'dave', g.players[0])).toBe(false)
+  })
+})
+
+describe('phases', () => {
+  it('names the phase and counts down to its end', () => {
+    expect(phaseLabel('DAY', 1)).toBe('Jour 1')
+    expect(phaseLabel('NIGHT', 2)).toBe('Nuit 2')
+    const now = Date.parse('2026-12-21T12:00:00Z')
+    expect(phaseLeftMs('2026-12-21T12:01:05Z', now)).toBe(65000)
+    expect(phaseLeftMs('2026-12-21T11:59:00Z', now)).toBe(0)
+    expect(phaseLeftMs(null, now)).toBe(0)
+    expect(formatCountdown(65000)).toBe('1:05')
+    expect(formatCountdown(8200)).toBe('0:09')
   })
 })
 
@@ -107,6 +157,11 @@ describe('labels', () => {
     expect(teamLabel('WITCH')).toBe('WITCH')
     expect(teamColor('WEREWOLF')).toBe('text-blood-400')
     expect(teamColor(null)).toBe('')
+    expect(roleLabel('werewolf')).toBe('Loup-garou')
+    expect(roleLabel('villager', true)).toBe('Villageois')
+    expect(roleLabel('seer')).toBe('seer')
+    expect(roleColor('werewolf')).toBe('text-blood-400')
+    expect(roleColor('seer', 'WEREWOLF')).toBe('text-blood-400')
     expect(initials('Alice la Louve')).toBe('AL')
     expect(initials('bob')).toBe('BO')
   })
