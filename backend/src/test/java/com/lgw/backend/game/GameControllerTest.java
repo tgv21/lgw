@@ -51,7 +51,7 @@ class GameControllerTest {
             Instant.parse("2026-12-20T12:02:00Z"),
             List.of(new GameView.PlayerView("alice", "alice", null, "villager", "VILLAGER", true, "barn", null),
                     new GameView.PlayerView("carol", "carol", null, "werewolf", "WEREWOLF", true, "chapel", null)),
-            null, null, null, "42", Instant.parse("2026-12-20T12:00:00Z"));
+            List.of(), null, null, null, "42", Instant.parse("2026-12-20T12:00:00Z"));
 
     private static final String CREATE_BODY = """
             {"map":"hamlet","players":["alice","carol"],"roles":{"villager":1,"werewolf":1}}
