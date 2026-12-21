@@ -1,5 +1,6 @@
 package com.lgw.backend.lobby;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -14,6 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.lgw.backend.config.SecurityConfig;
@@ -27,7 +29,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import com.lgw.backend.live.LiveUpdates;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -36,6 +41,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @WebMvcTest(LobbyController.class)
 @Import({SecurityConfig.class, GameExceptionHandler.class, LobbyExceptionHandler.class})
@@ -52,6 +58,9 @@ class LobbyControllerTest {
 
     @MockitoBean
     private LobbyService lobbies;
+
+    @MockitoBean
+    private LiveUpdates live;
 
     private static RequestPostProcessor alice() {
         return oauth2Login().attributes(attrs -> {
@@ -77,6 +86,37 @@ class LobbyControllerTest {
                 .andExpect(jsonPath("$.phaseDurationSeconds").value(120))
                 .andExpect(jsonPath("$.members[1].name").value("Bob"))
                 .andExpect(jsonPath("$.problems").isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void eventsStreamTheLobby() throws Exception {
+        when(lobbies.get("l1")).thenReturn(WAITING);
+        when(live.subscribe(eq("lobby:l1"), any())).thenReturn(new SseEmitter());
+
+        mvc.perform(get("/api/lobbies/l1/events").with(alice()).accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(request().asyncStarted());
+
+        ArgumentCaptor<Supplier> snapshot = ArgumentCaptor.forClass(Supplier.class);
+        verify(live).subscribe(eq("lobby:l1"), snapshot.capture());
+        assertThat(snapshot.getValue().get()).isEqualTo(Optional.of(WAITING));
+        when(lobbies.get("l1")).thenThrow(new LobbyNotFoundException("l1"));
+        assertThat(snapshot.getValue().get()).isEqualTo(Optional.empty()); // deleted since
+    }
+
+    @Test
+    void eventsOfAnUnknownLobbyAnswer404() throws Exception {
+        when(lobbies.get("nope")).thenThrow(new LobbyNotFoundException("nope"));
+
+        mvc.perform(get("/api/lobbies/nope/events").with(alice()).accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isNotFound());
+        verify(live, never()).subscribe(any(), any());
+    }
+
+    @Test
+    void eventsRequireLogin() throws Exception {
+        mvc.perform(get("/api/lobbies/l1/events").accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

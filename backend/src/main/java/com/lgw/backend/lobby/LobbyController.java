@@ -2,6 +2,8 @@ package com.lgw.backend.lobby;
 
 import com.lgw.backend.auth.CurrentUser;
 import com.lgw.backend.auth.DiscordUser;
+import com.lgw.backend.live.LiveUpdates;
+import com.lgw.backend.lobby.LobbyExceptions.LobbyNotFoundException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -9,6 +11,8 @@ import jakarta.validation.constraints.Positive;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,6 +21,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * Lobbies, where players gather before a game. Every endpoint needs a logged-in player (401 otherwise).
@@ -24,6 +29,8 @@ import org.springframework.web.bind.annotation.RestController;
  * <ul>
  *   <li>{@code POST /api/lobbies}: creates a lobby, the player becomes its host → 201</li>
  *   <li>{@code GET /api/lobbies}, {@code GET /api/lobbies/{id}}: the lobbies, with what prevents the start</li>
+ *   <li>{@code GET /api/lobbies/{id}/events}: Server-Sent Events, the lobby at once and after each change (see
+ *       {@link LiveUpdates}); 404 if unknown</li>
  *   <li>{@code POST /api/lobbies/{id}/join}, {@code POST /api/lobbies/{id}/leave}</li>
  *   <li>{@code PUT /api/lobbies/{id}/settings}: the host changes the map, the roles and the phase duration</li>
  *   <li>{@code POST /api/lobbies/{id}/start}: the host starts the game through the core</li>
@@ -48,9 +55,11 @@ public class LobbyController {
     }
 
     private final LobbyService lobbies;
+    private final LiveUpdates live;
 
-    public LobbyController(LobbyService lobbies) {
+    public LobbyController(LobbyService lobbies, LiveUpdates live) {
         this.lobbies = lobbies;
+        this.live = live;
     }
 
     @PostMapping
@@ -68,6 +77,14 @@ public class LobbyController {
     @GetMapping("/{lobbyId}")
     public LobbyView get(@PathVariable String lobbyId, @CurrentUser DiscordUser user) {
         return lobbies.get(lobbyId);
+    }
+
+    @GetMapping(path = "/{lobbyId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> events(@PathVariable String lobbyId, @CurrentUser DiscordUser user) {
+        if (find(lobbyId).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(live.subscribe(LiveUpdates.lobbyTopic(lobbyId), () -> find(lobbyId)));
     }
 
     @PostMapping("/{lobbyId}/join")
@@ -92,5 +109,13 @@ public class LobbyController {
     @PostMapping("/{lobbyId}/start")
     public LobbyView start(@PathVariable String lobbyId, @CurrentUser DiscordUser user) {
         return lobbies.start(lobbyId, user);
+    }
+
+    private Optional<LobbyView> find(String lobbyId) {
+        try {
+            return Optional.of(lobbies.get(lobbyId));
+        } catch (LobbyNotFoundException e) {
+            return Optional.empty();
+        }
     }
 }

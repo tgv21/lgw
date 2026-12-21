@@ -22,6 +22,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -395,6 +396,20 @@ class GameServiceTest {
         assertThat(core.commands).last().isEqualTo(new CoreCommand.MovePlayer("g1", "alice", "well"));
         assertThat(afterMove.players()).contains(new GameView.PlayerView("alice", "alice", null, "villager", "VILLAGER", true, "well", null));
         assertThat(service.getGame(game.id()).players().getFirst().position()).isEqualTo("well");
+    }
+
+    @Test
+    void everyChangeOfAGameIsAnnounced() throws Exception {
+        List<String> changes = new CopyOnWriteArrayList<>();
+        service.addChangeListener(changes::add);
+        GameView game = startGame();
+        assertThat(changes).containsExactly("g1"); // created
+
+        service.movePlayer(game.id(), "alice", "well");
+        core.push(new CoreEvent.PhaseChanged("g1", "NIGHT", 1));
+        core.push(new CoreEvent.GameEnded("g1", "VILLAGER", List.of("alice")));
+
+        assertThat(changes).containsExactly("g1", "g1", "g1", "g1");
     }
 
     @Test

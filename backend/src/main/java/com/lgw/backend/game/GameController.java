@@ -3,6 +3,7 @@ package com.lgw.backend.game;
 import com.lgw.backend.auth.CurrentUser;
 import com.lgw.backend.auth.DiscordUser;
 import com.lgw.backend.game.GameExceptions.NotAllowedException;
+import com.lgw.backend.live.LiveUpdates;
 import com.lgw.backend.map.GameMap;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -16,6 +17,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * Games, refereed by the core.
@@ -33,6 +36,8 @@ import org.springframework.web.server.ResponseStatusException;
  *       normally start games from a lobby ({@code POST /api/lobbies/{id}/start}); this one is for tools.</li>
  *   <li>{@code GET /api/games}, {@code GET /api/games/{id}}: state of the games (phase, roles, positions,
  *       winners)</li>
+ *   <li>{@code GET /api/games/{id}/events}: Server-Sent Events, the game as this player sees it at once and after
+ *       each change (see {@link LiveUpdates}); 404 if unknown</li>
  *   <li>{@code GET /api/games/{id}/map}: the map set of the game (places, links, spawn points)</li>
  *   <li>{@code POST /api/games/{id}/moves}: the logged-in player moves to an adjacent place → 200</li>
  *   <li>{@code POST /api/games/{id}/abilities}: the logged-in player uses an ability of their role, e.g. a
@@ -84,6 +89,7 @@ public class GameController {
     }
 
     private final GameService games;
+    private final LiveUpdates live;
     private final int defaultPhaseDurationSeconds;
     private final Set<String> admins;
 
@@ -91,10 +97,11 @@ public class GameController {
      * @param defaultPhaseDurationSeconds phase duration of the games created without one
      * @param admins                      Discord ids allowed to use the administration commands
      */
-    public GameController(GameService games,
+    public GameController(GameService games, LiveUpdates live,
                           @Value("${lgw.game.phase-duration-seconds:120}") int defaultPhaseDurationSeconds,
                           @Value("${lgw.admins:}") List<String> admins) {
         this.games = games;
+        this.live = live;
         this.defaultPhaseDurationSeconds = defaultPhaseDurationSeconds;
         this.admins = admins.stream().map(String::trim).filter(id -> !id.isEmpty()).collect(Collectors.toSet());
     }
@@ -117,6 +124,17 @@ public class GameController {
     @GetMapping("/{gameId}")
     public GameView get(@PathVariable String gameId, @CurrentUser(required = false) DiscordUser user) {
         return games.getGame(gameId).visibleTo(idOf(user));
+    }
+
+    @GetMapping(path = "/{gameId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> events(@PathVariable String gameId,
+                                             @CurrentUser(required = false) DiscordUser user) {
+        if (games.findGame(gameId).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        String viewer = idOf(user);
+        return ResponseEntity.ok(live.subscribe(LiveUpdates.gameTopic(gameId),
+                () -> games.findGame(gameId).map(game -> game.visibleTo(viewer))));
     }
 
     @GetMapping("/{gameId}/map")

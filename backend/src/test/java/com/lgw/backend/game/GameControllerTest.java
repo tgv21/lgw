@@ -1,5 +1,6 @@
 package com.lgw.backend.game;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -14,6 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.lgw.backend.config.SecurityConfig;
@@ -25,7 +27,11 @@ import com.lgw.backend.map.GameMap;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import com.lgw.backend.live.LiveUpdates;
+import java.util.Optional;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -34,6 +40,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @WebMvcTest(controllers = GameController.class, properties = "lgw.admins=root, moderator")
 @Import({SecurityConfig.class, GameExceptionHandler.class})
@@ -55,6 +62,9 @@ class GameControllerTest {
 
     @MockitoBean
     private GameService games;
+
+    @MockitoBean
+    private LiveUpdates live;
 
     /** A logged-in administrator (see {@code lgw.admins}). */
     private static RequestPostProcessor admin() {
@@ -350,6 +360,33 @@ class GameControllerTest {
     }
 
     // --- Security ---
+
+    // --- Live updates ---
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void eventsStreamTheGameAsThePlayerSeesIt() throws Exception {
+        when(games.findGame("g1")).thenReturn(Optional.of(RUNNING));
+        when(live.subscribe(eq("game:g1"), any())).thenReturn(new SseEmitter());
+
+        mvc.perform(get("/api/games/g1/events").with(player()).accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(request().asyncStarted());
+
+        ArgumentCaptor<Supplier> snapshot = ArgumentCaptor.forClass(Supplier.class);
+        verify(live).subscribe(eq("game:g1"), snapshot.capture());
+        GameView seen = ((Optional<GameView>) snapshot.getValue().get()).orElseThrow();
+        assertThat(seen).isEqualTo(RUNNING.visibleTo("alice"));
+        assertThat(seen.players().get(1).role()).isNull(); // carol's role stays secret
+    }
+
+    @Test
+    void eventsOfAnUnknownGameAnswer404() throws Exception {
+        when(games.findGame("nope")).thenReturn(Optional.empty());
+
+        mvc.perform(get("/api/games/nope/events").with(player()).accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isNotFound());
+        verify(live, never()).subscribe(any(), any());
+    }
 
     @Test
     void gamesRequireLogin() throws Exception {

@@ -37,6 +37,11 @@ lgw:
   game:
     # Duration of a day and of a night, when the lobby host does not choose one.
     phase-duration-seconds: ${LGW_PHASE_DURATION_SECONDS:120}
+  # Server-Sent Events (GET /api/lobbies/{id}/events, GET /api/games/{id}/events): a stream ends after `timeout`
+  # (the browser opens a new one); a comment every `heartbeat` keeps it open through proxies.
+  live:
+    timeout: 30m
+    heartbeat: 20s
   core:
     host: ${CORE_SOCKET_HOST:localhost}
     # port: given as program argument (`java -jar lgw-backend.jar 9000` or `--lgw.core.port=9000`)
