@@ -44,9 +44,42 @@ class GameViewTest {
     }
 
     @Test
-    void onlyTheTeamsAreHidden() {
+    void onlyTheTeamsAndPositionsAreHidden() {
         GameView.PlayerView bob = game(GameStatus.RUNNING).visibleTo("alice").players().get(1);
 
-        assertThat(bob).isEqualTo(new GameView.PlayerView("bob", "Bob", null, null, true, "barn"));
+        assertThat(bob).isEqualTo(new GameView.PlayerView("bob", "Bob", null, null, true, null));
+    }
+
+    private static List<String> positionsSeenBy(String viewer, GameView game) {
+        return game.visibleTo(viewer).players().stream().map(GameView.PlayerView::position).toList();
+    }
+
+    @Test
+    void aPlayerOnlySeesThePlayersOnTheirPlace() {
+        GameView game = new GameView("g1", GameStatus.RUNNING, "village",
+                List.of(new GameView.PlayerView("alice", "Alice", null, "VILLAGER", true, "well"),
+                        new GameView.PlayerView("bob", "Bob", null, "VILLAGER", true, "well"),
+                        new GameView.PlayerView("carol", "Carol", null, "WEREWOLF", true, "mill"),
+                        new GameView.PlayerView("dave", "Dave", null, "WEREWOLF", true, "barn")),
+                null, null, null, "alice", Instant.parse("2026-12-20T12:00:00Z"));
+
+        assertThat(positionsSeenBy("alice", game)).containsExactly("well", "well", null, null);
+        // A werewolf sees the team of the other werewolves, not where they are.
+        assertThat(positionsSeenBy("carol", game)).containsExactly(null, null, "mill", null);
+        assertThat(game.visibleTo("carol").players().get(3).team()).isEqualTo("WEREWOLF");
+    }
+
+    @Test
+    void theDeadAndSpectatorsSeeEveryPosition() {
+        assertThat(positionsSeenBy("dave", game(GameStatus.RUNNING))).containsExactly("well", "barn", "mill", null);
+        assertThat(positionsSeenBy("mallory", game(GameStatus.RUNNING))).containsExactly("well", "barn", "mill", null);
+        // They still do not see the secret teams.
+        assertThat(teamsSeenBy("mallory", GameStatus.RUNNING)).containsOnlyNulls();
+    }
+
+    @Test
+    void everyPositionIsShownOnceTheGameIsOverOrWithoutViewer() {
+        assertThat(positionsSeenBy("alice", game(GameStatus.ENDED))).containsExactly("well", "barn", "mill", null);
+        assertThat(positionsSeenBy(null, game(GameStatus.RUNNING))).containsExactly("well", "barn", "mill", null);
     }
 }

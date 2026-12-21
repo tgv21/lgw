@@ -147,8 +147,15 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 Games are normally started from a lobby; `POST /api/games` is for tools and tests.
 
 **Secret teams**: while a game runs, a player sees their own team only (a werewolf also sees the other
-werewolves); the others' `team` is `null`. Every team is shown once the game is over. Without a logged-in
-player (`dev` profile without the dev login header), everything is shown and `playerId` says who moves.
+werewolves); the others' `team` is `null`. Every team is shown once the game is over.
+
+**Limited sight**: while a game runs, a living player only sees the players on the same place as them: the
+others' `position` is `null` (check `alive` to tell a hidden player from a dead one). A dead player, or a
+logged-in player outside the game (spectator), sees every position (but not the secret teams). Every
+position is shown once the game is over.
+
+Without a logged-in player (`dev` profile without the dev login header), everything is shown and
+`playerId` says who moves.
 
 A game is `RUNNING`, then `ENDED` (one team left: `winningTeam`, `winners`) or `INTERRUPTED` (core shut
 down). The end follows the last kill asynchronously: the kill answer may still show `RUNNING`, a

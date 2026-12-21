@@ -31,9 +31,14 @@ public record GameView(
     static final String WEREWOLF = "WEREWOLF";
 
     /**
-     * The game as a player sees it. While the game runs, the teams are secret: a player sees their own team,
-     * and a werewolf also sees the other werewolves; the other teams are {@code null}. Once the game is over,
-     * every team is shown.
+     * The game as a player sees it. While the game runs:
+     * <ul>
+     *   <li>the teams are secret: a player sees their own team, and a werewolf also sees the other werewolves;
+     *       the other teams are {@code null};</li>
+     *   <li>a living player only sees the players on the same place as them: the position of the others is
+     *       {@code null}. A dead player, or someone outside the game (spectator), sees every position.</li>
+     * </ul>
+     * Once the game is over, everything is shown.
      *
      * @param viewerId id of the player looking at the game; {@code null} shows everything (dev tools, tests)
      */
@@ -41,16 +46,23 @@ public record GameView(
         if (viewerId == null || status != GameStatus.RUNNING) {
             return this;
         }
-        String viewerTeam = players.stream()
+        PlayerView viewer = players.stream()
                 .filter(player -> player.id().equals(viewerId))
-                .map(PlayerView::team)
                 .findFirst()
                 .orElse(null);
+        String viewerTeam = viewer == null ? null : viewer.team();
+        // The dead and the spectators watch the whole map; a living player only sees their own place.
+        boolean seesEveryPlace = viewer == null || !viewer.alive();
+        String viewerPlace = seesEveryPlace ? null : viewer.position();
         List<PlayerView> visible = players.stream()
                 .map(player -> {
-                    boolean shown = player.id().equals(viewerId)
-                            || (WEREWOLF.equals(viewerTeam) && WEREWOLF.equals(player.team()));
-                    return shown ? player : player.withTeam(null);
+                    if (player.id().equals(viewerId)) {
+                        return player;
+                    }
+                    PlayerView seen = WEREWOLF.equals(viewerTeam) && WEREWOLF.equals(player.team())
+                            ? player : player.withTeam(null);
+                    boolean shown = seesEveryPlace || (viewerPlace != null && viewerPlace.equals(player.position()));
+                    return shown ? seen : seen.withPosition(null);
                 })
                 .toList();
         return new GameView(id, status, map, visible, winningTeam, winners, interruptionReason, createdBy, createdAt);
@@ -62,11 +74,16 @@ public record GameView(
      * @param avatarUrl Discord avatar of the player, or {@code null}
      * @param team      team given by the core; {@code null} when hidden from the viewer
      * @param alive     whether the player is still alive
-     * @param position  place of the player on the map; {@code null} once dead (a dead player leaves the map)
+     * @param position  place of the player on the map; {@code null} once dead (a dead player leaves the map),
+     *                  or when hidden from the viewer (not on the same place)
      */
     public record PlayerView(String id, String name, String avatarUrl, String team, boolean alive, String position) {
 
         PlayerView withTeam(String team) {
+            return new PlayerView(id, name, avatarUrl, team, alive, position);
+        }
+
+        PlayerView withPosition(String position) {
             return new PlayerView(id, name, avatarUrl, team, alive, position);
         }
     }

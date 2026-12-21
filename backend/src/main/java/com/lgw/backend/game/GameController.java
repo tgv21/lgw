@@ -32,9 +32,10 @@ import org.springframework.web.server.ResponseStatusException;
  *   <li>{@code POST /api/games/{id}/kills}: the logged-in player kills another player → 200</li>
  *   <li>{@code POST /api/games/{id}/moves}: the logged-in player moves to an adjacent place → 200</li>
  * </ul>
- * While a game runs, a player only sees their own team (a werewolf also sees the other werewolves), see
- * {@link GameView#visibleTo(String)}. Without a logged-in user (dev profile, no dev login header), everything
- * is shown and any player can be moved: handy for {@code http/games.http} and the tests.
+ * While a game runs, a player only sees their own team (a werewolf also sees the other werewolves) and the
+ * players on the same place as them, see {@link GameView#visibleTo(String)}. Without a logged-in user (dev
+ * profile, no dev login header), everything is shown and any player can be moved: handy for
+ * {@code http/games.http} and the tests.
  * Errors are {@code application/problem+json}, see {@link GameExceptionHandler}.
  */
 @RestController
