@@ -1,29 +1,30 @@
 <script setup lang="ts">
 // The players of a game: name, role when known, place when seen, alive or dead (and how, when known), who
-// voted today; the "Voter" buttons by day and the werewolf's "Dévorer" buttons at night.
+// voted today; the "Voter" buttons by day and the werewolf's "Marquer" buttons at night, with the marks of the
+// pack (only given to the werewolves).
 import { ref } from 'vue'
 import type { Game, GameRole, Player } from '../api/types'
 import PlayerToken from './PlayerToken.vue'
-import { canDevour, canVote, deathLabel, findPlayer, isHidden, roleColor, roleLabel } from '../lib/game'
+import { canMark, canVote, deathLabel, findPlayer, isHidden, roleColor, roleLabel, type MarksByTarget } from '../lib/game'
 
 const props = withDefaults(
-  defineProps<{ game: Game; meId?: string | null; busy?: boolean; usedTonight?: boolean; roles?: GameRole[] | null }>(),
+  defineProps<{ game: Game; meId?: string | null; busy?: boolean; marks?: MarksByTarget | null; roles?: GameRole[] | null }>(),
   {
     meId: null,
     busy: false,
-    usedTonight: false,
+    marks: null,
     roles: null,
   },
 )
-const emit = defineEmits<{ devour: [playerId: string]; vote: [playerId: string] }>()
+const emit = defineEmits<{ mark: [playerId: string]; vote: [playerId: string] }>()
 
-/** The player whose devouring waits for confirmation. */
+/** The player whose mark waits for confirmation (a mark cannot be taken back). */
 const confirming = ref<string | null>(null)
 
-function onDevour(player: Player) {
+function onMark(player: Player) {
   if (confirming.value === player.id) {
     confirming.value = null
-    emit('devour', player.id)
+    emit('mark', player.id)
   } else {
     confirming.value = player.id
   }
@@ -31,6 +32,13 @@ function onDevour(player: Player) {
 
 /** Against whom the viewer voted today. */
 const myVote = () => findPlayer(props.game, props.meId)?.votedFor ?? null
+
+/** "toi, Dave": the werewolves who marked the player tonight. */
+function markedBy(player: Player): string | null {
+  const by = props.marks?.[player.id] ?? []
+  if (!by.length) return null
+  return by.map((id) => (id === props.meId ? 'toi' : (findPlayer(props.game, id)?.name ?? id))).join(', ')
+}
 </script>
 
 <template>
@@ -52,6 +60,9 @@ const myVote = () => findPlayer(props.game, props.meId)?.votedFor ?? null
           <template v-if="game.status === 'RUNNING' && game.phase === 'DAY' && player.alive && player.voted">
             · <span class="text-moon-300" data-test="voted">a voté</span>
           </template>
+          <template v-if="game.status === 'RUNNING' && player.alive && markedBy(player)">
+            · <span class="text-blood-400" data-test="marked">🐺 marqué par {{ markedBy(player) }}</span>
+          </template>
         </p>
       </div>
       <span v-if="myVote() === player.id && game.status === 'RUNNING'" class="text-xs font-semibold text-moon-300" data-test="my-vote">🗳️ ton vote</span>
@@ -65,15 +76,15 @@ const myVote = () => findPlayer(props.game, props.meId)?.votedFor ?? null
         {{ myVote() ? 'Voter plutôt' : 'Voter' }}
       </button>
       <button
-        v-if="canDevour(game, meId, player, usedTonight)"
+        v-if="canMark(game, meId, player, marks, roles)"
         class="px-3 py-1.5 text-xs"
         :class="confirming === player.id ? 'btn-danger' : 'btn-ghost'"
         :disabled="busy"
-        data-test="devour"
-        @click="onDevour(player)"
+        data-test="mark"
+        @click="onMark(player)"
         @blur="confirming = null"
       >
-        {{ confirming === player.id ? 'Confirmer ?' : 'Dévorer' }}
+        {{ confirming === player.id ? 'Confirmer ?' : 'Marquer' }}
       </button>
     </li>
   </ul>

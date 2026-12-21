@@ -29,28 +29,41 @@ describe('PlayerList', () => {
     expect(list.find('[data-player="bob"] img').exists()).toBe(false)
   })
 
-  it('lets a werewolf devour at night a player on the same place, after a confirmation', async () => {
+  it('lets a werewolf mark at night a player on the same place, after a confirmation', async () => {
     const night: Game = { ...game, phase: 'NIGHT', players: [{ ...game.players[0]!, position: 'well' }, game.players[1]!, game.players[2]!] }
     const list = mount(PlayerList, { props: { game: night, meId: 'alice' } })
     expect(list.find('[data-player="alice"] button').exists()).toBe(false)
     expect(list.find('[data-player="carol"] button').exists()).toBe(false)
 
-    const devour = list.find('[data-player="bob"] button')
-    expect(devour.text()).toBe('Dévorer')
-    await devour.trigger('click')
-    expect(devour.text()).toBe('Confirmer ?')
-    expect(list.emitted('devour')).toBeUndefined()
+    const mark = list.find('[data-player="bob"] button')
+    expect(mark.text()).toBe('Marquer')
+    await mark.trigger('click')
+    expect(mark.text()).toBe('Confirmer ?')
+    expect(list.emitted('mark')).toBeUndefined()
 
-    await devour.trigger('click')
-    expect(list.emitted('devour')).toEqual([['bob']])
+    await mark.trigger('click')
+    expect(list.emitted('mark')).toEqual([['bob']])
   })
 
-  it('offers no devouring by day, elsewhere, or once done tonight', () => {
-    expect(mount(PlayerList, { props: { game, meId: 'alice' } }).find('[data-test="devour"]').exists()).toBe(false) // day, elsewhere
+  it('offers no mark by day, elsewhere, or on a player already marked by the viewer', () => {
+    expect(mount(PlayerList, { props: { game, meId: 'alice' } }).find('[data-test="mark"]').exists()).toBe(false) // day, elsewhere
     const night: Game = { ...game, phase: 'NIGHT' }
-    expect(mount(PlayerList, { props: { game: night, meId: 'alice' } }).find('[data-test="devour"]').exists()).toBe(false) // barn ≠ well
+    expect(mount(PlayerList, { props: { game: night, meId: 'alice' } }).find('[data-test="mark"]').exists()).toBe(false) // barn ≠ well
     const together: Game = { ...night, players: [{ ...game.players[0]!, position: 'well' }, game.players[1]!] }
-    expect(mount(PlayerList, { props: { game: together, meId: 'alice', usedTonight: true } }).find('[data-test="devour"]').exists()).toBe(false)
+    expect(mount(PlayerList, { props: { game: together, meId: 'alice', marks: { bob: ['alice'] } } }).find('[data-test="mark"]').exists()).toBe(false)
+    expect(mount(PlayerList, { props: { game: together, meId: 'alice', marks: { bob: ['dave'] } } }).find('[data-test="mark"]').exists()).toBe(true)
+  })
+
+  it('shows the werewolves who marked each living player', () => {
+    const night: Game = {
+      ...game,
+      phase: 'NIGHT',
+      players: [...game.players, { id: 'dave', name: 'Dave', role: 'werewolf', team: 'WEREWOLF', alive: true, position: 'barn' }],
+    }
+    const list = mount(PlayerList, { props: { game: night, meId: 'alice', marks: { bob: ['alice', 'dave'] } } })
+
+    expect(list.find('[data-player="bob"] [data-test="marked"]').text()).toBe('🐺 marqué par toi, Dave')
+    expect(list.find('[data-player="dave"] [data-test="marked"]').exists()).toBe(false)
   })
 
   it('names the killer when known', () => {
@@ -103,5 +116,11 @@ describe('PlayerList', () => {
     const eliminated: Game = { ...game, players: [game.players[0]!, { ...game.players[2]!, deathCause: 'VOTE' }] }
     expect(mount(PlayerList, { props: { game: eliminated, meId: 'alice' } }).find('[data-player="carol"]').text())
       .toContain('éliminé par le village')
+  })
+
+  it('says a player was devoured by the werewolves', () => {
+    const devoured: Game = { ...game, players: [game.players[0]!, { ...game.players[2]!, deathCause: 'WEREWOLVES' }] }
+    expect(mount(PlayerList, { props: { game: devoured, meId: 'alice' } }).find('[data-player="carol"]').text())
+      .toContain('dévoré pendant la nuit')
   })
 })

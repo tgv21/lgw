@@ -53,8 +53,11 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    places show `?/capacity`, and the player list says "lieu inconnu"; the dead and the spectators see
    everyone. Hover a token to see the player's name.
    Click a place in dotted lines (linked to yours) to go there, then wait 5 s before the next move. At
-   night, a living werewolf can devour a player on the same place ("Dévorer" in the player list, click
-   twice to confirm), once per night; the victim's killer is shown to the werewolf only. By day, every living
+   night, a living werewolf marks players on the same place ("Marquer" in the player list, click twice to
+   confirm; each player once, a mark cannot be taken back). The werewolves follow the marks of the pack
+   (`GET /api/games/{id}/marks`, asked again after each change of the game): "🐺 marqué par …" in the player
+   list and the "Marques de la nuit" panel. At dawn, the player marked by the most werewolves is devoured (drawn
+   at random on a tie): a toast announces it, and the list shows "dévoré pendant la nuit". By day, every living
    player whose role votes (not the idiot) votes against a living player, wherever they are ("Voter" in the
    player list; voting again replaces the vote). Votes are secret: the list shows who voted ("a voté") and
    your own vote; the "Vote du jour" panel counts the voters. At dusk the result is announced (toast and panel:

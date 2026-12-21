@@ -1,7 +1,7 @@
 // Endpoints of the backend REST API (see backend/README.md).
 
 import { http } from './client'
-import type { AuthOptions, Game, GameMap, GameRole, Lobby, LobbySettings, MapSummary, Roles, User } from './types'
+import type { AuthOptions, Game, GameMap, GameRole, Lobby, LobbySettings, MapSummary, Marks, Roles, User } from './types'
 
 const id = (value: string) => encodeURIComponent(value)
 
@@ -41,4 +41,6 @@ export const api = {
   move: (gameId: string, destination: string) => http.post<Game>(`/api/games/${id(gameId)}/moves`, { destination }),
   useAbility: (gameId: string, ability: string, target: string) =>
     http.post<Game>(`/api/games/${id(gameId)}/abilities`, { ability, target }),
+  /** The marks of the current night: werewolves only (403 for the others). */
+  marks: (gameId: string) => http.get<Marks>(`/api/games/${id(gameId)}/marks`),
 }

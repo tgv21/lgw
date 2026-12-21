@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Game, GameMap } from '../api/types'
 import {
-  canDevour,
+  canMark,
   canVote,
+  markCounts,
   deathLabel,
   describeVoteResult,
   lastVoteResult,
@@ -107,32 +108,44 @@ describe('limited sight', () => {
   })
 })
 
-describe('canDevour', () => {
-  // A night at the barn: the werewolf dave with alice; bob is elsewhere.
+describe('canMark', () => {
+  // A night at the barn: the werewolves dave and erin with alice; bob is elsewhere.
   const night = (overrides: Partial<Game> = {}) =>
     game({
       phase: 'NIGHT',
       players: [
         ...game().players,
         { id: 'dave', name: 'Dave', role: 'werewolf', team: 'WEREWOLF', alive: true, position: 'barn' },
+        { id: 'erin', name: 'Erin', role: 'werewolf', team: 'WEREWOLF', alive: true, position: 'barn' },
       ],
       ...overrides,
     })
 
-  it('lets a living werewolf devour, at night, a living player on the same place', () => {
+  it('lets a living werewolf mark, at night, a living player on the same place', () => {
     const g = night()
-    expect(canDevour(g, 'dave', g.players[0])).toBe(true)
-    expect(canDevour(g, 'dave', g.players[1])).toBe(false) // elsewhere
-    expect(canDevour(g, 'dave', g.players[2])).toBe(false) // already dead
-    expect(canDevour(g, 'dave', g.players[3])).toBe(false) // themselves
-    expect(canDevour(g, 'alice', g.players[3])).toBe(false) // a villager
+    expect(canMark(g, 'dave', g.players[0])).toBe(true)
+    expect(canMark(g, 'dave', g.players[4])).toBe(true) // another werewolf
+    expect(canMark(g, 'dave', g.players[1])).toBe(false) // elsewhere
+    expect(canMark(g, 'dave', g.players[2])).toBe(false) // already dead
+    expect(canMark(g, 'dave', g.players[3])).toBe(false) // themselves
+    expect(canMark(g, 'alice', g.players[3])).toBe(false) // a villager
   })
 
-  it('waits for the night, and for the next one once done', () => {
+  it('marks each player once, and only at night', () => {
     const g = night()
-    expect(canDevour(night({ phase: 'DAY' }), 'dave', g.players[0])).toBe(false)
-    expect(canDevour(g, 'dave', g.players[0], true)).toBe(false)
-    expect(canDevour(night({ status: 'ENDED' }), 'dave', g.players[0])).toBe(false)
+    expect(canMark(g, 'dave', g.players[0], { alice: ['dave'] })).toBe(false)
+    expect(canMark(g, 'dave', g.players[0], { alice: ['erin'] })).toBe(true) // marked by another werewolf
+    expect(canMark(night({ phase: 'DAY' }), 'dave', g.players[0])).toBe(false)
+    expect(canMark(night({ status: 'ENDED' }), 'dave', g.players[0])).toBe(false)
+  })
+
+  it('lists the marked players, most marked first', () => {
+    const g = night()
+    expect(markCounts(g, { bob: ['dave'], alice: ['dave', 'erin'], carol: [] }, 'dave')).toEqual([
+      { id: 'alice', name: 'Alice', by: ['toi', 'Erin'] },
+      { id: 'bob', name: 'Bob', by: ['toi'] },
+    ])
+    expect(markCounts(g, null)).toEqual([])
   })
 })
 
@@ -172,7 +185,8 @@ describe('vote', () => {
     expect(describeVoteResult(g, { day: 2, votes: { bob: 1, alice: 1 }, eliminatedId: null })).toContain('Égalité')
     expect(describeVoteResult(g, { day: 2, votes: {}, eliminatedId: null })).toContain("Personne n'a voté")
     expect(deathLabel(g, { ...g.players[2]!, deathCause: 'VOTE' })).toBe('éliminé par le village')
-    expect(deathLabel(g, { ...g.players[2]!, killedBy: 'alice', deathCause: 'NIGHT_KILL' }, 'alice')).toBe('tué par toi')
+    expect(deathLabel(g, { ...g.players[2]!, killedBy: 'alice', deathCause: 'ADMIN' }, 'alice')).toBe('tué par toi')
+    expect(deathLabel(g, { ...g.players[2]!, deathCause: 'WEREWOLVES' })).toBe('dévoré pendant la nuit')
     expect(deathLabel(g, g.players[2]!)).toBeNull()
   })
 })

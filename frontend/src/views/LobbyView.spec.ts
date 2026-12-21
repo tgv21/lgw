@@ -75,7 +75,7 @@ describe('LobbyView', () => {
     vi.mocked(api.maps).mockResolvedValue([{ name: 'hamlet', description: 'A few houses', playerCounts: [2, 3, 4] }])
     vi.mocked(api.roles).mockResolvedValue([
       { name: 'villager', baseTeam: 'VILLAGER', abilities: [] },
-      { name: 'werewolf', baseTeam: 'WEREWOLF', abilities: [{ name: 'NIGHT_KILL', description: 'kill', limit: '1 per phase' }] },
+      { name: 'werewolf', baseTeam: 'WEREWOLF', abilities: [{ name: 'MARK', description: 'mark', limit: 'unlimited' }] },
     ])
   })
 
