@@ -5,7 +5,18 @@ import type { Game, GameMap } from '../api/types'
 import { session } from '../auth/session'
 import { usePolling } from '../composables/usePolling'
 import { toastError } from '../composables/useToast'
-import { findPlayer, MOVE_COOLDOWN_MS, teamColor, teamLabel } from '../lib/game'
+import {
+  findPlayer,
+  formatCountdown,
+  MOVE_COOLDOWN_MS,
+  NIGHT_KILL,
+  phaseLabel,
+  phaseLeftMs,
+  roleColor,
+  roleLabel,
+  teamColor,
+  teamLabel,
+} from '../lib/game'
 import MapBoard from '../components/MapBoard.vue'
 import PlayerList from '../components/PlayerList.vue'
 
@@ -15,6 +26,8 @@ const game = ref<Game | null>(null)
 const map = ref<GameMap | null>(null)
 const busy = ref(false)
 const lastMoveAt = ref(0)
+/** Day of the night when the viewer last devoured someone (the core allows once per night). */
+const devouredOnNight = ref<number | null>(null)
 const now = ref(Date.now())
 
 const { error } = usePolling(async () => {
@@ -34,6 +47,9 @@ const meId = computed(() => session.user?.id ?? null)
 const me = computed(() => findPlayer(game.value, meId.value))
 const running = computed(() => game.value?.status === 'RUNNING')
 const cooldownLeft = computed(() => Math.max(0, lastMoveAt.value + MOVE_COOLDOWN_MS - now.value))
+const night = computed(() => game.value?.phase === 'NIGHT')
+const phaseLeft = computed(() => phaseLeftMs(game.value?.phaseEndsAt, now.value))
+const usedTonight = computed(() => night.value && devouredOnNight.value === game.value?.day)
 const allies = computed(() =>
   me.value?.team === 'WEREWOLF'
     ? (game.value?.players ?? []).filter((p) => p.team === 'WEREWOLF' && p.id !== meId.value)
@@ -67,7 +83,12 @@ async function move(place: string) {
   }
 }
 
-const kill = (target: string) => act(() => api.kill(props.id, target))
+async function devour(target: string) {
+  const day = game.value?.day ?? null
+  if (await act(() => api.useAbility(props.id, NIGHT_KILL, target))) {
+    devouredOnNight.value = day
+  }
+}
 </script>
 
 <template>
@@ -97,9 +118,15 @@ const kill = (target: string) => act(() => api.kill(props.id, target))
     </div>
 
     <div class="grid gap-6 lg:grid-cols-[1fr_22rem]">
-      <section class="card p-3 sm:p-4">
+      <section class="card p-3 transition-colors duration-700 sm:p-4" :class="night && running && 'bg-night-950 ring-1 ring-indigo-400/20'" :data-phase="game.phase">
         <div class="flex flex-wrap items-center justify-between gap-2 px-2 pb-2">
-          <h1 class="font-display text-2xl text-moon-300">{{ game.map }}</h1>
+          <div class="flex flex-wrap items-baseline gap-3">
+            <h1 class="font-display text-2xl text-moon-300">{{ game.map }}</h1>
+            <p v-if="running" class="text-sm font-semibold" :class="night ? 'text-indigo-300' : 'text-moon-400'" data-test="phase">
+              {{ night ? '🌙' : '☀️' }} {{ phaseLabel(game.phase, game.day) }}
+              <span v-if="game.phaseEndsAt" class="font-normal text-slate-400">· {{ night ? 'aube' : 'crépuscule' }} dans {{ formatCountdown(phaseLeft) }}</span>
+            </p>
+          </div>
           <p class="text-sm text-slate-400">
             {{ alive }} vivant{{ alive > 1 ? 's' : '' }}
             <template v-if="running && me?.alive">
@@ -116,7 +143,7 @@ const kill = (target: string) => act(() => api.kill(props.id, target))
       <aside class="space-y-6">
         <div v-if="me" class="card" data-test="my-role">
           <p class="label">Ton rôle</p>
-          <p class="font-display text-2xl" :class="teamColor(me.team)">{{ teamLabel(me.team) }}</p>
+          <p class="font-display text-2xl" :class="roleColor(me.role, me.team)">{{ roleLabel(me.role) }}</p>
           <p v-if="!me.alive" class="mt-1 text-sm text-blood-400">Tu es mort. Tu observes la suite en silence.</p>
           <p v-else-if="me.team === 'WEREWOLF'" class="mt-1 text-sm text-slate-300">
             <template v-if="allies.length">Ta meute : {{ allies.map((p) => p.name).join(', ') }}.</template>
@@ -124,13 +151,18 @@ const kill = (target: string) => act(() => api.kill(props.id, target))
             Élimine les villageois sans te faire démasquer.
           </p>
           <p v-else class="mt-1 text-sm text-slate-300">Démasque et élimine les loups-garous.</p>
+          <p v-if="running && me.alive && me.role === 'werewolf'" class="mt-2 text-sm" :class="night ? 'text-indigo-300' : 'text-slate-400'" data-test="ability">
+            <template v-if="!night">La nuit, tu pourras dévorer un joueur qui se trouve sur ton lieu.</template>
+            <template v-else-if="usedTonight">Tu as déjà dévoré cette nuit.</template>
+            <template v-else>C'est la nuit : dévore un joueur sur ton lieu (une fois par nuit).</template>
+          </p>
           <p v-if="me.alive" class="mt-2 text-sm text-slate-400">Tu es sur <span class="text-slate-200">{{ me.position }}</span>.</p>
         </div>
         <div v-else class="card text-sm text-slate-400">Tu regardes cette partie en spectateur.</div>
 
         <div class="card">
           <h2 class="label">Joueurs</h2>
-          <PlayerList :game="game" :me-id="meId" :busy="busy" @kill="kill" />
+          <PlayerList :game="game" :me-id="meId" :busy="busy" :used-tonight="usedTonight" @devour="devour" />
         </div>
       </aside>
     </div>

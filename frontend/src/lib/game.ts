@@ -1,7 +1,7 @@
 // What a player can do in a game, as shown by the interface. The backend and the core still decide:
 // these checks only avoid sending moves that would be refused.
 
-import type { Game, GameMap, Player } from '../api/types'
+import type { Game, GameMap, Phase, Player } from '../api/types'
 
 /** Time between two moves of a player, as enforced by the core. */
 export const MOVE_COOLDOWN_MS = 5000
@@ -29,6 +29,52 @@ export function teamLabel(team: string | null | undefined, plural = false): stri
     return team ?? 'Inconnu'
   }
   return plural ? known.plural : known.label
+}
+
+export interface RoleInfo {
+  label: string
+  plural: string
+  /** Team the role starts in. */
+  team: string
+}
+
+/** French names of the roles of the core; an unknown role keeps its name. */
+export const ROLES: Record<string, RoleInfo> = {
+  villager: { label: 'Villageois', plural: 'Villageois', team: 'VILLAGER' },
+  werewolf: { label: 'Loup-garou', plural: 'Loups-garous', team: 'WEREWOLF' },
+}
+
+export function roleLabel(role: string | null | undefined, plural = false): string {
+  const known = role ? ROLES[role] : undefined
+  if (!known) {
+    return role ?? 'Inconnu'
+  }
+  return plural ? known.plural : known.label
+}
+
+/** Tailwind text color class of a role (the color of its team); empty when unknown. */
+export function roleColor(role: string | null | undefined, team?: string | null): string {
+  return teamColor(team ?? (role ? ROLES[role]?.team : null))
+}
+
+/** The werewolves' ability: at night, kill a living player on the same place, once per night. */
+export const NIGHT_KILL = 'NIGHT_KILL'
+
+/** "Jour 2", "Nuit 2". */
+export function phaseLabel(phase: Phase | null | undefined, day: number | null | undefined): string {
+  return `${phase === 'NIGHT' ? 'Nuit' : 'Jour'} ${day ?? 1}`
+}
+
+/** Time left before `endsAt` (ISO date), in ms, never negative; 0 when unknown. */
+export function phaseLeftMs(endsAt: string | null | undefined, now: number): number {
+  const end = endsAt ? Date.parse(endsAt) : NaN
+  return Number.isNaN(end) ? 0 : Math.max(0, end - now)
+}
+
+/** "1:05", "0:09". */
+export function formatCountdown(ms: number): string {
+  const seconds = Math.ceil(ms / 1000)
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
 /** Places linked to `place`. */
@@ -105,10 +151,28 @@ export function canMoveTo(
   return { ok: true }
 }
 
-/** Whether `killer` can kill `target`: any living player kills any other living player. */
-export function canKill(game: Game | null | undefined, killerId: string | null | undefined, target: Player | null | undefined): boolean {
+/**
+ * Whether `killerId` can devour `target` now (`NIGHT_KILL`): a living werewolf, at night, a living player on the
+ * same place. The core counts the uses (once per night): `usedTonight` says the viewer already did.
+ */
+export function canDevour(
+  game: Game | null | undefined,
+  killerId: string | null | undefined,
+  target: Player | null | undefined,
+  usedTonight = false,
+): boolean {
   const killer = findPlayer(game, killerId)
-  return Boolean(game?.status === 'RUNNING' && killer?.alive && target?.alive && target.id !== killerId)
+  return Boolean(
+    game?.status === 'RUNNING' &&
+      game.phase === 'NIGHT' &&
+      !usedTonight &&
+      killer?.alive &&
+      killer.role === 'werewolf' &&
+      target?.alive &&
+      target.id !== killerId &&
+      target.position &&
+      target.position === killer.position,
+  )
 }
 
 /** "2 à 4 joueurs", "2, 4 ou 6 joueurs". */

@@ -1,23 +1,33 @@
 <script setup lang="ts">
-// The players of a game: name, team when known, place when seen, alive or dead; kill buttons.
+// The players of a game: name, role when known, place when seen, alive or dead (and by whom, when known);
+// the werewolf's "Dévorer" buttons at night.
 import { ref } from 'vue'
 import type { Game, Player } from '../api/types'
 import PlayerToken from './PlayerToken.vue'
-import { canKill, isHidden, teamColor, teamLabel } from '../lib/game'
+import { canDevour, findPlayer, isHidden, roleColor, roleLabel } from '../lib/game'
 
-withDefaults(defineProps<{ game: Game; meId?: string | null; busy?: boolean }>(), { meId: null, busy: false })
-const emit = defineEmits<{ kill: [playerId: string] }>()
+const props = withDefaults(defineProps<{ game: Game; meId?: string | null; busy?: boolean; usedTonight?: boolean }>(), {
+  meId: null,
+  busy: false,
+  usedTonight: false,
+})
+const emit = defineEmits<{ devour: [playerId: string] }>()
 
-/** The player whose kill waits for confirmation. */
+/** The player whose devouring waits for confirmation. */
 const confirming = ref<string | null>(null)
 
-function onKill(player: Player) {
+function onDevour(player: Player) {
   if (confirming.value === player.id) {
     confirming.value = null
-    emit('kill', player.id)
+    emit('devour', player.id)
   } else {
     confirming.value = player.id
   }
+}
+
+function killerName(player: Player): string | null {
+  if (!player.killedBy) return null
+  return player.killedBy === props.meId ? 'toi' : (findPlayer(props.game, player.killedBy)?.name ?? player.killedBy)
 }
 </script>
 
@@ -31,23 +41,23 @@ function onKill(player: Player) {
           <span v-if="player.id === meId" class="font-normal text-moon-400">(toi)</span>
         </p>
         <p class="text-xs text-slate-400">
-          <span v-if="player.team" :class="teamColor(player.team)">{{ teamLabel(player.team) }}</span>
+          <span v-if="player.role" :class="roleColor(player.role, player.team)">{{ roleLabel(player.role) }}</span>
           <span v-else class="italic">Rôle inconnu</span>
           ·
           <span v-if="isHidden(player)" class="italic">lieu inconnu</span>
           <span v-else-if="player.alive">{{ player.position }}</span>
-          <span v-else class="text-blood-400">mort</span>
+          <span v-else class="text-blood-400">mort<template v-if="killerName(player)"> (tué par {{ killerName(player) }})</template></span>
         </p>
       </div>
       <button
-        v-if="canKill(game, meId, player)"
+        v-if="canDevour(game, meId, player, usedTonight)"
         class="px-3 py-1.5 text-xs"
         :class="confirming === player.id ? 'btn-danger' : 'btn-ghost'"
         :disabled="busy"
-        @click="onKill(player)"
+        @click="onDevour(player)"
         @blur="confirming = null"
       >
-        {{ confirming === player.id ? 'Confirmer ?' : 'Tuer' }}
+        {{ confirming === player.id ? 'Confirmer ?' : 'Dévorer' }}
       </button>
     </li>
   </ul>

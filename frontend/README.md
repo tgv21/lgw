@@ -37,15 +37,17 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
 ## How a game goes
 
 1. **Lobbies** (`/`): the open lobbies; create one on a map, or join one.
-2. **Lobby** (`/lobbies/:id`): the members; the host chooses the map and the roles (automatic: one
-   werewolf per 4 players). What prevents the start is listed (e.g. not enough players for the map);
+2. **Lobby** (`/lobbies/:id`): the members; the host chooses the map, the roles (from `GET /api/roles`;
+   automatic: one werewolf per 4 players) and the length of a day and of a night. What prevents the start is listed (e.g. not enough players for the map);
    the host starts once it is empty, and every member is taken to the game.
 3. **Game** (`/games/:id`): the map as a graph (places sized by capacity, `n/capacity`), your role
-   (werewolves see their pack). While alive, you only see the players on the same place as you: the other
+   (werewolves see their pack), the phase ("☀️ Jour 1", "🌙 Nuit 1") and the time left before it changes;
+   the game starts by day, and the map darkens at night. While alive, you only see the players on the same place as you: the other
    places show `?/capacity`, and the player list says "lieu inconnu"; the dead and the spectators see
    everyone. Hover a token to see the player's name.
-   Click a place in dotted lines (linked to yours) to go there, then wait 5 s before the next move. Any
-   living player can kill another one from the player list (click twice to confirm). The roles are
+   Click a place in dotted lines (linked to yours) to go there, then wait 5 s before the next move. At
+   night, a living werewolf can devour a player on the same place ("Dévorer" in the player list, click
+   twice to confirm), once per night; the victim's killer is shown to the werewolf only. The roles are
    revealed at the end, with the winners.
 
 The interface only avoids sending what would be refused; the backend and the core decide.
