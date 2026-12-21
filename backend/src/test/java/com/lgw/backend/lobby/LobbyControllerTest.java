@@ -92,13 +92,17 @@ class LobbyControllerTest {
     @SuppressWarnings({"unchecked", "rawtypes"})
     void eventsStreamTheLobby() throws Exception {
         when(lobbies.get("l1")).thenReturn(WAITING);
-        when(live.subscribe(eq("lobby:l1"), any())).thenReturn(new SseEmitter());
+        Runnable disconnected = () -> {
+        };
+        when(lobbies.connect("l1", "alice")).thenReturn(disconnected);
+        when(live.subscribe(eq("lobby:l1"), any(), any(Runnable.class))).thenReturn(new SseEmitter());
 
         mvc.perform(get("/api/lobbies/l1/events").with(alice()).accept(MediaType.TEXT_EVENT_STREAM))
                 .andExpect(request().asyncStarted());
 
+        // The stream tells that alice has the lobby open, until it closes.
         ArgumentCaptor<Supplier> snapshot = ArgumentCaptor.forClass(Supplier.class);
-        verify(live).subscribe(eq("lobby:l1"), snapshot.capture());
+        verify(live).subscribe(eq("lobby:l1"), snapshot.capture(), eq(disconnected));
         assertThat(snapshot.getValue().get()).isEqualTo(Optional.of(WAITING));
         when(lobbies.get("l1")).thenThrow(new LobbyNotFoundException("l1"));
         assertThat(snapshot.getValue().get()).isEqualTo(Optional.empty()); // deleted since
@@ -169,6 +173,29 @@ class LobbyControllerTest {
         mvc.perform(post("/api/lobbies/l1/join").with(alice()).with(csrf())).andExpect(status().isOk());
         mvc.perform(post("/api/lobbies/l1/leave").with(alice()).with(csrf())).andExpect(status().isOk());
         mvc.perform(post("/api/lobbies/l2/leave").with(alice()).with(csrf())).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void theHostHandsTheLobbyOver() throws Exception {
+        when(lobbies.transferHost(eq("l1"), any(), eq("bob"))).thenReturn(WAITING);
+        when(lobbies.transferHost(eq("l1"), any(), eq("mallory")))
+                .thenThrow(new LobbyConflictException("mallory is not in the lobby"));
+        when(lobbies.transferHost(eq("l2"), any(), any())).thenThrow(new NotHostException());
+
+        mvc.perform(post("/api/lobbies/l1/host").with(alice()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"memberId\":\"bob\"}"))
+                .andExpect(status().isOk());
+        verify(lobbies).transferHost(eq("l1"), argThat(user -> user.id().equals("alice")), eq("bob"));
+        mvc.perform(post("/api/lobbies/l1/host").with(alice()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"memberId\":\"mallory\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("mallory is not in the lobby"));
+        mvc.perform(post("/api/lobbies/l2/host").with(alice()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"memberId\":\"bob\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/lobbies/l1/host").with(alice()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

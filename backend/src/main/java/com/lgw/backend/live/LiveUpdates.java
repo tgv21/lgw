@@ -53,8 +53,12 @@ public class LiveUpdates implements AutoCloseable {
         return "game:" + gameId;
     }
 
-    private record Subscription(String topic, SseEmitter emitter, Supplier<? extends Optional<?>> snapshot) {
+    private record Subscription(String topic, SseEmitter emitter, Supplier<? extends Optional<?>> snapshot,
+                                Runnable onClose) {
     }
+
+    private static final Runnable NOTHING = () -> {
+    };
 
     private final Map<String, Set<Subscription>> topics = new ConcurrentHashMap<>();
     /** Topics with a change waiting to be sent. */
@@ -81,12 +85,26 @@ public class LiveUpdates implements AutoCloseable {
      * @param snapshot the state to send to this subscriber, or empty if the topic no longer exists
      */
     public SseEmitter subscribe(String topic, Supplier<? extends Optional<?>> snapshot) {
-        return subscribe(topic, snapshot, new SseEmitter(timeout.toMillis()));
+        return subscribe(topic, snapshot, NOTHING);
+    }
+
+    /**
+     * Same as {@link #subscribe(String, Supplier)}; {@code onClose} runs once when the stream ends (the browser
+     * went away, timeout, topic gone, shutdown excepted). It must return quickly.
+     */
+    public SseEmitter subscribe(String topic, Supplier<? extends Optional<?>> snapshot, Runnable onClose) {
+        return subscribe(topic, snapshot, onClose, new SseEmitter(timeout.toMillis()));
     }
 
     /** Same as {@link #subscribe(String, Supplier)} with a given emitter (tests). */
     SseEmitter subscribe(String topic, Supplier<? extends Optional<?>> snapshot, SseEmitter emitter) {
-        Subscription subscription = new Subscription(topic, emitter, snapshot);
+        return subscribe(topic, snapshot, NOTHING, emitter);
+    }
+
+    /** Same as {@link #subscribe(String, Supplier, Runnable)} with a given emitter (tests). */
+    SseEmitter subscribe(String topic, Supplier<? extends Optional<?>> snapshot, Runnable onClose,
+                         SseEmitter emitter) {
+        Subscription subscription = new Subscription(topic, emitter, snapshot, onClose);
         topics.computeIfAbsent(topic, key -> ConcurrentHashMap.newKeySet()).add(subscription);
         emitter.onCompletion(() -> remove(subscription));
         emitter.onError(e -> remove(subscription));
@@ -155,10 +173,18 @@ public class LiveUpdates implements AutoCloseable {
     }
 
     private void remove(Subscription subscription) {
+        boolean[] removed = {false};
         topics.computeIfPresent(subscription.topic(), (topic, subscriptions) -> {
-            subscriptions.remove(subscription);
+            removed[0] = subscriptions.remove(subscription);
             return subscriptions.isEmpty() ? null : subscriptions;
         });
+        if (removed[0]) {
+            try {
+                subscription.onClose().run();
+            } catch (RuntimeException e) {
+                log.warn("The end of a stream of {} could not be handled", subscription.topic(), e);
+            }
+        }
     }
 
     private void run(Runnable task) {

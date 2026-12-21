@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -39,6 +40,9 @@ class CoreConfigTest {
 
             CoreSocketClient[] client = new CoreSocketClient[1];
             new ApplicationContextRunner()
+                    // As in the application: "20s" → Duration for @Value.
+                    .withInitializer(context -> context.getBeanFactory()
+                            .setConversionService(ApplicationConversionService.getSharedInstance()))
                     .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration.class))
                     .withUserConfiguration(TestConfig.class, CoreConfig.class)
                     .withPropertyValues("lgw.core.port=" + server.getLocalPort())

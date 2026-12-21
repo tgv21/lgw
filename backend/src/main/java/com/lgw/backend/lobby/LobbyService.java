@@ -14,6 +14,7 @@ import com.lgw.backend.map.MapService;
 import com.lgw.backend.role.GameRole;
 import com.lgw.backend.role.RoleService;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -26,6 +27,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -41,10 +47,14 @@ import org.slf4j.LoggerFactory;
  * supported by the map, unknown role, roles not matching the number of players…). The core still has the last
  * word: it may reject the configuration (→ 422).
  *
+ * <p>A lobby always has its host in it: when the host leaves, another member takes over, and the host may hand the
+ * lobby over at any time ({@link #transferHost}). A member leaves explicitly ({@link #leave}) or by no longer having
+ * the lobby open ({@link #connect}); the last member leaving deletes the lobby.
+ *
  * <p>Every change of a lobby (creation, members, settings, start, end of its game, deletion) is announced to the change
  * listeners ({@link #addChangeListener}), e.g. to push it to the members.
  */
-public class LobbyService {
+public class LobbyService implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(LobbyService.class);
 
@@ -59,22 +69,61 @@ public class LobbyService {
     private final Supplier<String> idGenerator;
     private final Map<String, Lobby> lobbies = new ConcurrentHashMap<>();
     private final List<Consumer<String>> changeListeners = new CopyOnWriteArrayList<>();
+    private final Duration absenceGrace;
+    private final Delays delays;
+    /** Runs the {@link #delays} when they are not given (tests give their own); {@code null} otherwise. */
+    private final ScheduledExecutorService departureTimer;
 
-    /** @param defaultPhaseDurationSeconds duration of a day and of a night when the host did not choose one */
-    public LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds) {
-        this(games, maps, roles, defaultPhaseDurationSeconds, Clock.systemUTC(), () -> UUID.randomUUID().toString());
+    /** Runs a task later. */
+    @FunctionalInterface
+    interface Delays {
+
+        /** @return cancels the task, if it did not run yet */
+        Runnable schedule(Duration delay, Runnable task);
     }
 
+    /**
+     * @param defaultPhaseDurationSeconds duration of a day and of a night when the host did not choose one
+     * @param absenceGrace                how long a member may have no open stream on the lobby (closed tab, page
+     *                                    reloaded, network down) before leaving it
+     */
+    public LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds,
+                        Duration absenceGrace) {
+        this(games, maps, roles, defaultPhaseDurationSeconds, Clock.systemUTC(), () -> UUID.randomUUID().toString(),
+                absenceGrace, null);
+    }
+
+    /** @param delays runs the departures of the absent members; {@code null}: a timer thread of the service */
     LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds,
-                 Clock clock, Supplier<String> idGenerator) {
+                 Clock clock, Supplier<String> idGenerator, Duration absenceGrace, Delays delays) {
         this.games = games;
         this.maps = maps;
         this.roles = roles;
         this.defaultPhaseDurationSeconds = defaultPhaseDurationSeconds;
         this.clock = clock;
         this.idGenerator = idGenerator;
+        this.absenceGrace = absenceGrace;
+        if (delays == null) {
+            ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
+                    Thread.ofPlatform().name("lobby-departures").daemon().factory());
+            this.departureTimer = timer;
+            this.delays = (delay, task) -> {
+                ScheduledFuture<?> future = timer.schedule(task, delay.toMillis(), TimeUnit.MILLISECONDS);
+                return () -> future.cancel(false);
+            };
+        } else {
+            this.departureTimer = null;
+            this.delays = delays;
+        }
         // A lobby closes when its game is over.
         games.addChangeListener(this::onGameChanged);
+    }
+
+    @Override
+    public void close() {
+        if (departureTimer != null) {
+            departureTimer.shutdownNow();
+        }
     }
 
     /** {@code listener} receives the id of each lobby that changed, or was deleted. It must return quickly. */
@@ -125,8 +174,8 @@ public class LobbyService {
     }
 
     /**
-     * {@code user} leaves the lobby. If the host leaves, the next member becomes the host; the last member
-     * leaving deletes the lobby.
+     * {@code user} leaves the lobby. If the host leaves, another member becomes the host (the first one, in order
+     * of arrival, who has the lobby open, else the first one); the last member leaving deletes the lobby.
      *
      * @return the lobby, or empty if it was deleted
      */
@@ -137,20 +186,115 @@ public class LobbyService {
                 return Optional.of(view(lobby));
             }
             requireWaiting(lobby);
-            lobby.members.remove(user.id());
             log.info("Lobby {}: {} left", lobbyId, user.id());
-            changed(lobbyId);
-            if (lobby.members.isEmpty()) {
-                lobbies.remove(lobbyId);
-                log.info("Lobby {} deleted: nobody left", lobbyId);
-                changed(lobbyId);
-                return Optional.empty();
-            }
-            if (lobby.hostId.equals(user.id())) {
-                lobby.hostId = lobby.members.keySet().iterator().next();
-            }
-            return Optional.of(view(lobby));
+            return removeMember(lobby, user.id());
         }
+    }
+
+    /**
+     * The host hands the lobby over to another member, who then chooses the settings and starts the game.
+     *
+     * @throws NotHostException        if {@code user} is not the host
+     * @throws LobbyConflictException  if {@code newHostId} is not a member, or the game has started
+     */
+    public LobbyView transferHost(String lobbyId, DiscordUser user, String newHostId) {
+        Lobby lobby = find(lobbyId);
+        synchronized (lobby) {
+            requireHost(lobby, user);
+            requireWaiting(lobby);
+            if (!lobby.members.containsKey(newHostId)) {
+                throw new LobbyConflictException(newHostId + " is not in the lobby");
+            }
+            if (!newHostId.equals(lobby.hostId)) {
+                lobby.hostId = newHostId;
+                log.info("Lobby {}: {} handed the lobby over to {}", lobbyId, user.id(), newHostId);
+                changed(lobbyId);
+            }
+            return view(lobby);
+        }
+    }
+
+    /**
+     * A browser of {@code playerId} follows the lobby (its event stream opened): a member who is followed is
+     * present. When the last stream of a member closes, they leave the lobby after the absence grace, unless they
+     * come back in between (page reloaded, network back). Members who never opened a stream (API clients) stay.
+     *
+     * @return to call once, when this stream closes
+     */
+    public Runnable connect(String lobbyId, String playerId) {
+        Lobby lobby = lobbies.get(lobbyId);
+        if (lobby == null || playerId == null) {
+            return () -> {
+            };
+        }
+        synchronized (lobby) {
+            lobby.streams.merge(playerId, 1, Integer::sum);
+            Runnable departure = lobby.departures.remove(playerId);
+            if (departure != null) {
+                departure.run();
+                log.debug("Lobby {}: {} is back", lobbyId, playerId);
+            }
+        }
+        AtomicBoolean closed = new AtomicBoolean();
+        return () -> {
+            if (closed.compareAndSet(false, true)) {
+                disconnect(lobby, playerId);
+            }
+        };
+    }
+
+    private void disconnect(Lobby lobby, String playerId) {
+        synchronized (lobby) {
+            if (lobby.streams.computeIfPresent(playerId, (id, count) -> count > 1 ? count - 1 : null) != null) {
+                return; // another tab still has the lobby open
+            }
+            if (lobby.status != LobbyStatus.WAITING || !lobby.members.containsKey(playerId)
+                    || lobbies.get(lobby.id) != lobby) {
+                return;
+            }
+            Runnable previous = lobby.departures.put(playerId,
+                    delays.schedule(absenceGrace, () -> leaveIfAbsent(lobby, playerId)));
+            if (previous != null) {
+                previous.run();
+            }
+        }
+    }
+
+    private void leaveIfAbsent(Lobby lobby, String playerId) {
+        synchronized (lobby) {
+            lobby.departures.remove(playerId);
+            if (lobby.isConnected(playerId) || lobby.status != LobbyStatus.WAITING
+                    || !lobby.members.containsKey(playerId) || lobbies.get(lobby.id) != lobby) {
+                return;
+            }
+            log.info("Lobby {}: {} left (no longer connected for {} s)", lobby.id, playerId,
+                    absenceGrace.toSeconds());
+            removeMember(lobby, playerId);
+        }
+    }
+
+    /** Removes a member (the caller holds the lock); see {@link #leave}. */
+    private Optional<LobbyView> removeMember(Lobby lobby, String playerId) {
+        lobby.members.remove(playerId);
+        Runnable departure = lobby.departures.remove(playerId);
+        if (departure != null) {
+            departure.run();
+        }
+        if (lobby.members.isEmpty()) {
+            lobbies.remove(lobby.id);
+            log.info("Lobby {} deleted: nobody left", lobby.id);
+            changed(lobby.id);
+            return Optional.empty();
+        }
+        if (lobby.hostId.equals(playerId)) {
+            lobby.hostId = lobby.members.keySet().stream()
+                    .filter(lobby::isConnected)
+                    .findFirst()
+                    .orElseGet(() -> lobby.members.keySet().iterator().next());
+            log.info("Lobby {}: {} is the new host", lobby.id, lobby.hostId);
+        }
+        changed(lobby.id);
+        return Optional.of(view(lobby));
     }
 
     /** The host changes the map, the roles and the phase duration. */

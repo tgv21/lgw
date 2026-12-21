@@ -2,6 +2,7 @@ package com.lgw.backend.lobby;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,10 @@ final class Lobby {
     /** Duration of a day and of a night chosen by the host, or {@code null}: the default one. */
     Integer phaseDurationSeconds;
     final Map<String, LobbyView.Member> members = new LinkedHashMap<>();
+    /** Number of open event streams of each player following the lobby (members or not). */
+    final Map<String, Integer> streams = new HashMap<>();
+    /** Members whose last stream closed: the removal waiting for them to come back, to cancel it. */
+    final Map<String, Runnable> departures = new HashMap<>();
     String gameId;
 
     Lobby(String id, Instant createdAt, LobbyView.Member host, Settings settings) {
@@ -37,6 +42,11 @@ final class Lobby {
 
     List<String> memberIds() {
         return new ArrayList<>(members.keySet());
+    }
+
+    /** Whether the player has the lobby open (at least one event stream). */
+    boolean isConnected(String playerId) {
+        return streams.getOrDefault(playerId, 0) > 0;
     }
 
     /**
