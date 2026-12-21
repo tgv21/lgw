@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../api/lgw'
 import type { Game, GameMap } from '../api/types'
 import { session } from '../auth/session'
-import { usePolling } from '../composables/usePolling'
+import { useLive } from '../composables/useLive'
 import { toastError } from '../composables/useToast'
 import {
   findPlayer,
@@ -30,12 +30,27 @@ const lastMoveAt = ref(0)
 const devouredOnNight = ref<number | null>(null)
 const now = ref(Date.now())
 
-const { error } = usePolling(async () => {
-  game.value = await api.game(props.id)
-  if (!map.value) {
-    map.value = await api.gameMap(props.id)
-  }
+const { error } = useLive<Game>({
+  path: () => api.gameEvents(props.id),
+  load: () => api.game(props.id),
+  onData: (data) => {
+    game.value = data
+    loadMap()
+  },
 })
+
+/** The map is read once, with the first state of the game. */
+let mapRequested = false
+async function loadMap() {
+  if (mapRequested) return
+  mapRequested = true
+  try {
+    map.value = await api.gameMap(props.id)
+  } catch (e) {
+    mapRequested = false
+    toastError(e)
+  }
+}
 
 let clock: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
