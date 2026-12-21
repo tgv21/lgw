@@ -23,6 +23,7 @@ import {
 } from '../lib/game'
 import MapBoard from '../components/MapBoard.vue'
 import PlayerList from '../components/PlayerList.vue'
+import RolesInPlay from '../components/RolesInPlay.vue'
 
 const props = defineProps<{ id: string }>()
 
@@ -238,6 +239,10 @@ async function vote(target: string) {
               <li v-for="entry in lastVoteCounts" :key="entry.id">{{ entry.name }} : {{ entry.count }} voix</li>
             </ul>
           </div>
+        </div>
+
+        <div class="card">
+          <RolesInPlay :game="game" :roles="roles" />
         </div>
 
         <div class="card">

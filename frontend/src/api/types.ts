@@ -57,6 +57,8 @@ export interface LobbySettings {
   roles: Roles | null
   /** Length of a day and of a night; `null`: the server's default. */
   phaseDurationSeconds: number | null
+  /** Whether the players see the roles still in play during the game; `null` or omitted: visible. */
+  compositionVisible?: boolean | null
 }
 
 export type LobbyStatus = 'WAITING' | 'STARTING' | 'STARTED' | 'CLOSED'
@@ -77,6 +79,8 @@ export interface Lobby {
   customRoles: boolean
   /** Length of a day and of a night. */
   phaseDurationSeconds: number
+  /** Whether the players will see the roles still in play during the game. */
+  compositionVisible: boolean
   members: LobbyMember[]
   /** What prevents the start, empty when the lobby is ready. */
   problems: string[]
@@ -136,6 +140,10 @@ export interface Game {
   players: Player[]
   /** The vote of each day that ended, oldest first. */
   voteResults?: VoteResult[]
+  /** Whether the players see the roles still in play while the game runs (a setting of the lobby). */
+  compositionVisible?: boolean
+  /** Number of living players of each role; `null` while the game runs if the composition is hidden. */
+  rolesInPlay?: Roles | null
   winningTeam?: string | null
   winners?: string[] | null
   interruptionReason?: string | null

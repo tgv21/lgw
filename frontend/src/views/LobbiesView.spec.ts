@@ -28,6 +28,7 @@ const lobby = (id: string, overrides: Partial<Lobby> = {}): Lobby => ({
   map: 'hamlet',
   roles: { villager: 1, werewolf: 1 },
   customRoles: false,
+  compositionVisible: true,
   phaseDurationSeconds: 120,
   members: [{ id: 'alice', name: 'Alice', avatarUrl: null }],
   problems: [],
