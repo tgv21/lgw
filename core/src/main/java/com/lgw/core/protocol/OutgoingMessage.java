@@ -20,10 +20,13 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
         @JsonSubTypes.Type(value = MapDetailsMessage.class, name = "MAP_DETAILS"),
         @JsonSubTypes.Type(value = MapNotFoundMessage.class, name = "MAP_NOT_FOUND"),
         @JsonSubTypes.Type(value = RoleListMessage.class, name = "ROLE_LIST"),
-        @JsonSubTypes.Type(value = PhaseChangedMessage.class, name = "PHASE_CHANGED")
+        @JsonSubTypes.Type(value = PhaseChangedMessage.class, name = "PHASE_CHANGED"),
+        @JsonSubTypes.Type(value = VoteCastMessage.class, name = "VOTE_CAST"),
+        @JsonSubTypes.Type(value = VoteResultMessage.class, name = "VOTE_RESULT")
 })
 public sealed interface OutgoingMessage
         permits GameCreatedMessage, GameRejectedMessage, PlayerKilledMessage, PlayerMovedMessage,
         EventRejectedMessage, GameEndedMessage, ErrorMessage, CoreShutdownMessage,
-        MapListMessage, MapDetailsMessage, MapNotFoundMessage, RoleListMessage, PhaseChangedMessage {
+        MapListMessage, MapDetailsMessage, MapNotFoundMessage, RoleListMessage, PhaseChangedMessage,
+        VoteCastMessage, VoteResultMessage {
 }

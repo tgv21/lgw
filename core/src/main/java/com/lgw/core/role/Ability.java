@@ -8,7 +8,11 @@ import java.util.Optional;
 public enum Ability {
 
     /** Kill a living player standing on the same place, during the night. */
-    NIGHT_KILL("Kill a living player standing on the same place as you, during the night.");
+    NIGHT_KILL("Kill a living player standing on the same place as you, during the night."),
+
+    /** Vote against a living player during the day; the most voted player is eliminated at its end. */
+    VOTE("Vote against another living player during the day. At the end of the day, the most voted player"
+            + " is eliminated by the village (nobody on a tie). Voting again replaces your vote.");
 
     private final String description;
 

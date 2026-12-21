@@ -16,23 +16,32 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 class StandardRolesTest {
 
     @Test
-    void theVillagerHasNoPower() {
+    void theVillagerOnlyVotes() {
         assertEquals("villager", StandardRoles.VILLAGER.name());
         assertEquals(Team.VILLAGER, StandardRoles.VILLAGER.baseTeam());
-        assertEquals(List.of(), StandardRoles.VILLAGER.abilities());
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.VOTE)), StandardRoles.VILLAGER.abilities());
+    }
+
+    @Test
+    void theIdiotPlaysForTheVillageButCannotVote() {
+        assertEquals("idiot", StandardRoles.IDIOT.name());
+        assertEquals(Team.VILLAGER, StandardRoles.IDIOT.baseTeam());
+        assertFalse(StandardRoles.IDIOT.has(Ability.VOTE));
+        assertEquals(List.of(), StandardRoles.IDIOT.abilities());
     }
 
     @Test
     void theWerewolfKillsOncePerNight() {
         assertEquals("werewolf", StandardRoles.WEREWOLF.name());
         assertEquals(Team.WEREWOLF, StandardRoles.WEREWOLF.baseTeam());
-        assertEquals(List.of(new AbilityGrant(Ability.NIGHT_KILL, UsageLimit.perPhase(1))),
+        assertEquals(List.of(new AbilityGrant(Ability.NIGHT_KILL, UsageLimit.perPhase(1)),
+                        AbilityGrant.unlimited(Ability.VOTE)),
                 StandardRoles.WEREWOLF.abilities());
     }
 
     @Test
     void listsEveryStandardRole() {
-        assertEquals(List.of(StandardRoles.VILLAGER, StandardRoles.WEREWOLF), StandardRoles.ALL);
+        assertEquals(List.of(StandardRoles.VILLAGER, StandardRoles.WEREWOLF, StandardRoles.IDIOT), StandardRoles.ALL);
     }
 
     @ParameterizedTest

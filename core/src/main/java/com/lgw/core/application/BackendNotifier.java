@@ -12,6 +12,8 @@ import com.lgw.core.protocol.GameEndedMessage;
 import com.lgw.core.protocol.PhaseChangedMessage;
 import com.lgw.core.protocol.PlayerKilledMessage;
 import com.lgw.core.protocol.PlayerMovedMessage;
+import com.lgw.core.protocol.VoteCastMessage;
+import com.lgw.core.protocol.VoteResultMessage;
 import com.lgw.core.session.GameListener;
 
 import java.util.LinkedHashMap;
@@ -56,13 +58,23 @@ public final class BackendNotifier implements GameListener {
         for (GameUpdate update : updates) {
             sender.send(switch (update) {
                 case GameUpdate.PlayerKilled killed -> new PlayerKilledMessage(gameId.value(),
-                        killed.player().value(), killed.killer() == null ? null : killed.killer().value());
+                        killed.player().value(), killed.killer() == null ? null : killed.killer().value(),
+                        killed.cause().name());
                 case GameUpdate.PlayerMoved moved ->
                         new PlayerMovedMessage(gameId.value(), moved.player().value(), moved.from(), moved.to());
                 case GameUpdate.PhaseChanged changed ->
                         new PhaseChangedMessage(gameId.value(), changed.phase().name(), changed.day());
+                case GameUpdate.VoteCast cast -> new VoteCastMessage(gameId.value(), cast.voter().value());
+                case GameUpdate.VoteResult result -> voteResult(gameId, result);
             });
         }
+    }
+
+    private static VoteResultMessage voteResult(GameId gameId, GameUpdate.VoteResult result) {
+        Map<String, Integer> votes = new LinkedHashMap<>();
+        result.votes().forEach((player, count) -> votes.put(player.value(), count));
+        return new VoteResultMessage(gameId.value(), result.day(), votes,
+                result.eliminated() == null ? null : result.eliminated().value());
     }
 
     @Override

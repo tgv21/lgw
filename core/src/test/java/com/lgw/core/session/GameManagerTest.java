@@ -9,6 +9,7 @@ import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.game.GameFactory;
 import com.lgw.core.game.RoleAssigner;
+import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
@@ -138,9 +139,11 @@ class GameManagerTest {
 
         scheduler.fire();
 
-        assertEquals(new Updated(GameId.of("g1"), List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
+        assertEquals(new Updated(GameId.of("g1"), List.of(new GameUpdate.VoteResult(1, Map.of(), null),
+                        new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
                 listener.await(Updated.class, u -> u.gameId().equals(GameId.of("g1"))));
-        assertEquals(new Updated(GameId.of("g2"), List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
+        assertEquals(new Updated(GameId.of("g2"), List.of(new GameUpdate.VoteResult(1, Map.of(), null),
+                        new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
                 listener.await(Updated.class, u -> u.gameId().equals(GameId.of("g2"))));
     }
 
@@ -160,7 +163,7 @@ class GameManagerTest {
         Ended ended = listener.awaitEnded(gameId);
         assertEquals(Team.WEREWOLF, ended.result().winningTeam());
         Accepted accepted = listener.await(Accepted.class, a -> a.gameId().equals(gameId));
-        assertEquals(List.of(new GameUpdate.PlayerKilled(villager, werewolf)), accepted.updates());
+        assertEquals(List.of(new GameUpdate.PlayerKilled(villager, werewolf, DeathCause.NIGHT_KILL)), accepted.updates());
     }
 
     @Test

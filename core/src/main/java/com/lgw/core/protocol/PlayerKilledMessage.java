@@ -1,11 +1,13 @@
 package com.lgw.core.protocol;
 
 /**
- * {@code PLAYER_KILLED}: a player died (administration kill or ability of another player).
+ * {@code PLAYER_KILLED}: a player died (administration kill, ability of another player, or vote).
  *
  * @param gameId   the game
  * @param playerId the dead player
- * @param killerId the player whose ability killed them, {@code null} for an administration kill
+ * @param killerId the player whose ability killed them, {@code null} for an administration kill or a vote
+ * @param cause    why the player died: {@code ADMIN}, {@code NIGHT_KILL} or {@code VOTE}
  */
-public record PlayerKilledMessage(String gameId, String playerId, String killerId) implements OutgoingMessage {
+public record PlayerKilledMessage(String gameId, String playerId, String killerId, String cause)
+        implements OutgoingMessage {
 }

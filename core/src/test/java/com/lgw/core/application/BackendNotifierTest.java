@@ -6,6 +6,7 @@ import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.game.GameResult;
 import com.lgw.core.game.GameStart;
+import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
@@ -17,6 +18,8 @@ import com.lgw.core.protocol.OutgoingMessage;
 import com.lgw.core.protocol.PhaseChangedMessage;
 import com.lgw.core.protocol.PlayerKilledMessage;
 import com.lgw.core.protocol.PlayerMovedMessage;
+import com.lgw.core.protocol.VoteCastMessage;
+import com.lgw.core.protocol.VoteResultMessage;
 import com.lgw.core.role.Ability;
 import com.lgw.core.role.Role;
 import com.lgw.core.role.StandardRoles;
@@ -75,9 +78,43 @@ class BackendNotifierTest {
         PlayerId victim = PlayerId.of("p2");
         PlayerId killer = PlayerId.of("p1");
         notifier.onEventAccepted(GAME_ID, new UseAbilityEvent(killer, Ability.NIGHT_KILL, victim),
-                List.of(new GameUpdate.PlayerKilled(victim, killer)));
+                List.of(new GameUpdate.PlayerKilled(victim, killer, DeathCause.NIGHT_KILL)));
 
-        assertEquals(List.of(new PlayerKilledMessage("g1", "p2", "p1")), sent);
+        assertEquals(List.of(new PlayerKilledMessage("g1", "p2", "p1", "NIGHT_KILL")), sent);
+    }
+
+    @Test
+    void reportsAVoteWithoutItsTarget() {
+        PlayerId voter = PlayerId.of("p1");
+        notifier.onEventAccepted(GAME_ID, new UseAbilityEvent(voter, Ability.VOTE, PlayerId.of("p2")),
+                List.of(new GameUpdate.VoteCast(voter)));
+
+        assertEquals(List.of(new VoteCastMessage("g1", "p1")), sent);
+    }
+
+    @Test
+    void reportsTheEndOfTheVoteThenTheEliminationAndTheNight() {
+        Map<PlayerId, Integer> votes = new LinkedHashMap<>();
+        votes.put(PlayerId.of("p2"), 2);
+        votes.put(PlayerId.of("p1"), 1);
+        notifier.onGameUpdated(GAME_ID, List.of(new GameUpdate.VoteResult(4, votes, PlayerId.of("p2")),
+                new GameUpdate.PlayerKilled(PlayerId.of("p2"), null, DeathCause.VOTE),
+                new GameUpdate.PhaseChanged(Phase.NIGHT, 4)));
+
+        Map<String, Integer> expectedVotes = new LinkedHashMap<>();
+        expectedVotes.put("p2", 2);
+        expectedVotes.put("p1", 1);
+        assertEquals(List.of(new VoteResultMessage("g1", 4, expectedVotes, "p2"),
+                new PlayerKilledMessage("g1", "p2", null, "VOTE"),
+                new PhaseChangedMessage("g1", "NIGHT", 4)), sent);
+        assertEquals(List.of("p2", "p1"), List.copyOf(((VoteResultMessage) sent.getFirst()).votes().keySet()));
+    }
+
+    @Test
+    void reportsAVoteWithoutElimination() {
+        notifier.onGameUpdated(GAME_ID, List.of(new GameUpdate.VoteResult(1, Map.of(), null)));
+
+        assertEquals(List.of(new VoteResultMessage("g1", 1, Map.of(), null)), sent);
     }
 
     @Test
@@ -98,9 +135,9 @@ class BackendNotifierTest {
     @Test
     void reportsAKill() {
         PlayerId p2 = PlayerId.of("p2");
-        notifier.onEventAccepted(GAME_ID, new KillPlayerEvent(p2), List.of(new GameUpdate.PlayerKilled(p2, null)));
+        notifier.onEventAccepted(GAME_ID, new KillPlayerEvent(p2), List.of(new GameUpdate.PlayerKilled(p2, null, DeathCause.ADMIN)));
 
-        assertEquals(List.of(new PlayerKilledMessage("g1", "p2", null)), sent);
+        assertEquals(List.of(new PlayerKilledMessage("g1", "p2", null, "ADMIN")), sent);
     }
 
     @Test
@@ -116,10 +153,10 @@ class BackendNotifierTest {
     void reportsEveryUpdateOfAnEventInOrder() {
         PlayerId p1 = PlayerId.of("p1");
         notifier.onEventAccepted(GAME_ID, new MovePlayerEvent(p1, "mill"),
-                List.of(new GameUpdate.PlayerMoved(p1, "farm", "mill"), new GameUpdate.PlayerKilled(p1, null)));
+                List.of(new GameUpdate.PlayerMoved(p1, "farm", "mill"), new GameUpdate.PlayerKilled(p1, null, DeathCause.ADMIN)));
 
         assertEquals(List.of(new PlayerMovedMessage("g1", "p1", "farm", "mill"),
-                        new PlayerKilledMessage("g1", "p1", null)),
+                        new PlayerKilledMessage("g1", "p1", null, "ADMIN")),
                 sent);
     }
 

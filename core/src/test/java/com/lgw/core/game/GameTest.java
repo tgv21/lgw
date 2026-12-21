@@ -4,6 +4,7 @@ import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
+import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
@@ -89,7 +90,7 @@ class GameTest {
     void killsAPlayerByAdministrationCommand() {
         EventOutcome outcome = game.apply(kill(V1));
 
-        assertEquals(EventOutcome.applied(new GameUpdate.PlayerKilled(V1, null)), outcome);
+        assertEquals(EventOutcome.applied(new GameUpdate.PlayerKilled(V1, null, DeathCause.ADMIN)), outcome);
         assertFalse(game.player(V1).orElseThrow().isAlive());
         assertFalse(game.isOver());
     }
