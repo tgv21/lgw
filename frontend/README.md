@@ -42,7 +42,11 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
 1. **Lobbies** (`/`): the open lobbies; create one on a map, or join one.
 2. **Lobby** (`/lobbies/:id`): the members; the host chooses the map, the roles (from `GET /api/roles`;
    automatic: one werewolf per 4 players) and the length of a day and of a night. What prevents the start is listed (e.g. not enough players for the map);
-   the host starts once it is empty, and every member is taken to the game.
+   the host starts once it is empty, and every member is taken to the game. Leaving the page (other than to the
+   game) leaves the lobby; a closed tab is noticed by the backend, which removes the member after a short
+   delay (a reload keeps the place). When the host leaves, another member becomes the host (told by a toast);
+   the host can also hand the lobby over ("👑 Donner" next to a member, click twice to confirm). The last
+   member leaving deletes the lobby.
 3. **Game** (`/games/:id`): the map as a graph (places sized by capacity, `n/capacity`), your role
    (werewolves see their pack), the phase ("☀️ Jour 1", "🌙 Nuit 1") and the time left before it changes;
    the game starts by day, and the map darkens at night. While alive, you only see the players on the same place as you: the other

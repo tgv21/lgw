@@ -6,6 +6,9 @@ import { api } from '../api/lgw'
 import { session } from '../auth/session'
 import type { Lobby } from '../api/types'
 import { openEventStream, type ServerEvent } from '../api/events'
+import { toasts } from '../composables/useToast'
+import { defineComponent, h } from 'vue'
+import { RouterView } from 'vue-router'
 
 vi.mock('../api/lgw', () => ({
   api: {
@@ -15,6 +18,7 @@ vi.mock('../api/lgw', () => ({
     roles: vi.fn(),
     joinLobby: vi.fn(),
     leaveLobby: vi.fn(),
+    transferHost: vi.fn(),
     startLobby: vi.fn(),
     updateLobby: vi.fn(),
   },
@@ -176,5 +180,110 @@ describe('LobbyView', () => {
     expect(view.text()).toContain('Carol') // the view did refresh
     expect(field.value).toBe('4')
     expect(api.updateLobby).not.toHaveBeenCalled()
+  })
+
+  it('lets the host hand the lobby over to another member, after a confirmation', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    vi.mocked(api.transferHost).mockResolvedValue(lobby({ hostId: 'bob' }))
+    const { view } = await mountAs('alice')
+    const handOver = view.findAll('[data-test="hand-over"]')
+    expect(handOver).toHaveLength(1) // to bob, not to themselves
+
+    await handOver[0]!.trigger('click')
+    expect(handOver[0]!.text()).toBe('Confirmer ?')
+    expect(api.transferHost).not.toHaveBeenCalled()
+    await handOver[0]!.trigger('click')
+    await flushPromises()
+
+    expect(api.transferHost).toHaveBeenCalledWith('l1', 'bob')
+    expect(view.findAll('[data-test="hand-over"]')).toHaveLength(0) // no longer the host
+  })
+
+  it('offers no hand-over to the other members', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    const { view } = await mountAs('bob')
+
+    expect(view.findAll('[data-test="hand-over"]')).toHaveLength(0)
+  })
+
+  it('tells a member they became the host', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    toasts.splice(0)
+    await mountAs('bob')
+
+    pushLobby(lobby({ hostId: 'bob', members: [lobby().members[1]!] }))
+    await flushPromises()
+
+    expect(toasts.map((t) => t.message)).toContainEqual(expect.stringContaining("Tu es maintenant l'hôte"))
+  })
+
+  describe('leaving the page', () => {
+    // The lobby as the router shows it, so that its leave guard runs.
+    async function openAs(userId: string) {
+      session.user = { id: userId, username: userId, displayName: userId, avatarUrl: null }
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/', name: 'lobbies', component: { template: '<div>lobbies</div>' } },
+          { path: '/lobbies/:id', name: 'lobby', component: LobbyView, props: true },
+          { path: '/games/:id', name: 'game', component: { template: '<div>game</div>' } },
+        ],
+      })
+      router.push('/lobbies/l1')
+      await router.isReady()
+      const app = mount(defineComponent({ render: () => h(RouterView) }), { global: { plugins: [router] } })
+      await flushPromises()
+      return { app, router }
+    }
+
+    it('leaves the lobby', async () => {
+      vi.mocked(api.lobby).mockResolvedValue(lobby())
+      vi.mocked(api.leaveLobby).mockResolvedValue(null)
+      const { router } = await openAs('bob')
+
+      await router.push('/')
+      await flushPromises()
+
+      expect(api.leaveLobby).toHaveBeenCalledTimes(1)
+      expect(api.leaveLobby).toHaveBeenCalledWith('l1')
+      expect(router.currentRoute.value.name).toBe('lobbies')
+    })
+
+    it('leaves once with the button', async () => {
+      vi.mocked(api.lobby).mockResolvedValue(lobby())
+      vi.mocked(api.leaveLobby).mockResolvedValue(lobby({ members: [lobby().members[0]!] }))
+      const { app, router } = await openAs('bob')
+
+      await app.findAll('button').find((b) => b.text() === 'Quitter')!.trigger('click')
+      await flushPromises()
+
+      expect(api.leaveLobby).toHaveBeenCalledTimes(1)
+      expect(router.currentRoute.value.name).toBe('lobbies')
+    })
+
+    it('does not leave to go to the game, nor for a visitor', async () => {
+      vi.mocked(api.lobby).mockResolvedValue(lobby({ status: 'STARTED', gameId: 'g1' }))
+      const member = await openAs('bob')
+      await flushPromises()
+      expect(member.router.currentRoute.value.name).toBe('game') // taken to the game
+
+      vi.mocked(api.lobby).mockResolvedValue(lobby())
+      const visitor = await openAs('carol')
+      await visitor.router.push('/')
+      await flushPromises()
+
+      expect(api.leaveLobby).not.toHaveBeenCalled()
+    })
+
+    it('still leaves the page when the backend refuses', async () => {
+      vi.mocked(api.lobby).mockResolvedValue(lobby())
+      vi.mocked(api.leaveLobby).mockRejectedValue(new Error('down'))
+      const { router } = await openAs('bob')
+
+      await router.push('/')
+      await flushPromises()
+
+      expect(router.currentRoute.value.name).toBe('lobbies')
+    })
   })
 })

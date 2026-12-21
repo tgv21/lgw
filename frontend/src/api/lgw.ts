@@ -26,6 +26,9 @@ export const api = {
   createLobby: (map: string, roles: Roles | null = null) => http.post<Lobby>('/api/lobbies', { map, roles }),
   joinLobby: (lobbyId: string) => http.post<Lobby>(`/api/lobbies/${id(lobbyId)}/join`),
   leaveLobby: (lobbyId: string) => http.post<Lobby | null>(`/api/lobbies/${id(lobbyId)}/leave`),
+  /** The host hands the lobby over to another member. */
+  transferHost: (lobbyId: string, memberId: string) =>
+    http.post<Lobby>(`/api/lobbies/${id(lobbyId)}/host`, { memberId }),
   updateLobby: (lobbyId: string, settings: LobbySettings) =>
     http.put<Lobby>(`/api/lobbies/${id(lobbyId)}/settings`, settings),
   startLobby: (lobbyId: string) => http.post<Lobby>(`/api/lobbies/${id(lobbyId)}/start`),
