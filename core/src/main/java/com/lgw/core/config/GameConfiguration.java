@@ -2,7 +2,6 @@ package com.lgw.core.config;
 
 import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.PlayerId;
-import com.lgw.core.domain.Team;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -17,18 +16,19 @@ import java.util.Map;
  * before starting a game. Collections are defensively copied and unmodifiable (null entries are
  * preserved so the validator can report them).
  *
- * @param gameId          unique id of the game
- * @param mapName         name of the map set to play on
- * @param players         unique ids of the players taking part in the game
- * @param teamComposition number of players per team (e.g. VILLAGER=3, WEREWOLF=2)
+ * @param gameId               unique id of the game
+ * @param mapName              name of the map set to play on
+ * @param players              unique ids of the players taking part in the game
+ * @param roleComposition      number of players per role name (e.g. villager=3, werewolf=2)
+ * @param phaseDurationSeconds duration of a day and of a night, in seconds
  */
 public record GameConfiguration(GameId gameId, String mapName, List<PlayerId> players,
-                                Map<Team, Integer> teamComposition) {
+                                Map<String, Integer> roleComposition, Integer phaseDurationSeconds) {
 
     public GameConfiguration {
         players = players == null ? null : Collections.unmodifiableList(new ArrayList<>(players));
-        teamComposition = teamComposition == null
+        roleComposition = roleComposition == null
                 ? null
-                : Collections.unmodifiableMap(new LinkedHashMap<>(teamComposition));
+                : Collections.unmodifiableMap(new LinkedHashMap<>(roleComposition));
     }
 }

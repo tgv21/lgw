@@ -27,19 +27,22 @@ public final class GameManager {
     private final ConfigurationValidator validator;
     private final GameFactory gameFactory;
     private final GameListener listener;
+    private final PhaseScheduler phaseScheduler;
     private final ConcurrentMap<GameId, GameSession> sessions = new ConcurrentHashMap<>();
     private final Object lifecycleLock = new Object();
     private boolean shuttingDown;
 
-    public GameManager(ConfigurationValidator validator, GameFactory gameFactory, GameListener listener) {
+    public GameManager(ConfigurationValidator validator, GameFactory gameFactory, GameListener listener,
+                       PhaseScheduler phaseScheduler) {
         this.validator = Objects.requireNonNull(validator, "validator");
         this.gameFactory = Objects.requireNonNull(gameFactory, "gameFactory");
         this.listener = Objects.requireNonNull(listener, "listener");
+        this.phaseScheduler = Objects.requireNonNull(phaseScheduler, "phaseScheduler");
     }
 
     /**
-     * Validates the configuration, gives a team and a starting place to every player and starts the
-     * game thread.
+     * Validates the configuration, gives a role (hence a team) and a starting place to every player and
+     * starts the game thread.
      *
      * @throws InvalidConfigurationException if the configuration is illegal, the game id is in use or
      *                                       the manager is shutting down
@@ -47,7 +50,7 @@ public final class GameManager {
     public void createGame(GameConfiguration configuration) throws InvalidConfigurationException {
         validator.validate(configuration);
         Game game = gameFactory.create(configuration);
-        GameSession session = new GameSession(game, listener, this::unregister);
+        GameSession session = new GameSession(game, listener, this::unregister, phaseScheduler);
         synchronized (lifecycleLock) {
             if (shuttingDown) {
                 throw new InvalidConfigurationException(SHUTTING_DOWN);

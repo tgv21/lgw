@@ -17,4 +17,10 @@ class EventTypesTest {
     void namesTheMoveEvent() {
         assertEquals("MOVE_PLAYER", EventTypes.of(new com.lgw.core.game.event.MovePlayerEvent(PlayerId.of("p1"), "a")));
     }
+
+    @Test
+    void namesTheAbilityEvent() {
+        assertEquals("USE_ABILITY", EventTypes.of(new com.lgw.core.game.event.UseAbilityEvent(PlayerId.of("p1"),
+                com.lgw.core.role.Ability.NIGHT_KILL, PlayerId.of("p2"))));
+    }
 }

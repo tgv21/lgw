@@ -25,8 +25,14 @@ The only argument is the port to listen on (1–65535). Exit code `2` on invalid
 com.lgw.core
 ├── CoreApplication      # entry point: wires the components, starts the server
 ├── ServerArguments      # command-line parsing (port)
-├── domain/              # value objects: PlayerId, GameId, Team, Player
+├── domain/              # value objects: PlayerId, GameId, Team, Phase (DAY / NIGHT), GameTime (day + phase)
 ├── config/              # GameConfiguration + ConfigurationValidator (legality rules)
+├── role/                # roles: pure data, no threads, no I/O
+│   ├── Ability          # what a role may do (NIGHT_KILL)
+│   ├── Role             # name + base team + abilities (AbilityGrant: ability + usage limit)
+│   ├── UsageLimit       # how often an ability may be used (polymorphic, see below)
+│   ├── StandardRoles    # villager, werewolf
+│   └── RoleCatalog      # every known role, by name
 ├── map/                 # map sets: pure data + rules, no threads, no I/O
 │   ├── MapGraph         # undirected, unweighted, connected graph of places (MapNode + capacity)
 │   ├── MapDefinition    # a map set: graph + spawn points per player count
@@ -35,59 +41,108 @@ com.lgw.core
 │   ├── SpawnAssigner    # random placement on the spawn points
 │   └── loader/          # JSON map files bundled in src/main/resources/maps
 ├── game/                # pure rules, no threads, no I/O
-│   ├── Game             # state of a game, applies events, detects the end
-│   ├── GameFactory      # validated configuration -> game (teams + spawns + map)
-│   ├── TeamAssigner     # random team distribution following the composition
+│   ├── Game             # state of a game, applies events, day/night, detects the end
+│   ├── GameFactory      # validated configuration -> GameSetup -> game (roles + spawns + map)
+│   ├── Player           # a role (fixed) + a team (may change during the game) + alive/dead
+│   │                    #   + when each ability was used
+│   ├── RoleAssigner     # random role distribution following the composition
 │   ├── MovementRules    # movement constants (5 s cooldown)
-│   ├── GameStart        # teams and starting places
+│   ├── GameStart        # roles, teams, starting places, phase
 │   ├── GameResult       # winning team + winners
-│   └── event/           # GameEvent (sealed: kill, move), EventOutcome, GameUpdate
+│   └── event/           # GameEvent (sealed: kill, move, ability), EventOutcome, GameUpdate
 ├── session/             # concurrency
 │   ├── GameSession      # one thread per game, event queue, end of thread at game end
 │   ├── GameManager      # creates games, routes events, tracks running games
-│   └── GameListener     # what happens in games (start, events, end)
+│   ├── PhaseScheduler   # periodic day/night ticks (ExecutorPhaseScheduler: one shared daemon thread)
+│   └── GameListener     # what happens in games (start, events, updates, end)
 ├── protocol/            # wire messages (JSON records) + MessageCodec
 ├── application/         # bridge protocol <-> engine
 │   ├── CommandHandler   # backend message -> GameManager call / map query (+ immediate replies)
 │   ├── BackendNotifier  # GameListener -> outgoing messages
-│   └── MapViews         # map sets -> MAP_LIST / MAP_DETAILS
+│   ├── MapViews         # map sets -> MAP_LIST / MAP_DETAILS
+│   └── RoleViews        # roles -> ROLE_LIST
 └── network/             # sockets
     ├── CoreServer       # accepts ONE backend at a time
     ├── BackendConnection# reads/writes newline-delimited JSON
     └── BackendLink      # routes notifications to the connected backend
 ```
 
-Dependencies only point inward: `network → application → session → game → config/map/domain`.
-`game`, `map` and `config` know nothing about threads, sockets or JSON (except `map.loader`, which
+Dependencies only point inward: `network → application → session → game → config/map/role/domain`.
+`game`, `map`, `role` and `config` know nothing about threads, sockets or JSON (except `map.loader`, which
 reads the map files).
 
 ### Game lifecycle
 
-1. The backend may first ask which map sets exist (`LIST_MAPS`, `GET_MAP`).
-2. The backend sends `CREATE_GAME` with the map, the players and the team composition.
+1. The backend may first ask which map sets and roles exist (`LIST_MAPS`, `GET_MAP`, `LIST_ROLES`).
+2. The backend sends `CREATE_GAME` with the map, the players, the role composition and the phase
+   duration.
 3. `ConfigurationValidator` checks it; if illegal → `GAME_REJECTED`, nothing is started.
-4. `GameFactory` gives a team to each player and places them on the spawn points of the map;
-   a `GameSession` thread named `game-<id>` starts and reports `GAME_CREATED` with the teams and
-   the starting places.
-5. Events (`KILL_PLAYER`, `MOVE_PLAYER`) are queued and applied one by one by the game thread. The
-   game, as referee, accepts them (`PLAYER_KILLED`, `PLAYER_MOVED`) or rejects them
-   (`EVENT_REJECTED`).
-6. As soon as a single team has living players, the game is over: `GAME_ENDED` with the
-   winners (every player of that team, dead or alive), then the thread ends and the game is
-   forgotten (its id can be reused).
+4. `GameFactory` gives a role to each player, sets their team to the base team of the role, and
+   places them on the spawn points of the map; a `GameSession` thread named `game-<id>` starts and
+   reports `GAME_CREATED` with the roles, teams, starting places and phase (day 1, `DAY`).
+5. Every `phaseDurationSeconds` the game switches between `DAY` and `NIGHT` (`PHASE_CHANGED`; the
+   day number grows when `DAY` comes back). The first switch happens one period after the start.
+6. Events (`MOVE_PLAYER`, `USE_ABILITY`, and the admin command `KILL_PLAYER`) are queued and
+   applied one by one by the game thread, interleaved with the phase changes. The game, as
+   referee, accepts them (`PLAYER_MOVED`, `PLAYER_KILLED`) or rejects them (`EVENT_REJECTED`).
+7. As soon as a single team has living players, the game is over. The game checks this before
+   and after every event (accepted or rejected) and every phase change, so a change of team is
+   taken into account at the next event or phase change at the latest; once over, the winner never
+   changes. Then `GAME_ENDED` is sent with the
+   winners (every player of that team, dead or alive), then the day/night cycle and the thread
+   stop and the game is forgotten (its id can be reused).
 
 ### Configuration rules
 
 - a game id, not already used by a running game;
 - at least one player, no missing nor duplicate id;
-- every team count is strictly positive, at least 2 different teams;
+- every role of the composition exists (see `LIST_ROLES`) and its count is strictly positive;
+- the base teams of these roles make at least 2 different teams;
 - the composition accounts for exactly the number of players;
+- the phase duration is given, in seconds, strictly positive;
 - the map set exists and has spawn points for this number of players.
+
+### Roles and teams
+
+| role       | base team  | abilities                  |
+|------------|------------|----------------------------|
+| `villager` | `VILLAGER` | —                          |
+| `werewolf` | `WEREWOLF` | `NIGHT_KILL` (1 per phase) |
+
+A player has a **role** (fixed for the whole game) and a **team** (initially the base team of the
+role). The team is stored apart from the role so that it may change during a game; the winners are
+computed from the current teams.
+
+### Usage limits
+
+A role grants each of its abilities with a `UsageLimit` (`AbilityGrant`), so the same ability may be
+limited differently by two roles. Each player remembers when (`GameTime`: day + phase) they used
+each ability; only **accepted** uses are recorded, a rejected use costs nothing. Before applying an
+ability, the game asks the limit how many uses remain at the current moment, given the past uses.
+
+| limit                    | description   | counts the past uses...      |
+|--------------------------|---------------|------------------------------|
+| `UsageLimit.unlimited()` | `unlimited`   | never                        |
+| `UsageLimit.perPhase(n)` | `n per phase` | of the current day, or night |
+| `UsageLimit.perGame(n)`  | `n per game`  | of the whole game            |
+
+`perPhase` and `perGame` extend `CountingLimit` ("at most n uses per window"): a new kind of count
+(per day, every other night...) only defines which past uses fall in the current window. Any other
+rule implements `UsageLimit` directly. A night-only ability with `perPhase(1)` is once per night.
 
 ### Event rules
 
-- `KILL_PLAYER` is rejected if the game is unknown/over, the target is unknown, or already dead.
-  A dead player leaves the map (their place is freed).
+- `KILL_PLAYER` is an **administration command** (used by admins during a game, not by players):
+  rejected if the game is unknown/over, the target is unknown, or already dead. It ignores the
+  phase. A dead player leaves the map (their place is freed). `killerId` is `null`.
+- `USE_ABILITY` is how players act in the game. Rejected if the game is unknown/over, the ability
+  is unknown, the player is unknown or dead, their role does not have the ability, or its usage
+  limit is reached (`<ABILITY> already used (limit: <description>)`).
+  - `NIGHT_KILL` (werewolf): only during the `NIGHT`; needs a target that exists, is not the
+    player themselves, is alive and stands on the **same place**. The `PLAYER_KILLED` message
+    carries the werewolf as `killerId`. **Once per night** for each werewolf (several werewolves
+    may each kill the same night); a werewolf may target any living player, another werewolf
+    included.
 - `MOVE_PLAYER` is rejected if the game is unknown/over, the player is unknown or dead, the
   destination is unknown, not adjacent to the current place (staying is not a move), full, or if
   the player moved less than **5 s** ago (`MovementRules.MOVE_COOLDOWN`). The first move of a
@@ -127,29 +182,34 @@ are dropped).
 
 | type          | fields                                                        |
 |---------------|---------------------------------------------------------------|
-| `CREATE_GAME` | `gameId`, `map`, `players` (string[]), `teams` (team name → count) |
-| `KILL_PLAYER` | `gameId`, `target`                                            |
+| `CREATE_GAME` | `gameId`, `map`, `players` (string[]), `roles` (role name → count), `phaseDurationSeconds` (int > 0) |
 | `MOVE_PLAYER` | `gameId`, `playerId`, `destination`                           |
+| `USE_ABILITY` | `gameId`, `playerId`, `ability`, `target` (optional)          |
+| `KILL_PLAYER` | `gameId`, `target` — admin command                            |
 | `LIST_MAPS`   | —                                                             |
 | `GET_MAP`     | `map`                                                         |
+| `LIST_ROLES`  | —                                                             |
 
 ```json
 {"type":"LIST_MAPS"}
 {"type":"GET_MAP","map":"village"}
-{"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3","p4","p5"],"teams":{"VILLAGER":3,"WEREWOLF":2}}
+{"type":"LIST_ROLES"}
+{"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3","p4","p5"],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}
 {"type":"MOVE_PLAYER","gameId":"g1","playerId":"p1","destination":"square"}
+{"type":"USE_ABILITY","gameId":"g1","playerId":"p4","ability":"NIGHT_KILL","target":"p1"}
 {"type":"KILL_PLAYER","gameId":"g1","target":"p3"}
 ```
 
-Team names: `VILLAGER`, `WEREWOLF`.
+Role names: `villager`, `werewolf`. Team names: `VILLAGER`, `WEREWOLF`. Ability names: `NIGHT_KILL`.
 
 ### Core → backend
 
 | type             | fields                                              | when                                   |
 |------------------|-----------------------------------------------------|----------------------------------------|
-| `GAME_CREATED`   | `gameId`, `map`, `assignments` (player id → team name), `positions` (player id → place) | game thread started |
+| `GAME_CREATED`   | `gameId`, `map`, `roles` (player id → role name), `teams` (player id → team name), `positions` (player id → place), `phase`, `day`, `phaseDurationSeconds` | game thread started |
 | `GAME_REJECTED`  | `gameId`, `reason`                                  | illegal configuration                  |
-| `PLAYER_KILLED`  | `gameId`, `playerId`                                | kill accepted                          |
+| `PLAYER_KILLED`  | `gameId`, `playerId`, `killerId` (`null` for an admin kill) | kill accepted                  |
+| `PHASE_CHANGED`  | `gameId`, `phase` (`DAY`/`NIGHT`), `day`            | every `phaseDurationSeconds`           |
 | `PLAYER_MOVED`   | `gameId`, `playerId`, `from`, `to`                  | move accepted                          |
 | `EVENT_REJECTED` | `gameId`, `eventType`, `reason`                     | event refused (state unchanged)        |
 | `GAME_ENDED`     | `gameId`, `winningTeam`, `winners` (string[])       | one team left, thread destroyed        |
@@ -158,6 +218,7 @@ Team names: `VILLAGER`, `WEREWOLF`.
 | `MAP_LIST`       | `maps` (`name`, `description`, `playerCounts`)[]    | answer to `LIST_MAPS`                  |
 | `MAP_DETAILS`    | `name`, `description`, `nodes` (`name`, `capacity`)[], `edges` (place pairs), `spawns` (player count → places) | answer to `GET_MAP` |
 | `MAP_NOT_FOUND`  | `map`, `reason`                                     | `GET_MAP` on an unknown map            |
+| `ROLE_LIST`      | `roles` (`name`, `baseTeam`, `abilities` (`name`, `description`, `limit`)[])[] | answer to `LIST_ROLES` |
 
 Messages of a given game are always sent in order (`GAME_CREATED` first, `GAME_ENDED` last);
 messages of different games may interleave.
@@ -179,9 +240,10 @@ The backend can thus tell a clean shutdown (`CORE_SHUTDOWN` then end of stream) 
 
 ## Tests
 
-- **Unit**: one test class per production class (`domain`, `config`, `map`, `game`, `session`,
-  `protocol`, `application`, `network`); `BundledMapsTest` checks the shipped map sets. Time is
-  controlled with `MutableClock` (movement cooldown).
+- **Unit**: one test class per production class (`domain`, `config`, `map`, `role`, `game`,
+  `session`, `protocol`, `application`, `network`); `BundledMapsTest` checks the shipped map sets.
+  Time is controlled with `MutableClock` (movement cooldown) and the day/night cycle with
+  `ManualPhaseScheduler` (ticks fired by the test).
 - **Integration**: `CoreServerIntegrationTest` (real sockets + real engine) and
   `CoreApplicationIntegrationTest` (fully wired application, concurrent games, `main` launched
   in a separate JVM).

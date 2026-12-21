@@ -2,13 +2,14 @@ package com.lgw.core.game;
 
 import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.PlayerId;
-import com.lgw.core.domain.Team;
+import com.lgw.core.role.Role;
+import com.lgw.core.role.StandardRoles;
 import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
 import com.lgw.core.testsupport.MutableClock;
-import com.lgw.core.testsupport.TestMaps;
+import com.lgw.core.testsupport.TestGames;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -37,14 +38,12 @@ class GameMovementTest {
     @BeforeEach
     void setUp() {
         clock = new MutableClock();
-        Map<PlayerId, Team> teams = new LinkedHashMap<>();
-        teams.put(V1, Team.VILLAGER);
-        teams.put(V2, Team.VILLAGER);
-        teams.put(W1, Team.WEREWOLF);
-        teams.put(W2, Team.WEREWOLF);
-        Map<PlayerId, String> positions = new LinkedHashMap<>();
-        teams.keySet().forEach(player -> positions.put(player, "a"));
-        game = new Game(GameId.of("g1"), teams, TestMaps.line(), positions, clock);
+        Map<PlayerId, Role> roles = new LinkedHashMap<>();
+        roles.put(V1, StandardRoles.VILLAGER);
+        roles.put(V2, StandardRoles.VILLAGER);
+        roles.put(W1, StandardRoles.WEREWOLF);
+        roles.put(W2, StandardRoles.WEREWOLF);
+        game = TestGames.game(GameId.of("g1"), roles, clock);
     }
 
     private EventOutcome move(PlayerId player, String destination) {

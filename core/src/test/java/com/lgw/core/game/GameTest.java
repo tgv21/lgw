@@ -1,13 +1,16 @@
 package com.lgw.core.game;
 
 import com.lgw.core.domain.GameId;
+import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
-import com.lgw.core.map.MapDefinition;
+import com.lgw.core.role.Role;
+import com.lgw.core.role.StandardRoles;
 import com.lgw.core.testsupport.MutableClock;
+import com.lgw.core.testsupport.TestGames;
 import com.lgw.core.testsupport.TestMaps;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,20 +38,13 @@ class GameTest {
 
     @BeforeEach
     void setUp() {
-        Map<PlayerId, Team> assignments = new LinkedHashMap<>();
-        assignments.put(V1, Team.VILLAGER);
-        assignments.put(W1, Team.WEREWOLF);
-        assignments.put(V2, Team.VILLAGER);
-        assignments.put(V3, Team.VILLAGER);
-        assignments.put(W2, Team.WEREWOLF);
-        game = newGame(assignments);
-    }
-
-    /** Every player starts on {@code a} of the test line map. */
-    private static Game newGame(Map<PlayerId, Team> assignments) {
-        Map<PlayerId, String> positions = new LinkedHashMap<>();
-        assignments.keySet().forEach(player -> positions.put(player, "a"));
-        return new Game(GAME_ID, assignments, TestMaps.line(), positions, new MutableClock());
+        Map<PlayerId, Role> roles = new LinkedHashMap<>();
+        roles.put(V1, StandardRoles.VILLAGER);
+        roles.put(W1, StandardRoles.WEREWOLF);
+        roles.put(V2, StandardRoles.VILLAGER);
+        roles.put(V3, StandardRoles.VILLAGER);
+        roles.put(W2, StandardRoles.WEREWOLF);
+        game = TestGames.game(GAME_ID, roles, new MutableClock());
     }
 
     private static KillPlayerEvent kill(PlayerId target) {
@@ -65,30 +61,44 @@ class GameTest {
     }
 
     @Test
+    void givesEachPlayerTheBaseTeamOfItsRole() {
+        assertEquals(StandardRoles.WEREWOLF, game.roles().get(W1));
+        assertEquals(Team.WEREWOLF, game.teams().get(W1));
+        assertEquals(StandardRoles.VILLAGER, game.player(V1).orElseThrow().role());
+        assertEquals(Team.VILLAGER, game.teams().get(V1));
+    }
+
+    @Test
     void describesItsStart() {
         GameStart start = game.start();
 
         assertEquals(GAME_ID, start.gameId());
         assertEquals(TestMaps.LINE, start.mapName());
-        assertEquals(game.assignments(), start.assignments());
+        assertEquals(game.roles(), start.roles());
+        assertEquals(game.teams(), start.teams());
+        assertEquals(List.of(V1, W1, V2, V3, W2), List.copyOf(start.roles().keySet()));
         assertEquals(List.of(V1, W1, V2, V3, W2), List.copyOf(start.positions().keySet()));
         assertTrue(start.positions().values().stream().allMatch("a"::equals));
+        assertEquals(Phase.DAY, start.phase());
+        assertEquals(1, start.day());
+        assertEquals(TestGames.PHASE, start.phaseDuration());
         assertEquals(TestMaps.LINE, game.map().name());
     }
 
     @Test
-    void exposesAssignmentsInConfigurationOrder() {
-        assertEquals(List.of(V1, W1, V2, V3, W2), List.copyOf(game.assignments().keySet()));
-        assertEquals(Team.WEREWOLF, game.assignments().get(W1));
+    void killsAPlayerByAdministrationCommand() {
+        EventOutcome outcome = game.apply(kill(V1));
+
+        assertEquals(EventOutcome.applied(new GameUpdate.PlayerKilled(V1, null)), outcome);
+        assertFalse(game.player(V1).orElseThrow().isAlive());
+        assertFalse(game.isOver());
     }
 
     @Test
-    void killsAPlayer() {
-        EventOutcome outcome = game.apply(kill(V1));
+    void theAdministrationKillIgnoresThePhase() {
+        assertEquals(Phase.DAY, game.phase());
 
-        assertEquals(EventOutcome.applied(new GameUpdate.PlayerKilled(V1)), outcome);
-        assertFalse(game.player(V1).orElseThrow().isAlive());
-        assertFalse(game.isOver());
+        assertTrue(game.apply(kill(V1)).accepted());
     }
 
     @Test
@@ -104,9 +114,7 @@ class GameTest {
 
     @Test
     void rejectsKillingAnUnknownPlayer() {
-        EventOutcome outcome = game.apply(kill(PlayerId.of("ghost")));
-
-        assertEquals(EventOutcome.rejected("unknown player: ghost"), outcome);
+        assertEquals(EventOutcome.rejected("unknown player: ghost"), game.apply(kill(PlayerId.of("ghost"))));
         assertFalse(game.isOver());
     }
 
@@ -114,9 +122,7 @@ class GameTest {
     void rejectsKillingADeadPlayer() {
         game.apply(kill(V1));
 
-        EventOutcome outcome = game.apply(kill(V1));
-
-        assertEquals(EventOutcome.rejected("player v1 is already dead"), outcome);
+        assertEquals(EventOutcome.rejected("player v1 is already dead"), game.apply(kill(V1)));
     }
 
     @Test
@@ -151,6 +157,20 @@ class GameTest {
     }
 
     @Test
+    void winnersFollowTheCurrentTeamNotTheRole() {
+        game.player(V3).orElseThrow().changeTeam(Team.WEREWOLF);
+        game.apply(kill(V1));
+
+        game.apply(kill(V2));
+
+        // V3 is still a villager by role, but plays for the werewolves: only werewolves are left.
+        assertTrue(game.isOver());
+        assertEquals(Team.WEREWOLF, game.result().orElseThrow().winningTeam());
+        assertEquals(List.of(W1, V3, W2), game.result().orElseThrow().winners());
+        assertEquals(Team.WEREWOLF, game.teams().get(V3));
+    }
+
+    @Test
     void rejectsEveryEventOnceOver() {
         game.apply(kill(W1));
         game.apply(kill(W2));
@@ -161,7 +181,8 @@ class GameTest {
 
     @Test
     void aSingleTeamGameIsOverFromTheStart() {
-        Game single = newGame(Map.of(V1, Team.VILLAGER, V2, Team.VILLAGER));
+        Game single = TestGames.game(GAME_ID, Map.of(V1, StandardRoles.VILLAGER, V2, StandardRoles.VILLAGER),
+                new MutableClock());
 
         assertTrue(single.isOver());
         assertEquals(Team.VILLAGER, single.result().orElseThrow().winningTeam());
@@ -174,23 +195,17 @@ class GameTest {
 
     @Test
     void validatesItsArguments() {
-        MapDefinition map = TestMaps.line();
-        MutableClock clock = new MutableClock();
-        Map<PlayerId, Team> teams = Map.of(V1, Team.VILLAGER, W1, Team.WEREWOLF);
-        Map<PlayerId, String> positions = Map.of(V1, "a", W1, "a");
-        assertThrows(NullPointerException.class, () -> new Game(null, teams, map, positions, clock));
-        assertThrows(NullPointerException.class, () -> new Game(GAME_ID, null, map, positions, clock));
-        assertThrows(NullPointerException.class, () -> new Game(GAME_ID, teams, null, positions, clock));
-        assertThrows(NullPointerException.class, () -> new Game(GAME_ID, teams, map, null, clock));
-        assertThrows(NullPointerException.class, () -> new Game(GAME_ID, teams, map, positions, null));
-        assertThrows(IllegalArgumentException.class, () -> new Game(GAME_ID, Map.of(), map, Map.of(), clock));
-        assertThrows(IllegalArgumentException.class,
-                () -> new Game(GAME_ID, teams, map, Map.of(V1, "a"), clock), "a player without place");
-        assertThrows(IllegalArgumentException.class,
-                () -> new Game(GAME_ID, teams, map, Map.of(V1, "a", W1, "nowhere"), clock), "unknown place");
-        assertThrows(IllegalArgumentException.class,
-                () -> new Game(GAME_ID, teams, map, Map.of(V1, "b", W1, "b"), clock), "over capacity");
+        GameSetup setup = new GameSetup(GAME_ID, Map.of(V1, StandardRoles.VILLAGER, W1, StandardRoles.WEREWOLF),
+                TestMaps.line(), Map.of(V1, "a", W1, "a"), TestGames.PHASE);
+        assertThrows(NullPointerException.class, () -> new Game(null, new MutableClock()));
+        assertThrows(NullPointerException.class, () -> new Game(setup, null));
         assertThrows(NullPointerException.class, () -> game.apply(null));
+        assertThrows(IllegalArgumentException.class, () -> new Game(new GameSetup(GAME_ID,
+                Map.of(V1, StandardRoles.VILLAGER, W1, StandardRoles.WEREWOLF), TestMaps.line(),
+                Map.of(V1, "a", W1, "nowhere"), TestGames.PHASE), new MutableClock()), "unknown place");
+        assertThrows(IllegalArgumentException.class, () -> new Game(new GameSetup(GAME_ID,
+                Map.of(V1, StandardRoles.VILLAGER, W1, StandardRoles.WEREWOLF), TestMaps.line(),
+                Map.of(V1, "b", W1, "b"), TestGames.PHASE), new MutableClock()), "over capacity");
     }
 
     @Test

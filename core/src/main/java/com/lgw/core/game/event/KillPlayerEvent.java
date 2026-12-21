@@ -5,7 +5,8 @@ import com.lgw.core.domain.PlayerId;
 import java.util.Objects;
 
 /**
- * Eliminates a player. No initiator: the target simply dies if the rules allow it.
+ * Administration command: eliminates a player, whatever the phase or the place. Players kill
+ * through their abilities instead ({@link UseAbilityEvent}).
  */
 public record KillPlayerEvent(PlayerId target) implements GameEvent {
 

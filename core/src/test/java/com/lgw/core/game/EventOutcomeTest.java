@@ -5,6 +5,8 @@ import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.UseAbilityEvent;
+import com.lgw.core.role.Ability;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -27,7 +29,7 @@ class EventOutcomeTest {
     @Test
     void appliedKeepsItsUpdatesInOrder() {
         GameUpdate moved = new GameUpdate.PlayerMoved(PlayerId.of("p1"), "a", "b");
-        GameUpdate killed = new GameUpdate.PlayerKilled(PlayerId.of("p1"));
+        GameUpdate killed = new GameUpdate.PlayerKilled(PlayerId.of("p1"), null);
 
         assertEquals(List.of(moved, killed), EventOutcome.applied(moved, killed).updates());
     }
@@ -36,6 +38,13 @@ class EventOutcomeTest {
     void rejectedHasNoUpdatesAndRequiresAReason() {
         assertEquals(List.of(), EventOutcome.rejected("nope").updates());
         assertThrows(NullPointerException.class, () -> EventOutcome.rejected(null));
+    }
+
+    @Test
+    void abilityEventRequiresAUserAndAnAbilityButNotATarget() {
+        assertThrows(NullPointerException.class, () -> new UseAbilityEvent(null, Ability.NIGHT_KILL, null));
+        assertThrows(NullPointerException.class, () -> new UseAbilityEvent(PlayerId.of("p1"), null, null));
+        assertEquals(null, new UseAbilityEvent(PlayerId.of("p1"), Ability.NIGHT_KILL, null).target());
     }
 
     @Test

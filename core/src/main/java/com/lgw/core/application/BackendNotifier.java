@@ -9,6 +9,7 @@ import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.protocol.EventRejectedMessage;
 import com.lgw.core.protocol.GameCreatedMessage;
 import com.lgw.core.protocol.GameEndedMessage;
+import com.lgw.core.protocol.PhaseChangedMessage;
 import com.lgw.core.protocol.PlayerKilledMessage;
 import com.lgw.core.protocol.PlayerMovedMessage;
 import com.lgw.core.session.GameListener;
@@ -31,20 +32,35 @@ public final class BackendNotifier implements GameListener {
 
     @Override
     public void onGameStarted(GameStart start) {
+        Map<String, String> roles = new LinkedHashMap<>();
+        start.roles().forEach((player, role) -> roles.put(player.value(), role.name()));
         Map<String, String> teams = new LinkedHashMap<>();
-        start.assignments().forEach((player, team) -> teams.put(player.value(), team.name()));
+        start.teams().forEach((player, team) -> teams.put(player.value(), team.name()));
         Map<String, String> positions = new LinkedHashMap<>();
         start.positions().forEach((player, place) -> positions.put(player.value(), place));
-        sender.send(new GameCreatedMessage(start.gameId().value(), start.mapName(), teams, positions));
+        sender.send(new GameCreatedMessage(start.gameId().value(), start.mapName(), roles, teams, positions,
+                start.phase().name(), start.day(), start.phaseDuration().toSeconds()));
     }
 
     @Override
     public void onEventAccepted(GameId gameId, GameEvent event, List<GameUpdate> updates) {
+        send(gameId, updates);
+    }
+
+    @Override
+    public void onGameUpdated(GameId gameId, List<GameUpdate> updates) {
+        send(gameId, updates);
+    }
+
+    private void send(GameId gameId, List<GameUpdate> updates) {
         for (GameUpdate update : updates) {
             sender.send(switch (update) {
-                case GameUpdate.PlayerKilled killed -> new PlayerKilledMessage(gameId.value(), killed.player().value());
+                case GameUpdate.PlayerKilled killed -> new PlayerKilledMessage(gameId.value(),
+                        killed.player().value(), killed.killer() == null ? null : killed.killer().value());
                 case GameUpdate.PlayerMoved moved ->
                         new PlayerMovedMessage(gameId.value(), moved.player().value(), moved.from(), moved.to());
+                case GameUpdate.PhaseChanged changed ->
+                        new PhaseChangedMessage(gameId.value(), changed.phase().name(), changed.day());
             });
         }
     }

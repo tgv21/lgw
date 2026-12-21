@@ -12,8 +12,11 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
         @JsonSubTypes.Type(value = KillPlayerMessage.class, name = "KILL_PLAYER"),
         @JsonSubTypes.Type(value = MovePlayerMessage.class, name = "MOVE_PLAYER"),
         @JsonSubTypes.Type(value = ListMapsMessage.class, name = "LIST_MAPS"),
-        @JsonSubTypes.Type(value = GetMapMessage.class, name = "GET_MAP")
+        @JsonSubTypes.Type(value = GetMapMessage.class, name = "GET_MAP"),
+        @JsonSubTypes.Type(value = UseAbilityMessage.class, name = "USE_ABILITY"),
+        @JsonSubTypes.Type(value = ListRolesMessage.class, name = "LIST_ROLES")
 })
 public sealed interface IncomingMessage
-        permits CreateGameMessage, KillPlayerMessage, MovePlayerMessage, ListMapsMessage, GetMapMessage {
+        permits CreateGameMessage, KillPlayerMessage, MovePlayerMessage, ListMapsMessage, GetMapMessage,
+        UseAbilityMessage, ListRolesMessage {
 }

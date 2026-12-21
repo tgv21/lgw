@@ -26,10 +26,31 @@ class MessageCodecTest {
     void decodesCreateGame() throws ProtocolException {
         IncomingMessage message = codec.decode("""
                 {"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3"],\
-                "teams":{"VILLAGER":2,"WEREWOLF":1}}""");
+                "roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":120}""");
 
         assertEquals(new CreateGameMessage("g1", "village", List.of("p1", "p2", "p3"),
-                Map.of("VILLAGER", 2, "WEREWOLF", 1)), message);
+                Map.of("villager", 2, "werewolf", 1), 120), message);
+    }
+
+    @Test
+    void decodesUseAbility() throws ProtocolException {
+        IncomingMessage message = codec.decode("""
+                {"type":"USE_ABILITY","gameId":"g1","playerId":"p1","ability":"NIGHT_KILL","target":"p2"}""");
+
+        assertEquals(new UseAbilityMessage("g1", "p1", "NIGHT_KILL", "p2"), message);
+    }
+
+    @Test
+    void decodesUseAbilityWithoutTarget() throws ProtocolException {
+        IncomingMessage message = codec.decode("""
+                {"type":"USE_ABILITY","gameId":"g1","playerId":"p1","ability":"NIGHT_KILL"}""");
+
+        assertEquals(new UseAbilityMessage("g1", "p1", "NIGHT_KILL", null), message);
+    }
+
+    @Test
+    void decodesListRoles() throws ProtocolException {
+        assertEquals(new ListRolesMessage(), codec.decode("{\"type\":\"LIST_ROLES\"}"));
     }
 
     @Test
@@ -78,7 +99,8 @@ class MessageCodecTest {
 
         assertNull(message.gameId());
         assertNull(message.players());
-        assertNull(message.teams());
+        assertNull(message.roles());
+        assertNull(message.phaseDurationSeconds());
     }
 
     @ParameterizedTest
@@ -97,7 +119,8 @@ class MessageCodecTest {
             "{\"type\":42}",
             "[1,2,3]",
             "{\"type\":\"CREATE_GAME\",\"players\":\"p1\"}",
-            "{\"type\":\"CREATE_GAME\",\"teams\":{\"VILLAGER\":\"many\"}}"
+            "{\"type\":\"CREATE_GAME\",\"roles\":{\"villager\":\"many\"}}",
+            "{\"type\":\"CREATE_GAME\",\"phaseDurationSeconds\":\"long\"}"
     })
     void rejectsMalformedMessages(String line) {
         ProtocolException error = assertThrows(ProtocolException.class, () -> codec.decode(line));
@@ -112,20 +135,28 @@ class MessageCodecTest {
 
     @Test
     void encodesGameCreated() throws Exception {
-        Map<String, String> assignments = new LinkedHashMap<>();
-        assignments.put("p1", "VILLAGER");
-        assignments.put("p2", "WEREWOLF");
+        Map<String, String> roles = new LinkedHashMap<>();
+        roles.put("p1", "villager");
+        roles.put("p2", "werewolf");
+        Map<String, String> teams = new LinkedHashMap<>();
+        teams.put("p1", "VILLAGER");
+        teams.put("p2", "WEREWOLF");
         Map<String, String> positions = new LinkedHashMap<>();
         positions.put("p1", "church");
         positions.put("p2", "farm");
 
-        JsonNode json = encode(new GameCreatedMessage("g1", "village", assignments, positions));
+        JsonNode json = encode(new GameCreatedMessage("g1", "village", roles, teams, positions, "DAY", 1, 300));
 
         assertEquals("GAME_CREATED", json.get("type").asText());
         assertEquals("g1", json.get("gameId").asText());
         assertEquals("village", json.get("map").asText());
-        assertEquals("VILLAGER", json.get("assignments").get("p1").asText());
-        assertEquals("WEREWOLF", json.get("assignments").get("p2").asText());
+        assertEquals("villager", json.get("roles").get("p1").asText());
+        assertEquals("werewolf", json.get("roles").get("p2").asText());
+        assertEquals("VILLAGER", json.get("teams").get("p1").asText());
+        assertEquals("WEREWOLF", json.get("teams").get("p2").asText());
+        assertEquals("DAY", json.get("phase").asText());
+        assertEquals(1, json.get("day").asInt());
+        assertEquals(300, json.get("phaseDurationSeconds").asLong());
         assertEquals("church", json.get("positions").get("p1").asText());
         assertEquals("farm", json.get("positions").get("p2").asText());
     }
@@ -196,11 +227,47 @@ class MessageCodecTest {
 
     @Test
     void encodesPlayerKilled() throws Exception {
-        JsonNode json = encode(new PlayerKilledMessage("g1", "p2"));
+        JsonNode json = encode(new PlayerKilledMessage("g1", "p2", "p1"));
 
         assertEquals("PLAYER_KILLED", json.get("type").asText());
         assertEquals("g1", json.get("gameId").asText());
         assertEquals("p2", json.get("playerId").asText());
+        assertEquals("p1", json.get("killerId").asText());
+    }
+
+    @Test
+    void encodesAnAdministrativeKillWithoutKiller() throws Exception {
+        JsonNode json = encode(new PlayerKilledMessage("g1", "p2", null));
+
+        assertTrue(json.get("killerId").isNull());
+    }
+
+    @Test
+    void encodesPhaseChanged() throws Exception {
+        JsonNode json = encode(new PhaseChangedMessage("g1", "NIGHT", 2));
+
+        assertEquals("PHASE_CHANGED", json.get("type").asText());
+        assertEquals("g1", json.get("gameId").asText());
+        assertEquals("NIGHT", json.get("phase").asText());
+        assertEquals(2, json.get("day").asInt());
+    }
+
+    @Test
+    void encodesRoleList() throws Exception {
+        JsonNode json = encode(new RoleListMessage(List.of(
+                new RoleListMessage.RoleSummary("villager", "VILLAGER", List.of()),
+                new RoleListMessage.RoleSummary("werewolf", "WEREWOLF",
+                        List.of(new RoleListMessage.AbilitySummary("NIGHT_KILL", "kill", "1 per phase"))))));
+
+        assertEquals("ROLE_LIST", json.get("type").asText());
+        JsonNode roles = json.get("roles");
+        assertEquals(2, roles.size());
+        assertEquals("villager", roles.get(0).get("name").asText());
+        assertEquals("VILLAGER", roles.get(0).get("baseTeam").asText());
+        assertEquals(0, roles.get(0).get("abilities").size());
+        assertEquals("NIGHT_KILL", roles.get(1).get("abilities").get(0).get("name").asText());
+        assertEquals("kill", roles.get(1).get("abilities").get(0).get("description").asText());
+        assertEquals("1 per phase", roles.get(1).get("abilities").get(0).get("limit").asText());
     }
 
     @Test
