@@ -192,7 +192,7 @@ const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.bas
         </p>
         <p class="mt-3 text-sm text-slate-300" data-test="phase-duration">
           La partie commence de jour ; jour et nuit durent {{ describeDuration(lobby.phaseDurationSeconds) }} chacun.
-          Les loups-garous dévorent la nuit.
+          Le village vote le jour pour éliminer un suspect, les loups-garous dévorent la nuit.
         </p>
       </div>
     </section>
