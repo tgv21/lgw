@@ -5,22 +5,31 @@ import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.UseAbilityEvent;
+import com.lgw.core.role.Ability;
+import com.lgw.core.role.RoleCatalog;
+import com.lgw.core.role.StandardRoles;
 import com.lgw.core.protocol.CreateGameMessage;
 import com.lgw.core.protocol.EventRejectedMessage;
 import com.lgw.core.protocol.GameRejectedMessage;
 import com.lgw.core.protocol.GetMapMessage;
 import com.lgw.core.protocol.KillPlayerMessage;
 import com.lgw.core.protocol.ListMapsMessage;
+import com.lgw.core.protocol.ListRolesMessage;
 import com.lgw.core.protocol.MapListMessage;
 import com.lgw.core.protocol.MapNotFoundMessage;
 import com.lgw.core.protocol.MovePlayerMessage;
 import com.lgw.core.protocol.OutgoingMessage;
+import com.lgw.core.protocol.UseAbilityMessage;
 import com.lgw.core.session.GameManager;
+import com.lgw.core.testsupport.ManualPhaseScheduler;
 import com.lgw.core.testsupport.MutableClock;
 import com.lgw.core.testsupport.RecordingGameListener;
 import com.lgw.core.testsupport.TestEngine;
 import com.lgw.core.testsupport.TestMaps;
 import com.lgw.core.testsupport.RecordingGameListener.Accepted;
+import com.lgw.core.testsupport.RecordingGameListener.Rejected;
+import com.lgw.core.testsupport.RecordingGameListener.Started;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,17 +49,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CommandHandlerTest {
 
     private static final List<String> PLAYERS = List.of("p1", "p2", "p3", "p4", "p5");
-    private static final Map<String, Integer> TEAMS = Map.of("VILLAGER", 3, "WEREWOLF", 2);
+    private static final Map<String, Integer> ROLES = Map.of("villager", 3, "werewolf", 2);
+    private static final int PHASE = 30;
 
     private RecordingGameListener listener;
     private GameManager manager;
+    private ManualPhaseScheduler scheduler;
     private CommandHandler handler;
 
     @BeforeEach
     void setUp() {
         listener = new RecordingGameListener();
-        manager = TestEngine.gameManager(TestMaps.catalog(), 5, new MutableClock(), listener);
-        handler = new CommandHandler(manager, TestMaps.catalog());
+        scheduler = new ManualPhaseScheduler();
+        manager = TestEngine.gameManager(TestMaps.catalog(), 5, new MutableClock(), listener, scheduler);
+        handler = new CommandHandler(manager, TestMaps.catalog(), RoleCatalog.standard());
     }
 
     @AfterEach
@@ -58,8 +70,12 @@ class CommandHandlerTest {
         manager.shutdown(Duration.ofSeconds(5));
     }
 
-    private Optional<OutgoingMessage> create(String gameId, List<String> players, Map<String, Integer> teams) {
-        return handler.handle(new CreateGameMessage(gameId, TestMaps.LINE, players, teams));
+    private Optional<OutgoingMessage> create(String gameId, List<String> players, Map<String, Integer> roles) {
+        return handler.handle(new CreateGameMessage(gameId, TestMaps.LINE, players, roles, PHASE));
+    }
+
+    private void assertAbilityRejected(Optional<OutgoingMessage> reply, String gameId, String reason) {
+        assertEquals(Optional.of(new EventRejectedMessage(gameId, "USE_ABILITY", reason)), reply);
     }
 
     private void assertMoveRejected(Optional<OutgoingMessage> reply, String gameId, String reason) {
@@ -76,67 +92,67 @@ class CommandHandlerTest {
 
     @Test
     void startsAGameWithoutImmediateReply() {
-        assertEquals(Optional.empty(), create("g1", PLAYERS, TEAMS));
+        assertEquals(Optional.empty(), create("g1", PLAYERS, ROLES));
 
-        Map<PlayerId, Team> assignments = listener.awaitStarted(GameId.of("g1")).assignments();
+        Map<PlayerId, Team> assignments = listener.awaitStarted(GameId.of("g1")).teams();
         assertEquals(5, assignments.size());
         assertTrue(manager.isRunning(GameId.of("g1")));
     }
 
     @Test
     void rejectsAMissingGameId() {
-        assertGameRejected(create(null, PLAYERS, TEAMS), null, "game id is missing");
-        assertGameRejected(create("  ", PLAYERS, TEAMS), "  ", "game id is missing");
+        assertGameRejected(create(null, PLAYERS, ROLES), null, "game id is missing");
+        assertGameRejected(create("  ", PLAYERS, ROLES), "  ", "game id is missing");
     }
 
     @Test
-    void rejectsAnUnknownTeam() {
-        assertGameRejected(create("g1", PLAYERS, Map.of("VILLAGER", 3, "VAMPIRE", 2)), "g1", "unknown team: VAMPIRE");
+    void rejectsAnUnknownRole() {
+        assertGameRejected(create("g1", PLAYERS, Map.of("villager", 3, "vampire", 2)), "g1", "unknown role: vampire");
     }
 
     @Test
-    void rejectsAMissingTeamName() {
-        Map<String, Integer> teams = new HashMap<>();
-        teams.put(null, 2);
-        teams.put("VILLAGER", 3);
-        assertGameRejected(create("g1", PLAYERS, teams), "g1", "unknown team: null");
+    void rejectsAMissingRoleName() {
+        Map<String, Integer> roles = new HashMap<>();
+        roles.put(null, 2);
+        roles.put("villager", 3);
+        assertGameRejected(create("g1", PLAYERS, roles), "g1", "role composition contains a missing role");
     }
 
     @Test
     void rejectsABlankPlayerId() {
-        assertGameRejected(create("g1", List.of("p1", " "), Map.of("VILLAGER", 1, "WEREWOLF", 1)),
+        assertGameRejected(create("g1", List.of("p1", " "), Map.of("villager", 1, "werewolf", 1)),
                 "g1", "player id must not be blank");
     }
 
     @Test
     void reportsGameRuleViolations() {
-        assertGameRejected(create("g1", null, TEAMS), "g1", "player list is empty");
-        assertGameRejected(create("g1", Arrays.asList("p1", null), Map.of("VILLAGER", 1, "WEREWOLF", 1)),
+        assertGameRejected(create("g1", null, ROLES), "g1", "player list is empty");
+        assertGameRejected(create("g1", Arrays.asList("p1", null), Map.of("villager", 1, "werewolf", 1)),
                 "g1", "player list contains a missing id");
-        assertGameRejected(create("g1", PLAYERS, null), "g1", "team composition is empty");
-        assertGameRejected(create("g1", PLAYERS, Map.of("VILLAGER", 5)), "g1", "at least 2 teams are required");
-        assertGameRejected(create("g1", List.of("p1", "p1"), Map.of("VILLAGER", 1, "WEREWOLF", 1)),
+        assertGameRejected(create("g1", PLAYERS, null), "g1", "role composition is empty");
+        assertGameRejected(create("g1", PLAYERS, Map.of("villager", 5)), "g1", "at least 2 teams are required");
+        assertGameRejected(create("g1", List.of("p1", "p1"), Map.of("villager", 1, "werewolf", 1)),
                 "g1", "duplicate player id: p1");
         assertFalse(manager.isRunning(GameId.of("g1")));
     }
 
     @Test
     void rejectsADuplicateGame() {
-        create("g1", PLAYERS, TEAMS);
+        create("g1", PLAYERS, ROLES);
 
-        assertGameRejected(create("g1", PLAYERS, TEAMS), "g1", "game id already in use: g1");
+        assertGameRejected(create("g1", PLAYERS, ROLES), "g1", "game id already in use: g1");
     }
 
     @Test
     void rejectsGamesWhileTheCoreShutsDown() throws InterruptedException {
         manager.shutdown(Duration.ofSeconds(5));
 
-        assertGameRejected(create("g1", PLAYERS, TEAMS), "g1", "core is shutting down");
+        assertGameRejected(create("g1", PLAYERS, ROLES), "g1", "core is shutting down");
     }
 
     @Test
     void forwardsAKillToTheGame() {
-        create("g1", PLAYERS, TEAMS);
+        create("g1", PLAYERS, ROLES);
 
         assertEquals(Optional.empty(), handler.handle(new KillPlayerMessage("g1", "p3")));
 
@@ -152,7 +168,7 @@ class CommandHandlerTest {
 
     @Test
     void rejectsAKillWithoutTarget() {
-        create("g1", PLAYERS, TEAMS);
+        create("g1", PLAYERS, ROLES);
 
         assertKillRejected(handler.handle(new KillPlayerMessage("g1", null)), "g1", "target is missing");
         assertKillRejected(handler.handle(new KillPlayerMessage("g1", " ")), "g1", "target is missing");
@@ -165,21 +181,82 @@ class CommandHandlerTest {
 
     @Test
     void passesTheMapToTheGame() {
-        create("g1", PLAYERS, TEAMS);
+        create("g1", PLAYERS, ROLES);
 
         assertEquals(TestMaps.LINE, listener.awaitStarted(GameId.of("g1")).start().mapName());
     }
 
     @Test
     void rejectsAGameWithoutMapOrWithAnUnknownMap() {
-        assertGameRejected(handler.handle(new CreateGameMessage("g1", null, PLAYERS, TEAMS)), "g1", "map is missing");
-        assertGameRejected(handler.handle(new CreateGameMessage("g1", "atlantis", PLAYERS, TEAMS)),
+        assertGameRejected(handler.handle(new CreateGameMessage("g1", null, PLAYERS, ROLES, PHASE)), "g1",
+                "map is missing");
+        assertGameRejected(handler.handle(new CreateGameMessage("g1", "atlantis", PLAYERS, ROLES, PHASE)),
                 "g1", "unknown map: atlantis");
     }
 
     @Test
+    void rejectsAGameWithoutValidPhaseDuration() {
+        assertGameRejected(handler.handle(new CreateGameMessage("g1", TestMaps.LINE, PLAYERS, ROLES, null)), "g1",
+                "phase duration is missing");
+        assertGameRejected(handler.handle(new CreateGameMessage("g1", TestMaps.LINE, PLAYERS, ROLES, 0)), "g1",
+                "phase duration must be strictly positive");
+    }
+
+    @Test
+    void passesTheRolesAndThePhaseDurationToTheGame() {
+        create("g1", PLAYERS, ROLES);
+
+        Started started = listener.awaitStarted(GameId.of("g1"));
+        assertEquals(2, started.roles().values().stream().filter(StandardRoles.WEREWOLF::equals).count());
+        assertEquals(Duration.ofSeconds(PHASE), started.start().phaseDuration());
+    }
+
+    @Test
+    void forwardsAnAbilityToTheGame() {
+        create("g1", PLAYERS, ROLES);
+        Started started = listener.awaitStarted(GameId.of("g1"));
+        String werewolf = started.roles().entrySet().stream()
+                .filter(e -> e.getValue() == StandardRoles.WEREWOLF).findFirst().orElseThrow().getKey().value();
+
+        assertEquals(Optional.empty(), handler.handle(new UseAbilityMessage("g1", werewolf, "NIGHT_KILL", "p9")));
+
+        Rejected rejected = listener.await(Rejected.class, r -> r.gameId().equals(GameId.of("g1")));
+        assertEquals(new UseAbilityEvent(PlayerId.of(werewolf), Ability.NIGHT_KILL, PlayerId.of("p9")), rejected.event());
+    }
+
+    @Test
+    void forwardsAnAbilityWithoutTarget() {
+        create("g1", PLAYERS, ROLES);
+        listener.awaitStarted(GameId.of("g1"));
+
+        handler.handle(new UseAbilityMessage("g1", "p1", "NIGHT_KILL", " "));
+
+        Rejected rejected = listener.await(Rejected.class, r -> r.gameId().equals(GameId.of("g1")));
+        assertEquals(new UseAbilityEvent(PlayerId.of("p1"), Ability.NIGHT_KILL, null), rejected.event());
+    }
+
+    @Test
+    void rejectsIncompleteOrUnknownAbilities() {
+        assertAbilityRejected(handler.handle(new UseAbilityMessage(null, "p1", "NIGHT_KILL", "p2")), null,
+                "game id is missing");
+        assertAbilityRejected(handler.handle(new UseAbilityMessage("g1", "", "NIGHT_KILL", "p2")), "g1",
+                "player id is missing");
+        assertAbilityRejected(handler.handle(new UseAbilityMessage("g1", "p1", null, "p2")), "g1",
+                "ability is missing");
+        assertAbilityRejected(handler.handle(new UseAbilityMessage("g1", "p1", "FLY", "p2")), "g1",
+                "unknown ability: FLY");
+        assertAbilityRejected(handler.handle(new UseAbilityMessage("nope", "p1", "NIGHT_KILL", "p2")), "nope",
+                "unknown game: nope");
+    }
+
+    @Test
+    void listsTheRoles() {
+        assertEquals(Optional.of(RoleViews.list(RoleCatalog.standard())), handler.handle(new ListRolesMessage()));
+    }
+
+    @Test
     void forwardsAMoveToTheGame() {
-        create("g1", PLAYERS, TEAMS);
+        create("g1", PLAYERS, ROLES);
 
         assertEquals(Optional.empty(), handler.handle(new MovePlayerMessage("g1", "p1", "b")));
 
@@ -223,8 +300,10 @@ class CommandHandlerTest {
 
     @Test
     void validatesItsArguments() {
-        assertThrows(NullPointerException.class, () -> new CommandHandler(null, TestMaps.catalog()));
-        assertThrows(NullPointerException.class, () -> new CommandHandler(manager, null));
+        RoleCatalog roles = RoleCatalog.standard();
+        assertThrows(NullPointerException.class, () -> new CommandHandler(null, TestMaps.catalog(), roles));
+        assertThrows(NullPointerException.class, () -> new CommandHandler(manager, null, roles));
+        assertThrows(NullPointerException.class, () -> new CommandHandler(manager, TestMaps.catalog(), null));
         assertThrows(NullPointerException.class, () -> handler.handle(null));
     }
 }

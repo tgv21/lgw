@@ -4,22 +4,29 @@ import com.lgw.core.config.ConfigurationValidator;
 import com.lgw.core.config.GameConfiguration;
 import com.lgw.core.config.InvalidConfigurationException;
 import com.lgw.core.domain.GameId;
+import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.game.GameFactory;
-import com.lgw.core.game.TeamAssigner;
+import com.lgw.core.game.RoleAssigner;
 import com.lgw.core.game.event.GameUpdate;
-import com.lgw.core.game.event.MovePlayerEvent;
-import com.lgw.core.map.SpawnAssigner;
 import com.lgw.core.game.event.KillPlayerEvent;
+import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.UseAbilityEvent;
+import com.lgw.core.map.SpawnAssigner;
+import com.lgw.core.role.Ability;
+import com.lgw.core.role.RoleCatalog;
+import com.lgw.core.role.StandardRoles;
 import com.lgw.core.testsupport.Await;
+import com.lgw.core.testsupport.ManualPhaseScheduler;
 import com.lgw.core.testsupport.MutableClock;
-import com.lgw.core.testsupport.TestEngine;
-import com.lgw.core.testsupport.TestMaps;
-import com.lgw.core.testsupport.RecordingGameListener;
 import com.lgw.core.testsupport.RecordingGameListener.Accepted;
 import com.lgw.core.testsupport.RecordingGameListener.Ended;
 import com.lgw.core.testsupport.RecordingGameListener.Started;
+import com.lgw.core.testsupport.RecordingGameListener.Updated;
+import com.lgw.core.testsupport.RecordingGameListener;
+import com.lgw.core.testsupport.TestEngine;
+import com.lgw.core.testsupport.TestMaps;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,11 +51,13 @@ class GameManagerTest {
 
     private RecordingGameListener listener;
     private GameManager manager;
+    private ManualPhaseScheduler scheduler;
 
     @BeforeEach
     void setUp() {
         listener = new RecordingGameListener();
-        manager = TestEngine.gameManager(TestMaps.catalog(), 3, new MutableClock(), listener);
+        scheduler = new ManualPhaseScheduler();
+        manager = TestEngine.gameManager(TestMaps.catalog(), 3, new MutableClock(), listener, scheduler);
     }
 
     @AfterEach
@@ -59,14 +68,14 @@ class GameManagerTest {
     private static GameConfiguration configuration(String gameId, int villagers, int werewolves) {
         List<PlayerId> players = IntStream.rangeClosed(1, villagers + werewolves)
                 .mapToObj(i -> PlayerId.of(gameId + "-p" + i)).toList();
-        Map<Team, Integer> teams = new LinkedHashMap<>();
-        teams.put(Team.VILLAGER, villagers);
-        teams.put(Team.WEREWOLF, werewolves);
-        return new GameConfiguration(GameId.of(gameId), TestMaps.LINE, players, teams);
+        Map<String, Integer> roles = new LinkedHashMap<>();
+        roles.put("villager", villagers);
+        roles.put("werewolf", werewolves);
+        return new GameConfiguration(GameId.of(gameId), TestMaps.LINE, players, roles, 30);
     }
 
     private static List<PlayerId> playersOf(Started started, Team team) {
-        return started.assignments().entrySet().stream()
+        return started.teams().entrySet().stream()
                 .filter(e -> e.getValue() == team).map(Map.Entry::getKey).toList();
     }
 
@@ -81,7 +90,7 @@ class GameManagerTest {
         manager.createGame(configuration("g1", 3, 2));
 
         Started started = listener.awaitStarted(GameId.of("g1"));
-        assertEquals(5, started.assignments().size());
+        assertEquals(5, started.teams().size());
         assertEquals(2, playersOf(started, Team.WEREWOLF).size());
         assertTrue(manager.isRunning(GameId.of("g1")));
         assertEquals(1, manager.runningGameCount());
@@ -94,7 +103,7 @@ class GameManagerTest {
 
         Started started = listener.awaitStarted(GameId.of("g1"));
         assertEquals(TestMaps.LINE, started.start().mapName());
-        assertEquals(started.assignments().keySet(), started.positions().keySet());
+        assertEquals(started.teams().keySet(), started.positions().keySet());
         assertTrue(started.positions().values().stream().allMatch("a"::equals));
     }
 
@@ -102,7 +111,7 @@ class GameManagerTest {
     void routesMovesToTheGame() throws Exception {
         GameId gameId = GameId.of("g1");
         manager.createGame(configuration("g1", 1, 1));
-        PlayerId player = listener.awaitStarted(gameId).assignments().keySet().iterator().next();
+        PlayerId player = listener.awaitStarted(gameId).teams().keySet().iterator().next();
 
         manager.submitEvent(gameId, new MovePlayerEvent(player, "b"));
 
@@ -111,9 +120,53 @@ class GameManagerTest {
     }
 
     @Test
+    void givesEachPlayerARoleAndItsBaseTeam() throws Exception {
+        manager.createGame(configuration("g1", 3, 2));
+
+        Started started = listener.awaitStarted(GameId.of("g1"));
+        assertEquals(2, started.roles().values().stream().filter(StandardRoles.WEREWOLF::equals).count());
+        started.roles().forEach((player, role) -> assertEquals(role.baseTeam(), started.teams().get(player)));
+        assertEquals(Phase.DAY, started.start().phase());
+        assertEquals(Duration.ofSeconds(30), started.start().phaseDuration());
+    }
+
+    @Test
+    void runsTheDayNightCycleOfEveryGame() throws Exception {
+        manager.createGame(configuration("g1", 1, 1));
+        manager.createGame(configuration("g2", 1, 1));
+        scheduler.awaitScheduled(2);
+
+        scheduler.fire();
+
+        assertEquals(new Updated(GameId.of("g1"), List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
+                listener.await(Updated.class, u -> u.gameId().equals(GameId.of("g1"))));
+        assertEquals(new Updated(GameId.of("g2"), List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
+                listener.await(Updated.class, u -> u.gameId().equals(GameId.of("g2"))));
+    }
+
+    @Test
+    void aWerewolfKillsAtNightThroughItsAbility() throws Exception {
+        GameId gameId = GameId.of("g1");
+        manager.createGame(configuration("g1", 1, 1));
+        Started started = listener.awaitStarted(gameId);
+        PlayerId werewolf = playersOf(started, Team.WEREWOLF).getFirst();
+        PlayerId villager = playersOf(started, Team.VILLAGER).getFirst();
+        scheduler.awaitScheduled(1);
+        scheduler.fire();
+        listener.await(Updated.class, u -> u.gameId().equals(gameId));
+
+        manager.submitEvent(gameId, new UseAbilityEvent(werewolf, Ability.NIGHT_KILL, villager));
+
+        Ended ended = listener.awaitEnded(gameId);
+        assertEquals(Team.WEREWOLF, ended.result().winningTeam());
+        Accepted accepted = listener.await(Accepted.class, a -> a.gameId().equals(gameId));
+        assertEquals(List.of(new GameUpdate.PlayerKilled(villager, werewolf)), accepted.updates());
+    }
+
+    @Test
     void refusesAConfigurationWithAnUnknownMap() {
         GameConfiguration configuration = new GameConfiguration(GameId.of("g1"), "atlantis",
-                List.of(PlayerId.of("p1"), PlayerId.of("p2")), Map.of(Team.VILLAGER, 1, Team.WEREWOLF, 1));
+                List.of(PlayerId.of("p1"), PlayerId.of("p2")), Map.of("villager", 1, "werewolf", 1), 30);
 
         InvalidConfigurationException error = assertThrows(InvalidConfigurationException.class,
                 () -> manager.createGame(configuration));
@@ -127,7 +180,7 @@ class GameManagerTest {
         InvalidConfigurationException error = assertThrows(InvalidConfigurationException.class,
                 () -> manager.createGame(configuration("g1", 3, 0)));
 
-        assertEquals("team WEREWOLF must have a positive player count", error.getMessage());
+        assertEquals("role werewolf must have a positive player count", error.getMessage());
         assertFalse(manager.isRunning(GameId.of("g1")));
         assertEquals(0, manager.runningGameCount());
         assertTrue(listener.notifications().isEmpty());
@@ -304,11 +357,12 @@ class GameManagerTest {
 
     @Test
     void validatesItsDependencies() {
-        ConfigurationValidator validator = new ConfigurationValidator(TestMaps.catalog());
-        GameFactory factory = new GameFactory(new TeamAssigner(new Random()), new SpawnAssigner(new Random()),
-                TestMaps.catalog(), new MutableClock());
-        assertThrows(NullPointerException.class, () -> new GameManager(null, factory, listener));
-        assertThrows(NullPointerException.class, () -> new GameManager(validator, null, listener));
-        assertThrows(NullPointerException.class, () -> new GameManager(validator, factory, null));
+        ConfigurationValidator validator = new ConfigurationValidator(TestMaps.catalog(), RoleCatalog.standard());
+        GameFactory factory = new GameFactory(new RoleAssigner(new Random()), new SpawnAssigner(new Random()),
+                TestMaps.catalog(), RoleCatalog.standard(), new MutableClock());
+        assertThrows(NullPointerException.class, () -> new GameManager(null, factory, listener, scheduler));
+        assertThrows(NullPointerException.class, () -> new GameManager(validator, null, listener, scheduler));
+        assertThrows(NullPointerException.class, () -> new GameManager(validator, factory, null, scheduler));
+        assertThrows(NullPointerException.class, () -> new GameManager(validator, factory, listener, null));
     }
 }

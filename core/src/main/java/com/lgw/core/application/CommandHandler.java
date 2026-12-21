@@ -4,10 +4,10 @@ import com.lgw.core.config.GameConfiguration;
 import com.lgw.core.config.InvalidConfigurationException;
 import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.PlayerId;
-import com.lgw.core.domain.Team;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.UseAbilityEvent;
 import com.lgw.core.map.MapCatalog;
 import com.lgw.core.protocol.CreateGameMessage;
 import com.lgw.core.protocol.EventRejectedMessage;
@@ -16,16 +16,18 @@ import com.lgw.core.protocol.GetMapMessage;
 import com.lgw.core.protocol.IncomingMessage;
 import com.lgw.core.protocol.KillPlayerMessage;
 import com.lgw.core.protocol.ListMapsMessage;
+import com.lgw.core.protocol.ListRolesMessage;
 import com.lgw.core.protocol.MapNotFoundMessage;
 import com.lgw.core.protocol.MovePlayerMessage;
 import com.lgw.core.protocol.OutgoingMessage;
+import com.lgw.core.protocol.UseAbilityMessage;
+import com.lgw.core.role.Ability;
+import com.lgw.core.role.RoleCatalog;
 import com.lgw.core.session.GameManager;
 import com.lgw.core.session.UnknownGameException;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -40,10 +42,12 @@ public final class CommandHandler {
 
     private final GameManager gameManager;
     private final MapCatalog maps;
+    private final RoleCatalog roles;
 
-    public CommandHandler(GameManager gameManager, MapCatalog maps) {
+    public CommandHandler(GameManager gameManager, MapCatalog maps, RoleCatalog roles) {
         this.gameManager = Objects.requireNonNull(gameManager, "gameManager");
         this.maps = Objects.requireNonNull(maps, "maps");
+        this.roles = Objects.requireNonNull(roles, "roles");
     }
 
     /**
@@ -57,7 +61,28 @@ public final class CommandHandler {
             case MovePlayerMessage move -> movePlayer(move);
             case ListMapsMessage ignored -> Optional.of(MapViews.list(maps));
             case GetMapMessage get -> getMap(get);
+            case UseAbilityMessage use -> useAbility(use);
+            case ListRolesMessage ignored -> Optional.of(RoleViews.list(roles));
         };
+    }
+
+    private Optional<OutgoingMessage> useAbility(UseAbilityMessage message) {
+        String type = EventTypes.USE_ABILITY;
+        if (isBlank(message.gameId())) {
+            return rejectEvent(message.gameId(), type, "game id is missing");
+        }
+        if (isBlank(message.playerId())) {
+            return rejectEvent(message.gameId(), type, "player id is missing");
+        }
+        if (isBlank(message.ability())) {
+            return rejectEvent(message.gameId(), type, "ability is missing");
+        }
+        Optional<Ability> ability = Ability.fromName(message.ability());
+        if (ability.isEmpty()) {
+            return rejectEvent(message.gameId(), type, "unknown ability: " + message.ability());
+        }
+        PlayerId target = isBlank(message.target()) ? null : PlayerId.of(message.target());
+        return submit(message.gameId(), type, new UseAbilityEvent(PlayerId.of(message.playerId()), ability.get(), target));
     }
 
     private Optional<OutgoingMessage> getMap(GetMapMessage message) {
@@ -118,15 +143,15 @@ public final class CommandHandler {
     }
 
     /**
-     * Maps the raw message to a configuration. Only protocol-level problems (missing id, unknown team
-     * name...) are reported here; game rules are checked by the validator.
+     * Maps the raw message to a configuration. Only protocol-level problems (missing or blank id) are
+     * reported here; game rules (roles, map...) are checked by the validator.
      */
     private static GameConfiguration toConfiguration(CreateGameMessage message) throws InvalidConfigurationException {
         if (isBlank(message.gameId())) {
             throw new InvalidConfigurationException("game id is missing");
         }
         return new GameConfiguration(GameId.of(message.gameId()), message.map(), toPlayers(message.players()),
-                toTeams(message.teams()));
+                message.roles(), message.phaseDurationSeconds());
     }
 
     private static List<PlayerId> toPlayers(List<String> rawPlayers) throws InvalidConfigurationException {
@@ -144,20 +169,6 @@ public final class CommandHandler {
             }
         }
         return players;
-    }
-
-    private static Map<Team, Integer> toTeams(Map<String, Integer> rawTeams) throws InvalidConfigurationException {
-        if (rawTeams == null) {
-            return null;
-        }
-        Map<Team, Integer> teams = new LinkedHashMap<>();
-        for (Map.Entry<String, Integer> entry : rawTeams.entrySet()) {
-            String name = entry.getKey();
-            Team team = Team.fromName(name)
-                    .orElseThrow(() -> new InvalidConfigurationException("unknown team: " + name));
-            teams.put(team, entry.getValue());
-        }
-        return teams;
     }
 
     private static boolean isBlank(String value) {

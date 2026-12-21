@@ -7,7 +7,9 @@ import com.lgw.core.map.MapCatalog;
 import com.lgw.core.protocol.CoreShutdownMessage;
 import com.lgw.core.protocol.MessageCodec;
 import com.lgw.core.session.GameManager;
+import com.lgw.core.role.RoleCatalog;
 import com.lgw.core.testsupport.Await;
+import com.lgw.core.testsupport.ManualPhaseScheduler;
 import com.lgw.core.testsupport.MutableClock;
 import com.lgw.core.testsupport.TestEngine;
 import com.lgw.core.testsupport.TestMaps;
@@ -34,21 +36,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CoreServerIntegrationTest {
 
     private static final List<String> PLAYERS = List.of("p1", "p2", "p3", "p4", "p5");
-    private static final Map<String, Integer> TEAMS = Map.of("VILLAGER", 3, "WEREWOLF", 2);
+    private static final Map<String, Integer> ROLES = Map.of("villager", 3, "werewolf", 2);
     private static final MapCatalog MAPS = TestMaps.bundled();
 
     private GameManager manager;
     private BackendLink link;
     private CoreServer server;
     private MutableClock clock;
+    private ManualPhaseScheduler scheduler;
     private final List<TestBackendClient> clients = new ArrayList<>();
 
     @BeforeEach
     void setUp() throws IOException {
         link = new BackendLink();
         clock = new MutableClock();
-        manager = TestEngine.gameManager(MAPS, 11, clock, new BackendNotifier(link));
-        server = new CoreServer(0, new MessageCodec(), new CommandHandler(manager, MAPS), link);
+        scheduler = new ManualPhaseScheduler();
+        manager = TestEngine.gameManager(MAPS, 11, clock, new BackendNotifier(link), scheduler);
+        server = new CoreServer(0, new MessageCodec(), new CommandHandler(manager, MAPS, RoleCatalog.standard()), link);
         server.start();
     }
 
@@ -73,12 +77,148 @@ class CoreServerIntegrationTest {
 
     private static List<String> playersOf(JsonNode gameCreated, String team) {
         List<String> players = new ArrayList<>();
-        gameCreated.get("assignments").properties().forEach(entry -> {
+        gameCreated.get("teams").properties().forEach(entry -> {
             if (entry.getValue().asText().equals(team)) {
                 players.add(entry.getKey());
             }
         });
         return players;
+    }
+
+    private static List<String> playersWithRole(JsonNode gameCreated, String role) {
+        List<String> players = new ArrayList<>();
+        gameCreated.get("roles").properties().forEach(entry -> {
+            if (entry.getValue().asText().equals(role)) {
+                players.add(entry.getKey());
+            }
+        });
+        return players;
+    }
+
+    @Test
+    void reportsRolesTeamsAndTheDayCycleOnCreation() throws Exception {
+        TestBackendClient backend = connectBackend();
+
+        backend.createGame("g1", "village", PLAYERS, ROLES, 42);
+        JsonNode created = backend.receive("GAME_CREATED");
+
+        assertEquals(3, playersWithRole(created, "villager").size());
+        assertEquals(playersWithRole(created, "werewolf"), playersOf(created, "WEREWOLF"));
+        assertEquals("DAY", created.get("phase").asText());
+        assertEquals(1, created.get("day").asInt());
+        assertEquals(42, created.get("phaseDurationSeconds").asLong());
+        scheduler.awaitScheduled(1);
+        assertEquals(List.of(Duration.ofSeconds(42)), scheduler.periods());
+    }
+
+    @Test
+    void werewolvesWinByKillingAtNight() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "hamlet", List.of("p1", "p2", "p3"), Map.of("villager", 2, "werewolf", 1));
+        JsonNode created = backend.receive("GAME_CREATED");
+        String werewolf = playersWithRole(created, "werewolf").getFirst();
+        List<String> villagers = playersWithRole(created, "villager");
+        scheduler.awaitScheduled(1);
+
+        // The 3 spawn points of the hamlet are distinct: gather everyone at the well, next to all of them.
+        for (String player : List.of("p1", "p2", "p3")) {
+            backend.movePlayer("g1", player, "well");
+            assertEquals("well", backend.receive("PLAYER_MOVED").get("to").asText());
+        }
+
+        backend.useAbility("g1", werewolf, "NIGHT_KILL", villagers.get(0));
+        JsonNode rejected = backend.receive("EVENT_REJECTED");
+        assertEquals("USE_ABILITY", rejected.get("eventType").asText());
+        assertEquals("NIGHT_KILL can only be used during the night", rejected.get("reason").asText());
+
+        scheduler.fire();
+        JsonNode night = backend.receive("PHASE_CHANGED");
+        assertEquals("g1", night.get("gameId").asText());
+        assertEquals("NIGHT", night.get("phase").asText());
+        assertEquals(1, night.get("day").asInt());
+
+        backend.useAbility("g1", villagers.get(0), "NIGHT_KILL", werewolf);
+        assertEquals("role villager cannot use NIGHT_KILL", backend.receive("EVENT_REJECTED").get("reason").asText());
+
+        backend.useAbility("g1", werewolf, "NIGHT_KILL", villagers.get(0));
+        JsonNode firstKill = backend.receive("PLAYER_KILLED");
+        assertEquals(villagers.get(0), firstKill.get("playerId").asText());
+        assertEquals(werewolf, firstKill.get("killerId").asText());
+
+        backend.useAbility("g1", werewolf, "NIGHT_KILL", villagers.get(1));
+        assertEquals("NIGHT_KILL already used (limit: 1 per phase)",
+                backend.receive("EVENT_REJECTED").get("reason").asText());
+
+        scheduler.fire();
+        assertEquals("DAY", backend.receive("PHASE_CHANGED").get("phase").asText());
+        scheduler.fire();
+        JsonNode secondNight = backend.receive("PHASE_CHANGED");
+        assertEquals("NIGHT", secondNight.get("phase").asText());
+        assertEquals(2, secondNight.get("day").asInt());
+
+        backend.useAbility("g1", werewolf, "NIGHT_KILL", villagers.get(1));
+        JsonNode secondKill = backend.receive("PLAYER_KILLED");
+        assertEquals(villagers.get(1), secondKill.get("playerId").asText());
+        assertEquals(werewolf, secondKill.get("killerId").asText());
+
+        JsonNode ended = backend.receive("GAME_ENDED");
+        assertEquals("WEREWOLF", ended.get("winningTeam").asText());
+        Await.until("phase cycle cancelled", () -> scheduler.activeCount() == 0);
+    }
+
+    @Test
+    void anAdministrativeKillHasNoKiller() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "village", PLAYERS, ROLES);
+        backend.receive("GAME_CREATED");
+
+        backend.killPlayer("g1", "p1");
+
+        assertTrue(backend.receive("PLAYER_KILLED").get("killerId").isNull());
+    }
+
+    @Test
+    void rejectsAnUnknownAbility() throws Exception {
+        TestBackendClient backend = connectBackend();
+
+        backend.useAbility("g1", "p1", "FLY", "p2");
+
+        JsonNode rejected = backend.receive("EVENT_REJECTED");
+        assertEquals("USE_ABILITY", rejected.get("eventType").asText());
+        assertEquals("unknown ability: FLY", rejected.get("reason").asText());
+    }
+
+    @Test
+    void listsTheRoles() throws Exception {
+        TestBackendClient backend = connectBackend();
+
+        backend.listRoles();
+
+        JsonNode roles = backend.receive("ROLE_LIST").get("roles");
+        assertEquals(2, roles.size());
+        assertEquals("villager", roles.get(0).get("name").asText());
+        assertEquals("VILLAGER", roles.get(0).get("baseTeam").asText());
+        assertEquals(0, roles.get(0).get("abilities").size());
+        assertEquals("werewolf", roles.get(1).get("name").asText());
+        assertEquals("WEREWOLF", roles.get(1).get("baseTeam").asText());
+        assertEquals("NIGHT_KILL", roles.get(1).get("abilities").get(0).get("name").asText());
+        assertFalse(roles.get(1).get("abilities").get(0).get("description").asText().isBlank());
+    }
+
+    @Test
+    void rejectsAGameWithAnUnknownRoleOrNoPhaseDuration() throws Exception {
+        TestBackendClient backend = connectBackend();
+
+        backend.createGame("g1", "village", PLAYERS, Map.of("villager", 3, "vampire", 2));
+        assertEquals("unknown role: vampire", backend.receive("GAME_REJECTED").get("reason").asText());
+
+        backend.createGame("g1", "village", PLAYERS, ROLES, 0);
+        assertEquals("phase duration must be strictly positive",
+                backend.receive("GAME_REJECTED").get("reason").asText());
+
+        backend.sendLine("{\"type\":\"CREATE_GAME\",\"gameId\":\"g1\",\"map\":\"village\","
+                + "\"players\":[\"p1\",\"p2\"],\"roles\":{\"villager\":1,\"werewolf\":1}}");
+        assertEquals("phase duration is missing", backend.receive("GAME_REJECTED").get("reason").asText());
     }
 
     @Test
@@ -90,10 +230,10 @@ class CoreServerIntegrationTest {
     void playsAWholeGame() throws Exception {
         TestBackendClient backend = connectBackend();
 
-        backend.createGame("g1", "village", PLAYERS, TEAMS);
+        backend.createGame("g1", "village", PLAYERS, ROLES);
         JsonNode created = backend.receive("GAME_CREATED");
         assertEquals("g1", created.get("gameId").asText());
-        assertEquals(5, created.get("assignments").size());
+        assertEquals(5, created.get("teams").size());
         List<String> villagers = playersOf(created, "VILLAGER");
         List<String> werewolves = playersOf(created, "WEREWOLF");
         assertEquals(3, villagers.size());
@@ -130,7 +270,7 @@ class CoreServerIntegrationTest {
     @Test
     void movesAPlayerOnTheMap() throws Exception {
         TestBackendClient backend = connectBackend();
-        backend.createGame("g1", "village", PLAYERS, TEAMS);
+        backend.createGame("g1", "village", PLAYERS, ROLES);
         JsonNode created = backend.receive("GAME_CREATED");
         assertEquals("village", created.get("map").asText());
         assertEquals(5, created.get("positions").size());
@@ -180,11 +320,11 @@ class CoreServerIntegrationTest {
     void refusesAnIllegalConfiguration() throws Exception {
         TestBackendClient backend = connectBackend();
 
-        backend.createGame("g1", "village", PLAYERS, Map.of("VILLAGER", 3, "WEREWOLF", 1));
+        backend.createGame("g1", "village", PLAYERS, Map.of("villager", 3, "werewolf", 1));
 
         JsonNode rejected = backend.receive("GAME_REJECTED");
         assertEquals("g1", rejected.get("gameId").asText());
-        assertEquals("team composition accounts for 4 players but 5 players were provided",
+        assertEquals("role composition accounts for 4 players but 5 players were provided",
                 rejected.get("reason").asText());
         assertEquals(0, manager.runningGameCount());
     }
@@ -199,7 +339,7 @@ class CoreServerIntegrationTest {
         backend.sendLine("{\"type\":\"TELEPORT\"}");
         backend.receive("ERROR");
 
-        backend.createGame("g1", "village", PLAYERS, TEAMS);
+        backend.createGame("g1", "village", PLAYERS, ROLES);
         backend.receive("GAME_CREATED");
     }
 
@@ -209,7 +349,7 @@ class CoreServerIntegrationTest {
 
         backend.sendLine("");
         backend.sendLine("   ");
-        backend.createGame("g1", "village", PLAYERS, TEAMS);
+        backend.createGame("g1", "village", PLAYERS, ROLES);
 
         backend.receive("GAME_CREATED");
     }
@@ -223,7 +363,7 @@ class CoreServerIntegrationTest {
         assertEquals(CoreServer.ALREADY_CONNECTED, intruder.receive("ERROR").get("reason").asText());
         assertTrue(intruder.isClosedByPeer());
         // The legitimate backend is unaffected.
-        backend.createGame("g1", "village", PLAYERS, TEAMS);
+        backend.createGame("g1", "village", PLAYERS, ROLES);
         backend.receive("GAME_CREATED");
     }
 
@@ -235,14 +375,14 @@ class CoreServerIntegrationTest {
 
         TestBackendClient second = connectBackend();
 
-        second.createGame("g1", "village", PLAYERS, TEAMS);
+        second.createGame("g1", "village", PLAYERS, ROLES);
         second.receive("GAME_CREATED");
     }
 
     @Test
     void gamesKeepRunningWhileNoBackendIsConnected() throws Exception {
         TestBackendClient first = connectBackend();
-        first.createGame("g1", "village", PLAYERS, TEAMS);
+        first.createGame("g1", "village", PLAYERS, ROLES);
         first.receive("GAME_CREATED");
         first.close();
         Await.until("backend detached", () -> !server.hasBackend());
@@ -259,7 +399,7 @@ class CoreServerIntegrationTest {
         TestBackendClient backend = connectBackend();
         int gameCount = 10;
         for (int i = 0; i < gameCount; i++) {
-            backend.createGame("game" + i, "village", List.of("a" + i, "b" + i), Map.of("VILLAGER", 1, "WEREWOLF", 1));
+            backend.createGame("game" + i, "village", List.of("a" + i, "b" + i), Map.of("villager", 1, "werewolf", 1));
         }
         List<String> created = new ArrayList<>();
         for (int i = 0; i < gameCount; i++) {
@@ -323,7 +463,7 @@ class CoreServerIntegrationTest {
     void failsToStartOnABusyPort() throws Exception {
         try (ServerSocket busy = new ServerSocket(0);
              CoreServer other = new CoreServer(busy.getLocalPort(), new MessageCodec(),
-                     new CommandHandler(manager, MAPS), new BackendLink())) {
+                     new CommandHandler(manager, MAPS, RoleCatalog.standard()), new BackendLink())) {
             assertThrows(IOException.class, other::start);
         }
     }
@@ -360,7 +500,7 @@ class CoreServerIntegrationTest {
 
     @Test
     void cannotAwaitANeverStartedServer() throws IOException {
-        try (CoreServer notStarted = new CoreServer(0, new MessageCodec(), new CommandHandler(manager, MAPS),
+        try (CoreServer notStarted = new CoreServer(0, new MessageCodec(), new CommandHandler(manager, MAPS, RoleCatalog.standard()),
                 new BackendLink())) {
             assertThrows(IllegalStateException.class, notStarted::awaitTermination);
         }
@@ -374,7 +514,7 @@ class CoreServerIntegrationTest {
     @Test
     void rejectsInvalidSettings() {
         MessageCodec codec = new MessageCodec();
-        CommandHandler handler = new CommandHandler(manager, MAPS);
+        CommandHandler handler = new CommandHandler(manager, MAPS, RoleCatalog.standard());
         assertThrows(IllegalArgumentException.class, () -> new CoreServer(-1, codec, handler, link));
         assertThrows(IllegalArgumentException.class, () -> new CoreServer(65536, codec, handler, link));
         assertThrows(NullPointerException.class, () -> new CoreServer(0, null, handler, link));
@@ -384,7 +524,7 @@ class CoreServerIntegrationTest {
 
     @Test
     void reportsNoPortBeforeStart() throws IOException {
-        try (CoreServer notStarted = new CoreServer(0, new MessageCodec(), new CommandHandler(manager, MAPS),
+        try (CoreServer notStarted = new CoreServer(0, new MessageCodec(), new CommandHandler(manager, MAPS, RoleCatalog.standard()),
                 new BackendLink())) {
             assertThrows(IllegalStateException.class, notStarted::port);
         }

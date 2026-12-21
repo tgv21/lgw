@@ -4,7 +4,10 @@ import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.map.MapCatalog;
 import com.lgw.core.map.MapDefinition;
+import com.lgw.core.role.Role;
+import com.lgw.core.role.RoleCatalog;
 
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -18,9 +21,11 @@ import java.util.Set;
  * <ul>
  *   <li>a game id is provided;</li>
  *   <li>at least one player, no missing id, no duplicate id;</li>
- *   <li>every team of the composition has a strictly positive player count;</li>
- *   <li>at least {@value #MIN_TEAMS} different teams (otherwise the game would already be over);</li>
+ *   <li>every role of the composition exists and has a strictly positive player count;</li>
+ *   <li>the base teams of the roles cover at least {@value #MIN_TEAMS} teams (otherwise the game would
+ *       already be over);</li>
  *   <li>the composition accounts for exactly as many players as provided;</li>
+ *   <li>the phase duration is strictly positive;</li>
  *   <li>the map set exists and has spawn points for this number of players.</li>
  * </ul>
  */
@@ -29,9 +34,11 @@ public final class ConfigurationValidator {
     public static final int MIN_TEAMS = 2;
 
     private final MapCatalog maps;
+    private final RoleCatalog roles;
 
-    public ConfigurationValidator(MapCatalog maps) {
+    public ConfigurationValidator(MapCatalog maps, RoleCatalog roles) {
         this.maps = Objects.requireNonNull(maps, "maps");
+        this.roles = Objects.requireNonNull(roles, "roles");
     }
 
     public void validate(GameConfiguration configuration) throws InvalidConfigurationException {
@@ -42,25 +49,14 @@ public final class ConfigurationValidator {
             throw new InvalidConfigurationException("game id is missing");
         }
         validatePlayers(configuration.players());
-        int composedPlayers = validateComposition(configuration.teamComposition());
+        int composedPlayers = validateComposition(configuration.roleComposition());
         int providedPlayers = configuration.players().size();
         if (composedPlayers != providedPlayers) {
-            throw new InvalidConfigurationException("team composition accounts for " + composedPlayers
+            throw new InvalidConfigurationException("role composition accounts for " + composedPlayers
                     + " players but " + providedPlayers + " players were provided");
         }
+        validatePhaseDuration(configuration.phaseDurationSeconds());
         validateMap(configuration.mapName(), providedPlayers);
-    }
-
-    private void validateMap(String mapName, int playerCount) throws InvalidConfigurationException {
-        if (mapName == null || mapName.isBlank()) {
-            throw new InvalidConfigurationException("map is missing");
-        }
-        MapDefinition map = maps.find(mapName)
-                .orElseThrow(() -> new InvalidConfigurationException("unknown map: " + mapName));
-        if (!map.supports(playerCount)) {
-            throw new InvalidConfigurationException("map " + mapName + " does not support " + playerCount
-                    + " players (supported: " + map.supportedPlayerCounts() + ")");
-        }
     }
 
     private static void validatePlayers(List<PlayerId> players) throws InvalidConfigurationException {
@@ -81,25 +77,50 @@ public final class ConfigurationValidator {
     /**
      * @return the total number of players described by the composition
      */
-    private static int validateComposition(Map<Team, Integer> composition) throws InvalidConfigurationException {
+    private int validateComposition(Map<String, Integer> composition) throws InvalidConfigurationException {
         if (composition == null || composition.isEmpty()) {
-            throw new InvalidConfigurationException("team composition is empty");
+            throw new InvalidConfigurationException("role composition is empty");
         }
         int total = 0;
-        for (Map.Entry<Team, Integer> entry : composition.entrySet()) {
-            if (entry.getKey() == null) {
-                throw new InvalidConfigurationException("team composition contains a missing team");
+        Set<Team> baseTeams = EnumSet.noneOf(Team.class);
+        for (Map.Entry<String, Integer> entry : composition.entrySet()) {
+            String name = entry.getKey();
+            if (name == null) {
+                throw new InvalidConfigurationException("role composition contains a missing role");
             }
+            Role role = roles.find(name)
+                    .orElseThrow(() -> new InvalidConfigurationException("unknown role: " + name));
             Integer count = entry.getValue();
             if (count == null || count <= 0) {
-                throw new InvalidConfigurationException(
-                        "team " + entry.getKey() + " must have a positive player count");
+                throw new InvalidConfigurationException("role " + name + " must have a positive player count");
             }
+            baseTeams.add(role.baseTeam());
             total += count;
         }
-        if (composition.size() < MIN_TEAMS) {
+        if (baseTeams.size() < MIN_TEAMS) {
             throw new InvalidConfigurationException("at least " + MIN_TEAMS + " teams are required");
         }
         return total;
+    }
+
+    private static void validatePhaseDuration(Integer seconds) throws InvalidConfigurationException {
+        if (seconds == null) {
+            throw new InvalidConfigurationException("phase duration is missing");
+        }
+        if (seconds <= 0) {
+            throw new InvalidConfigurationException("phase duration must be strictly positive");
+        }
+    }
+
+    private void validateMap(String mapName, int playerCount) throws InvalidConfigurationException {
+        if (mapName == null || mapName.isBlank()) {
+            throw new InvalidConfigurationException("map is missing");
+        }
+        MapDefinition map = maps.find(mapName)
+                .orElseThrow(() -> new InvalidConfigurationException("unknown map: " + mapName));
+        if (!map.supports(playerCount)) {
+            throw new InvalidConfigurationException("map " + mapName + " does not support " + playerCount
+                    + " players (supported: " + map.supportedPlayerCounts() + ")");
+        }
     }
 }

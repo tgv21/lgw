@@ -1,6 +1,7 @@
 package com.lgw.core.session;
 
 import com.lgw.core.domain.GameId;
+import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.game.Game;
@@ -10,16 +11,23 @@ import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.UseAbilityEvent;
+import com.lgw.core.role.Ability;
+import com.lgw.core.role.Role;
+import com.lgw.core.role.StandardRoles;
 import com.lgw.core.testsupport.Await;
+import com.lgw.core.testsupport.ManualPhaseScheduler;
 import com.lgw.core.testsupport.MutableClock;
-import com.lgw.core.testsupport.RecordingGameListener;
-import com.lgw.core.testsupport.TestLoggingConfiguration;
-import com.lgw.core.testsupport.TestMaps;
 import com.lgw.core.testsupport.RecordingGameListener.Accepted;
 import com.lgw.core.testsupport.RecordingGameListener.Ended;
 import com.lgw.core.testsupport.RecordingGameListener.Notification;
 import com.lgw.core.testsupport.RecordingGameListener.Rejected;
 import com.lgw.core.testsupport.RecordingGameListener.Started;
+import com.lgw.core.testsupport.RecordingGameListener.Updated;
+import com.lgw.core.testsupport.RecordingGameListener;
+import com.lgw.core.testsupport.TestGames;
+import com.lgw.core.testsupport.TestLoggingConfiguration;
+import com.lgw.core.testsupport.TestMaps;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +60,7 @@ class GameSessionTest {
     private RecordingGameListener listener;
     private AtomicReference<GameSession> terminated;
     private CountDownLatch terminationLatch;
+    private ManualPhaseScheduler scheduler;
     private GameSession session;
 
     @BeforeEach
@@ -59,6 +68,7 @@ class GameSessionTest {
         listener = new RecordingGameListener();
         terminated = new AtomicReference<>();
         terminationLatch = new CountDownLatch(1);
+        scheduler = new ManualPhaseScheduler();
         session = newSession(listener);
     }
 
@@ -69,24 +79,22 @@ class GameSessionTest {
     }
 
     private GameSession newSession(com.lgw.core.session.GameListener gameListener) {
-        Map<PlayerId, Team> assignments = new LinkedHashMap<>();
-        assignments.put(V1, Team.VILLAGER);
-        assignments.put(V2, Team.VILLAGER);
-        assignments.put(W1, Team.WEREWOLF);
-        return new GameSession(newGame(assignments), gameListener, s -> {
+        Map<PlayerId, Role> roles = new LinkedHashMap<>();
+        roles.put(V1, StandardRoles.VILLAGER);
+        roles.put(V2, StandardRoles.VILLAGER);
+        roles.put(W1, StandardRoles.WEREWOLF);
+        return new GameSession(newGame(roles), gameListener, s -> {
             terminated.set(s);
             terminationLatch.countDown();
-        });
+        }, scheduler);
     }
 
-    private static Game newGame(Map<PlayerId, Team> assignments) {
-        Map<PlayerId, String> positions = new LinkedHashMap<>();
-        assignments.keySet().forEach(player -> positions.put(player, "a"));
-        return new Game(GAME_ID, assignments, TestMaps.line(), positions, new MutableClock());
+    private static Game newGame(Map<PlayerId, Role> roles) {
+        return TestGames.game(GAME_ID, roles, new MutableClock());
     }
 
     private static Accepted killed(PlayerId target) {
-        return new Accepted(GAME_ID, kill(target), List.of(new GameUpdate.PlayerKilled(target)));
+        return new Accepted(GAME_ID, kill(target), List.of(new GameUpdate.PlayerKilled(target, null)));
     }
 
     private static GameEvent kill(PlayerId target) {
@@ -98,7 +106,8 @@ class GameSessionTest {
         session.start();
 
         Started started = listener.awaitStarted(GAME_ID);
-        assertEquals(Map.of(V1, Team.VILLAGER, V2, Team.VILLAGER, W1, Team.WEREWOLF), started.assignments());
+        assertEquals(Map.of(V1, Team.VILLAGER, V2, Team.VILLAGER, W1, Team.WEREWOLF), started.teams());
+        assertEquals(StandardRoles.WEREWOLF, started.roles().get(W1));
         assertEquals(Map.of(V1, "a", V2, "a", W1, "a"), started.positions());
         assertEquals(TestMaps.LINE, started.start().mapName());
         assertInstanceOf(Started.class, listener.notificationsOf(GAME_ID).getFirst());
@@ -139,6 +148,71 @@ class GameSessionTest {
     }
 
     @Test
+    void schedulesTheDayNightCycleWithThePhaseDurationOfTheGame() {
+        session.start();
+        listener.awaitStarted(GAME_ID);
+
+        scheduler.awaitScheduled(1);
+        assertEquals(List.of(TestGames.PHASE), scheduler.periods());
+        assertEquals(1, scheduler.activeCount());
+    }
+
+    @Test
+    void switchesBetweenDayAndNightOnEachTick() {
+        session.start();
+        scheduler.awaitScheduled(1);
+
+        scheduler.fire();
+        scheduler.fire();
+
+        List<Notification> notifications = listener.awaitCount(GAME_ID, 3);
+        assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1))), notifications.get(1));
+        assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.PhaseChanged(Phase.DAY, 2))), notifications.get(2));
+    }
+
+    @Test
+    void appliesAbilitiesAccordingToThePhase() {
+        session.start();
+        scheduler.awaitScheduled(1);
+        UseAbilityEvent nightKill = new UseAbilityEvent(W1, Ability.NIGHT_KILL, V1);
+
+        session.submit(nightKill);
+        scheduler.fire();
+        session.submit(nightKill);
+
+        List<Notification> notifications = listener.awaitCount(GAME_ID, 4);
+        assertEquals(new Rejected(GAME_ID, nightKill, "NIGHT_KILL can only be used during the night"),
+                notifications.get(1));
+        assertInstanceOf(Updated.class, notifications.get(2));
+        assertEquals(new Accepted(GAME_ID, nightKill, List.of(new GameUpdate.PlayerKilled(V1, W1))),
+                notifications.get(3));
+    }
+
+    @Test
+    void stopsTheCycleWhenTheGameEnds() throws InterruptedException {
+        session.start();
+        scheduler.awaitScheduled(1);
+
+        session.submit(kill(W1));
+        session.awaitTermination(TIMEOUT);
+
+        assertEquals(0, scheduler.activeCount());
+        scheduler.fire();
+        assertTrue(listener.notificationsOf(GAME_ID).stream().noneMatch(Updated.class::isInstance));
+    }
+
+    @Test
+    void stopsTheCycleWhenStopped() throws InterruptedException {
+        session.start();
+        scheduler.awaitScheduled(1);
+
+        session.stop();
+        session.awaitTermination(TIMEOUT);
+
+        assertEquals(0, scheduler.activeCount());
+    }
+
+    @Test
     void endsAndDestroysItsThreadWhenOneTeamIsLeft() throws InterruptedException {
         session.start();
         session.submit(kill(W1));
@@ -150,6 +224,24 @@ class GameSessionTest {
         assertTrue(terminationLatch.await(5, java.util.concurrent.TimeUnit.SECONDS));
         assertSame(session, terminated.get());
         assertFalse(Await.threadAlive("game-" + GAME_ID));
+    }
+
+    @Test
+    void aChangeOfTeamOutsideAnEventEndsTheGameAtTheNextPhaseTick() throws InterruptedException {
+        Game game = newGame(Map.of(V1, StandardRoles.VILLAGER, W1, StandardRoles.WEREWOLF));
+        game.player(V1).orElseThrow().changeTeam(Team.WEREWOLF);
+        RecordingGameListener ownListener = new RecordingGameListener();
+        GameSession teamSession = new GameSession(game, ownListener, s -> { }, scheduler);
+        teamSession.start();
+        scheduler.awaitScheduled(1);
+        assertTrue(teamSession.isRunning(), "nothing checks the teams before the first tick");
+
+        scheduler.fire();
+
+        assertEquals(Team.WEREWOLF, ownListener.awaitEnded(GAME_ID).result().winningTeam());
+        assertTrue(teamSession.awaitTermination(TIMEOUT));
+        assertTrue(ownListener.notificationsOf(GAME_ID).stream().noneMatch(Updated.class::isInstance),
+                "no phase change once the game is over");
     }
 
     @Test
@@ -257,6 +349,11 @@ class GameSessionTest {
             }
 
             @Override
+            public void onGameUpdated(GameId gameId, List<GameUpdate> updates) {
+                throw new IllegalStateException("boom");
+            }
+
+            @Override
             public void onGameEnded(GameResult result) {
                 recorder.onGameEnded(result);
             }
@@ -264,6 +361,8 @@ class GameSessionTest {
         session = newSession(failing);
 
         session.start();
+        scheduler.awaitScheduled(1);
+        scheduler.fire();
         session.submit(kill(V1));
         session.submit(kill(W1));
 
@@ -290,10 +389,11 @@ class GameSessionTest {
 
     @Test
     void validatesItsArguments() {
-        Game game = newGame(Map.of(V1, Team.VILLAGER, W1, Team.WEREWOLF));
-        assertThrows(NullPointerException.class, () -> new GameSession(null, listener, s -> { }));
-        assertThrows(NullPointerException.class, () -> new GameSession(game, null, s -> { }));
-        assertThrows(NullPointerException.class, () -> new GameSession(game, listener, null));
+        Game game = newGame(Map.of(V1, StandardRoles.VILLAGER, W1, StandardRoles.WEREWOLF));
+        assertThrows(NullPointerException.class, () -> new GameSession(null, listener, s -> { }, scheduler));
+        assertThrows(NullPointerException.class, () -> new GameSession(game, null, s -> { }, scheduler));
+        assertThrows(NullPointerException.class, () -> new GameSession(game, listener, null, scheduler));
+        assertThrows(NullPointerException.class, () -> new GameSession(game, listener, s -> { }, null));
         assertThrows(NullPointerException.class, () -> session.submit(null));
     }
 

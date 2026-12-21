@@ -7,6 +7,7 @@ import com.lgw.core.game.GameResult;
 import com.lgw.core.game.GameStart;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
+import com.lgw.core.role.Role;
 import com.lgw.core.session.GameListener;
 
 import java.time.Duration;
@@ -31,8 +32,12 @@ public final class RecordingGameListener implements GameListener {
             return start.gameId();
         }
 
-        public Map<PlayerId, Team> assignments() {
-            return start.assignments();
+        public Map<PlayerId, Team> teams() {
+            return start.teams();
+        }
+
+        public Map<PlayerId, Role> roles() {
+            return start.roles();
         }
 
         public Map<PlayerId, String> positions() {
@@ -41,6 +46,9 @@ public final class RecordingGameListener implements GameListener {
     }
 
     public record Accepted(GameId gameId, GameEvent event, List<GameUpdate> updates) implements Notification {
+    }
+
+    public record Updated(GameId gameId, List<GameUpdate> updates) implements Notification {
     }
 
     public record Rejected(GameId gameId, GameEvent event, String reason) implements Notification {
@@ -68,6 +76,11 @@ public final class RecordingGameListener implements GameListener {
     @Override
     public void onEventRejected(GameId gameId, GameEvent event, String reason) {
         record(new Rejected(gameId, event, reason));
+    }
+
+    @Override
+    public void onGameUpdated(GameId gameId, List<GameUpdate> updates) {
+        record(new Updated(gameId, updates));
     }
 
     @Override

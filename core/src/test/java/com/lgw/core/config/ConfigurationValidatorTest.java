@@ -3,6 +3,9 @@ package com.lgw.core.config;
 import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
+import com.lgw.core.role.Role;
+import com.lgw.core.role.RoleCatalog;
+import com.lgw.core.role.StandardRoles;
 import com.lgw.core.testsupport.TestMaps;
 import org.junit.jupiter.api.Test;
 
@@ -19,17 +22,25 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ConfigurationValidatorTest {
 
-    private final ConfigurationValidator validator = new ConfigurationValidator(TestMaps.catalog());
+    private static final GameId G1 = GameId.of("g1");
+    private static final int PHASE = 30;
+
+    private final ConfigurationValidator validator =
+            new ConfigurationValidator(TestMaps.catalog(), RoleCatalog.standard());
 
     private static List<PlayerId> players(int count) {
         return IntStream.rangeClosed(1, count).mapToObj(i -> PlayerId.of("p" + i)).toList();
     }
 
-    private static Map<Team, Integer> teams(int villagers, int werewolves) {
-        Map<Team, Integer> teams = new LinkedHashMap<>();
-        teams.put(Team.VILLAGER, villagers);
-        teams.put(Team.WEREWOLF, werewolves);
-        return teams;
+    private static Map<String, Integer> roles(int villagers, int werewolves) {
+        Map<String, Integer> roles = new LinkedHashMap<>();
+        roles.put("villager", villagers);
+        roles.put("werewolf", werewolves);
+        return roles;
+    }
+
+    private static GameConfiguration config(List<PlayerId> players, Map<String, Integer> roles) {
+        return new GameConfiguration(G1, "line", players, roles, PHASE);
     }
 
     private void assertRejected(GameConfiguration configuration, String expectedReason) {
@@ -40,12 +51,17 @@ class ConfigurationValidatorTest {
 
     @Test
     void acceptsTheReferenceConfiguration() {
-        assertDoesNotThrow(() -> validator.validate(new GameConfiguration(GameId.of("g1"), "line", players(5), teams(3, 2))));
+        assertDoesNotThrow(() -> validator.validate(config(players(5), roles(3, 2))));
     }
 
     @Test
     void acceptsTheSmallestPossibleGame() {
-        assertDoesNotThrow(() -> validator.validate(new GameConfiguration(GameId.of("g1"), "line", players(2), teams(1, 1))));
+        assertDoesNotThrow(() -> validator.validate(config(players(2), roles(1, 1))));
+    }
+
+    @Test
+    void acceptsAOneSecondPhase() {
+        assertDoesNotThrow(() -> validator.validate(new GameConfiguration(G1, "line", players(2), roles(1, 1), 1)));
     }
 
     @Test
@@ -55,115 +71,123 @@ class ConfigurationValidatorTest {
 
     @Test
     void rejectsMissingGameId() {
-        assertRejected(new GameConfiguration(null, "line", players(5), teams(3, 2)), "game id is missing");
+        assertRejected(new GameConfiguration(null, "line", players(5), roles(3, 2), PHASE), "game id is missing");
     }
 
     @Test
-    void rejectsMissingPlayerList() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", null, teams(3, 2)), "player list is empty");
-    }
-
-    @Test
-    void rejectsEmptyPlayerList() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", List.of(), teams(3, 2)), "player list is empty");
+    void rejectsMissingOrEmptyPlayerList() {
+        assertRejected(config(null, roles(3, 2)), "player list is empty");
+        assertRejected(config(List.of(), roles(3, 2)), "player list is empty");
     }
 
     @Test
     void rejectsMissingPlayerId() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", Arrays.asList(PlayerId.of("p1"), null), teams(1, 1)),
-                "player list contains a missing id");
+        assertRejected(config(Arrays.asList(PlayerId.of("p1"), null), roles(1, 1)), "player list contains a missing id");
     }
 
     @Test
     void rejectsDuplicatePlayers() {
-        List<PlayerId> players = List.of(PlayerId.of("p1"), PlayerId.of("p2"), PlayerId.of("p1"));
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", players, teams(2, 1)), "duplicate player id: p1");
+        assertRejected(config(List.of(PlayerId.of("p1"), PlayerId.of("p2"), PlayerId.of("p1")), roles(2, 1)),
+                "duplicate player id: p1");
     }
 
     @Test
-    void rejectsMissingComposition() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", players(2), null), "team composition is empty");
+    void rejectsMissingOrEmptyComposition() {
+        assertRejected(config(players(2), null), "role composition is empty");
+        assertRejected(config(players(2), Map.of()), "role composition is empty");
     }
 
     @Test
-    void rejectsEmptyComposition() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", players(2), Map.of()), "team composition is empty");
+    void rejectsMissingRoleName() {
+        Map<String, Integer> roles = new HashMap<>();
+        roles.put(null, 1);
+        roles.put("werewolf", 1);
+        assertRejected(config(players(2), roles), "role composition contains a missing role");
     }
 
     @Test
-    void rejectsMissingTeam() {
-        Map<Team, Integer> teams = new HashMap<>();
-        teams.put(null, 1);
-        teams.put(Team.WEREWOLF, 1);
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", players(2), teams),
-                "team composition contains a missing team");
+    void rejectsUnknownRoles() {
+        assertRejected(config(players(2), Map.of("villager", 1, "witch", 1)), "unknown role: witch");
+        assertRejected(config(players(2), Map.of("VILLAGER", 1, "werewolf", 1)), "unknown role: VILLAGER");
     }
 
     @Test
-    void rejectsZeroCount() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", players(2), teams(2, 0)),
-                "team WEREWOLF must have a positive player count");
+    void rejectsNonPositiveOrMissingCounts() {
+        assertRejected(config(players(2), roles(2, 0)), "role werewolf must have a positive player count");
+        assertRejected(config(players(2), roles(-1, 3)), "role villager must have a positive player count");
+        Map<String, Integer> roles = new HashMap<>();
+        roles.put("villager", null);
+        roles.put("werewolf", 1);
+        assertRejected(config(players(2), roles), "role villager must have a positive player count");
     }
 
     @Test
-    void rejectsNegativeCount() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", players(2), teams(-1, 3)),
-                "team VILLAGER must have a positive player count");
+    void rejectsACompositionWithASingleBaseTeam() {
+        assertRejected(config(players(3), Map.of("villager", 3)), "at least 2 teams are required");
     }
 
     @Test
-    void rejectsMissingCount() {
-        Map<Team, Integer> teams = new HashMap<>();
-        teams.put(Team.VILLAGER, null);
-        teams.put(Team.WEREWOLF, 1);
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", players(2), teams),
-                "team VILLAGER must have a positive player count");
+    void countsTeamsFromTheBaseTeamsOfTheRoles() {
+        // Two different roles of the same base team still make a single team.
+        Role seer = new Role("seer", Team.VILLAGER, List.of());
+        ConfigurationValidator withSeer = new ConfigurationValidator(TestMaps.catalog(),
+                RoleCatalog.of(List.of(StandardRoles.VILLAGER, StandardRoles.WEREWOLF, seer)));
+
+        InvalidConfigurationException error = assertThrows(InvalidConfigurationException.class,
+                () -> withSeer.validate(config(players(3), Map.of("villager", 2, "seer", 1))));
+        assertEquals("at least 2 teams are required", error.getMessage());
+        assertDoesNotThrow(() -> withSeer.validate(config(players(3), Map.of("seer", 1, "werewolf", 2))));
     }
 
     @Test
-    void rejectsSingleTeamBecauseTheGameWouldAlreadyBeOver() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", players(3), Map.of(Team.VILLAGER, 3)),
-                "at least 2 teams are required");
+    void rejectsCompositionsThatDoNotMatchThePlayers() {
+        assertRejected(config(players(5), roles(2, 2)),
+                "role composition accounts for 4 players but 5 players were provided");
+        assertRejected(config(players(5), roles(4, 2)),
+                "role composition accounts for 6 players but 5 players were provided");
     }
 
     @Test
-    void rejectsCompositionWithTooFewSlots() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", players(5), teams(2, 2)),
-                "team composition accounts for 4 players but 5 players were provided");
+    void rejectsMissingPhaseDuration() {
+        assertRejected(new GameConfiguration(G1, "line", players(2), roles(1, 1), null), "phase duration is missing");
     }
 
     @Test
-    void rejectsCompositionWithTooManySlots() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", players(5), teams(4, 2)),
-                "team composition accounts for 6 players but 5 players were provided");
+    void rejectsNonPositivePhaseDurations() {
+        assertRejected(new GameConfiguration(G1, "line", players(2), roles(1, 1), 0),
+                "phase duration must be strictly positive");
+        assertRejected(new GameConfiguration(G1, "line", players(2), roles(1, 1), -5),
+                "phase duration must be strictly positive");
     }
 
     @Test
     void rejectsMissingMap() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), null, players(5), teams(3, 2)), "map is missing");
-        assertRejected(new GameConfiguration(GameId.of("g1"), " ", players(5), teams(3, 2)), "map is missing");
+        assertRejected(new GameConfiguration(G1, null, players(5), roles(3, 2), PHASE), "map is missing");
+        assertRejected(new GameConfiguration(G1, " ", players(5), roles(3, 2), PHASE), "map is missing");
     }
 
     @Test
     void rejectsUnknownMap() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "atlantis", players(5), teams(3, 2)),
-                "unknown map: atlantis");
+        assertRejected(new GameConfiguration(G1, "atlantis", players(5), roles(3, 2), PHASE), "unknown map: atlantis");
     }
 
     @Test
     void rejectsAPlayerCountTheMapDoesNotSupport() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "line", players(11), teams(6, 5)),
+        assertRejected(config(players(11), roles(6, 5)),
                 "map line does not support 11 players (supported: [2, 3, 4, 5, 6, 7, 8, 9, 10])");
     }
 
     @Test
-    void checksTheTeamsBeforeTheMap() {
-        assertRejected(new GameConfiguration(GameId.of("g1"), "atlantis", players(5), teams(2, 2)),
-                "team composition accounts for 4 players but 5 players were provided");
+    void checksTheRolesBeforeThePhaseAndTheMap() {
+        assertRejected(new GameConfiguration(G1, "atlantis", players(5), roles(2, 2), null),
+                "role composition accounts for 4 players but 5 players were provided");
+        assertRejected(new GameConfiguration(G1, "atlantis", players(5), roles(3, 2), null),
+                "phase duration is missing");
     }
 
     @Test
-    void requiresAMapCatalog() {
-        assertThrows(NullPointerException.class, () -> new ConfigurationValidator(null));
+    void requiresCatalogs() {
+        assertThrows(NullPointerException.class, () -> new ConfigurationValidator(null, RoleCatalog.standard()));
+        assertThrows(NullPointerException.class, () -> new ConfigurationValidator(TestMaps.catalog(), null));
     }
 }

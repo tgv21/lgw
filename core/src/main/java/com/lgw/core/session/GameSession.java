@@ -4,8 +4,10 @@ import com.lgw.core.domain.GameId;
 import com.lgw.core.game.Game;
 import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameEvent;
+import com.lgw.core.game.event.GameUpdate;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -15,14 +17,18 @@ import java.util.function.Consumer;
  * Runs one game in its own thread.
  *
  * <p>Events are submitted from any thread and queued; the game thread processes them one by one,
- * in submission order, so the {@link Game} itself never needs synchronization. When the game is over
+ * in submission order, so the {@link Game} itself never needs synchronization. The day/night switches
+ * are queued the same way, by the {@link PhaseScheduler}, every phase duration. When the game is over
  * (or the session is stopped), the thread notifies the end, runs the termination callback and exits.
  */
 public final class GameSession implements Runnable {
 
     private static final System.Logger LOG = System.getLogger(GameSession.class.getName());
 
-    private sealed interface Task permits Process, Stop {
+    private sealed interface Task permits Process, Stop, PhaseTick {
+    }
+
+    private record PhaseTick() implements Task {
     }
 
     private record Process(GameEvent event) implements Task {
@@ -34,6 +40,7 @@ public final class GameSession implements Runnable {
     private final Game game;
     private final GameListener listener;
     private final Consumer<GameSession> onTermination;
+    private final PhaseScheduler phaseScheduler;
     private final BlockingQueue<Task> tasks = new LinkedBlockingQueue<>();
     private final Object submissionLock = new Object();
     private boolean acceptingEvents = true;
@@ -43,12 +50,15 @@ public final class GameSession implements Runnable {
     /**
      * @param game          the game to run
      * @param listener      notified of everything happening in the game
-     * @param onTermination called from the game thread right before it exits
+     * @param onTermination  called from the game thread right before it exits
+     * @param phaseScheduler triggers the day/night switches
      */
-    public GameSession(Game game, GameListener listener, Consumer<GameSession> onTermination) {
+    public GameSession(Game game, GameListener listener, Consumer<GameSession> onTermination,
+                       PhaseScheduler phaseScheduler) {
         this.game = Objects.requireNonNull(game, "game");
         this.listener = Objects.requireNonNull(listener, "listener");
         this.onTermination = Objects.requireNonNull(onTermination, "onTermination");
+        this.phaseScheduler = Objects.requireNonNull(phaseScheduler, "phaseScheduler");
     }
 
     public GameId gameId() {
@@ -120,8 +130,10 @@ public final class GameSession implements Runnable {
 
     @Override
     public void run() {
+        PhaseScheduler.Cancellable phaseTicks = null;
         try {
             notifySafely(() -> listener.onGameStarted(game.start()));
+            phaseTicks = phaseScheduler.schedule(this::enqueuePhaseTick, game.phaseDuration());
             processUntilOverOrStopped();
             closeSubmissions();
             rejectPendingEvents();
@@ -133,18 +145,38 @@ public final class GameSession implements Runnable {
             closeSubmissions();
             Thread.currentThread().interrupt();
         } finally {
+            if (phaseTicks != null) {
+                phaseTicks.cancel();
+            }
             onTermination.accept(this);
+        }
+    }
+
+    /** Called by the scheduler thread: the switch itself happens on the game thread. */
+    private void enqueuePhaseTick() {
+        synchronized (submissionLock) {
+            if (acceptingEvents) {
+                tasks.add(new PhaseTick());
+            }
         }
     }
 
     private void processUntilOverOrStopped() throws InterruptedException {
         while (!game.isOver()) {
-            Task task = tasks.take();
-            if (task instanceof Process(GameEvent event)) {
-                process(event);
-            } else {
-                return;
+            switch (tasks.take()) {
+                case Process(GameEvent event) -> process(event);
+                case PhaseTick ignored -> advancePhase();
+                case Stop ignored -> {
+                    return;
+                }
             }
+        }
+    }
+
+    private void advancePhase() {
+        List<GameUpdate> updates = game.advancePhase();
+        if (!updates.isEmpty()) {
+            notifySafely(() -> listener.onGameUpdated(game.id(), updates));
         }
     }
 

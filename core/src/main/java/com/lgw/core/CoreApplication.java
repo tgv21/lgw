@@ -5,7 +5,7 @@ import com.lgw.core.application.CommandHandler;
 import com.lgw.core.config.ConfigurationValidator;
 import com.lgw.core.domain.GameId;
 import com.lgw.core.game.GameFactory;
-import com.lgw.core.game.TeamAssigner;
+import com.lgw.core.game.RoleAssigner;
 import com.lgw.core.map.InvalidMapException;
 import com.lgw.core.map.MapCatalog;
 import com.lgw.core.map.SpawnAssigner;
@@ -14,6 +14,8 @@ import com.lgw.core.network.BackendLink;
 import com.lgw.core.network.CoreServer;
 import com.lgw.core.protocol.CoreShutdownMessage;
 import com.lgw.core.protocol.MessageCodec;
+import com.lgw.core.role.RoleCatalog;
+import com.lgw.core.session.ExecutorPhaseScheduler;
 import com.lgw.core.session.GameManager;
 import com.lgw.core.session.ShutdownReport;
 
@@ -40,19 +42,22 @@ public final class CoreApplication implements AutoCloseable {
 
     private final GameManager gameManager;
     private final CoreServer server;
+    private final ExecutorPhaseScheduler phaseScheduler = new ExecutorPhaseScheduler();
     private boolean closed;
 
     /**
      * @param port   port to listen on ({@code 0} for any free port)
      * @param random source of the team and spawn draws
      * @param maps   map sets available to the games
+     * @param roles  roles available to the games
      * @param clock  time source of the game rules (movement cooldown)
      */
-    public CoreApplication(int port, RandomGenerator random, MapCatalog maps, InstantSource clock) {
+    public CoreApplication(int port, RandomGenerator random, MapCatalog maps, RoleCatalog roles, InstantSource clock) {
         BackendLink link = new BackendLink();
-        GameFactory factory = new GameFactory(new TeamAssigner(random), new SpawnAssigner(random), maps, clock);
-        this.gameManager = new GameManager(new ConfigurationValidator(maps), factory, new BackendNotifier(link));
-        this.server = new CoreServer(port, new MessageCodec(), new CommandHandler(gameManager, maps), link);
+        GameFactory factory = new GameFactory(new RoleAssigner(random), new SpawnAssigner(random), maps, roles, clock);
+        this.gameManager = new GameManager(new ConfigurationValidator(maps, roles), factory,
+                new BackendNotifier(link), phaseScheduler);
+        this.server = new CoreServer(port, new MessageCodec(), new CommandHandler(gameManager, maps, roles), link);
     }
 
     public void start() throws IOException {
@@ -95,6 +100,7 @@ public final class CoreApplication implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
+            phaseScheduler.close();
             server.close(new CoreShutdownMessage(CoreServer.SHUTDOWN_REASON, interrupted));
         }
     }
@@ -133,7 +139,8 @@ public final class CoreApplication implements AutoCloseable {
             return EXIT_START_FAILURE;
         }
         SecureRandom random = new SecureRandom();
-        try (CoreApplication application = new CoreApplication(port, random, maps, Clock.systemUTC())) {
+        try (CoreApplication application = new CoreApplication(port, random, maps, RoleCatalog.standard(),
+                Clock.systemUTC())) {
             try {
                 application.start();
             } catch (IOException e) {

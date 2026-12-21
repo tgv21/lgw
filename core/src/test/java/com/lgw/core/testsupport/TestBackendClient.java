@@ -55,13 +55,30 @@ public final class TestBackendClient implements Closeable {
         writer.flush();
     }
 
-    public void createGame(String gameId, String map, List<String> players, Map<String, Integer> teams)
+    /** Default phase duration of {@link #createGame(String, String, List, Map)}: long enough to never switch. */
+    public static final int DEFAULT_PHASE_SECONDS = 3600;
+
+    public void createGame(String gameId, String map, List<String> players, Map<String, Integer> roles)
             throws IOException {
+        createGame(gameId, map, players, roles, DEFAULT_PHASE_SECONDS);
+    }
+
+    public void createGame(String gameId, String map, List<String> players, Map<String, Integer> roles,
+                           int phaseDurationSeconds) throws IOException {
         ObjectNode message = MAPPER.createObjectNode().put("type", "CREATE_GAME").put("gameId", gameId)
-                .put("map", map);
+                .put("map", map).put("phaseDurationSeconds", phaseDurationSeconds);
         message.set("players", MAPPER.valueToTree(players));
-        message.set("teams", MAPPER.valueToTree(teams));
+        message.set("roles", MAPPER.valueToTree(roles));
         sendLine(message.toString());
+    }
+
+    public void useAbility(String gameId, String playerId, String ability, String target) throws IOException {
+        sendLine(MAPPER.createObjectNode().put("type", "USE_ABILITY").put("gameId", gameId)
+                .put("playerId", playerId).put("ability", ability).put("target", target).toString());
+    }
+
+    public void listRoles() throws IOException {
+        sendLine("{\"type\":\"LIST_ROLES\"}");
     }
 
     public void killPlayer(String gameId, String target) throws IOException {

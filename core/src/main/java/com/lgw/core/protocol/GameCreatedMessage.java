@@ -3,13 +3,18 @@ package com.lgw.core.protocol;
 import java.util.Map;
 
 /**
- * {@code GAME_CREATED}: the game is running; gives the team and the starting place of each player.
+ * {@code GAME_CREATED}: the game is running.
  *
- * @param gameId      the game
- * @param map         name of the map set of the game
- * @param assignments team name of each player id
- * @param positions   starting place of each player id
+ * @param gameId               the game
+ * @param map                  name of the map set of the game
+ * @param roles                role name of each player id
+ * @param teams                team name of each player id (base team of their role)
+ * @param positions            starting place of each player id
+ * @param phase                phase at the start ({@code DAY})
+ * @param day                  number of the day at the start (1)
+ * @param phaseDurationSeconds duration of a day and of a night, in seconds
  */
-public record GameCreatedMessage(String gameId, String map, Map<String, String> assignments,
-                                 Map<String, String> positions) implements OutgoingMessage {
+public record GameCreatedMessage(String gameId, String map, Map<String, String> roles, Map<String, String> teams,
+                                 Map<String, String> positions, String phase, int day, long phaseDurationSeconds)
+        implements OutgoingMessage {
 }
