@@ -41,7 +41,7 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
 
 1. **Lobbies** (`/`): the open lobbies; create one on a map, or join one.
 2. **Lobby** (`/lobbies/:id`): the members; the host chooses the map, the roles (from `GET /api/roles`;
-   automatic: one werewolf per 4 players), the length of a day and of a night, and whether the players see the roles still in play during the game ("Montrer les rôles encore en jeu", on by default). What prevents the start is listed (e.g. not enough players for the map);
+   automatic: one werewolf per 4 players), the length of a day and of a night, and whether to hide the composition ("Cacher la composition", off by default: hidden, only the host sees the roles in the lobby, and the roles still in play are not shown during the game). What prevents the start is listed (e.g. not enough players for the map);
    the host starts once it is empty, and every member is taken to the game. Leaving the page (other than to the
    game) leaves the lobby; a closed tab is noticed by the backend, which removes the member after a short
    delay (a reload keeps the place). When the host leaves, another member becomes the host (told by a toast);

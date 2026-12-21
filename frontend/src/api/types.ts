@@ -74,8 +74,8 @@ export interface Lobby {
   status: LobbyStatus
   hostId: string
   map: string
-  /** Composition of the game: chosen by the host, or automatic. */
-  roles: Roles
+  /** Composition of the game: chosen by the host, or automatic; `null` when the host hid it from the others. */
+  roles: Roles | null
   customRoles: boolean
   /** Length of a day and of a night. */
   phaseDurationSeconds: number
