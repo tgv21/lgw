@@ -62,7 +62,7 @@ public class GameService implements CoreEventListener {
     private static final Logger log = LoggerFactory.getLogger(GameService.class);
 
     private record PendingCreation(List<String> players, Map<String, PlayerProfile> profiles, String createdBy,
-                                   CompletableFuture<GameView> result) {
+                                   boolean compositionVisible, CompletableFuture<GameView> result) {
     }
 
     /**
@@ -134,10 +134,23 @@ public class GameService implements CoreEventListener {
      */
     public GameView createGame(String map, List<String> players, Map<String, Integer> roles,
                                int phaseDurationSeconds, String createdBy, Map<String, PlayerProfile> profiles) {
+        return createGame(map, players, roles, phaseDurationSeconds, createdBy, profiles, true);
+    }
+
+    /**
+     * Same as {@link #createGame(String, List, Map, int, String, Map)}, choosing whether the players see the roles
+     * still in play. The core does not know this setting: only the backend applies it.
+     *
+     * @param compositionVisible whether the players see, while the game runs, how many living players have each
+     *                           role ({@link GameView#rolesInPlay()})
+     */
+    public GameView createGame(String map, List<String> players, Map<String, Integer> roles,
+                               int phaseDurationSeconds, String createdBy, Map<String, PlayerProfile> profiles,
+                               boolean compositionVisible) {
         String gameId = idGenerator.get();
         CompletableFuture<GameView> result = new CompletableFuture<>();
         pendingCreations.put(gameId, new PendingCreation(List.copyOf(players),
-                profiles == null ? Map.of() : new HashMap<>(profiles), createdBy, result));
+                profiles == null ? Map.of() : new HashMap<>(profiles), createdBy, compositionVisible, result));
         try {
             sender.send(new CoreCommand.CreateGame(gameId, map, players, roles, phaseDurationSeconds));
             log.info("Game {} sent to core: map {}, {} players, roles {}, phases of {} s", gameId, map,
@@ -305,7 +318,8 @@ public class GameService implements CoreEventListener {
                 maps.findStored(event.map()).orElse(null),
                 pending == null ? null : pending.players(),
                 start,
-                pending == null ? null : pending.profiles());
+                pending == null ? null : pending.profiles(),
+                pending == null || pending.compositionVisible());
         games.put(game.id(), game);
         changed(game.id());
         log.info("Game {} started on map {}: roles {}, positions {}, {} {}",

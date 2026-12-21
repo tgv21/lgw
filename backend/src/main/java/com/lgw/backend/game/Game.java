@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * The backend's copy of a game refereed by the core. Updated from the core's messages only:
@@ -37,6 +38,8 @@ final class Game {
     /** The vote of each day that ended, oldest first. */
     private final List<GameView.VoteResultView> voteResults = new ArrayList<>();
     private final Duration phaseDuration;
+    /** Whether the players see the roles still in play while the game runs (a setting of the backend only). */
+    private final boolean compositionVisible;
 
     private GameMap map;
     private GameStatus status = GameStatus.RUNNING;
@@ -52,10 +55,12 @@ final class Game {
      * @param playerOrder players in the order of the configuration (may be {@code null}: order of the roles)
      * @param start       roles, teams, starting places and phase given by the core
      * @param profiles    how each player is shown (may be {@code null} or partial: the id is shown)
+     * @param compositionVisible whether the players see the roles still in play while the game runs
      */
     Game(String id, String createdBy, Instant createdAt, GameMap map, List<String> playerOrder, Start start,
-         Map<String, PlayerProfile> profiles) {
+         Map<String, PlayerProfile> profiles, boolean compositionVisible) {
         this.id = id;
+        this.compositionVisible = compositionVisible;
         this.createdBy = createdBy;
         this.createdAt = createdAt;
         this.mapName = start.map();
@@ -215,7 +220,18 @@ final class Game {
                 ? phaseStartedAt.plus(phaseDuration) : null;
         return new GameView(id, status, mapName, phase, day,
                 phaseDuration == null ? 0 : phaseDuration.toSeconds(), phaseEndsAt,
-                List.copyOf(players), List.copyOf(voteResults), winningTeam, winners, interruptionReason, createdBy,
-                createdAt);
+                List.copyOf(players), List.copyOf(voteResults), compositionVisible, rolesInPlay(), winningTeam,
+                winners, interruptionReason, createdBy, createdAt);
+    }
+
+    /** Number of living players of each role, the roles sorted by name (a role nobody alive has is left out). */
+    private Map<String, Integer> rolesInPlay() {
+        Map<String, Integer> counts = new TreeMap<>();
+        roles.forEach((player, role) -> {
+            if (role != null && Boolean.TRUE.equals(alive.get(player))) {
+                counts.merge(role, 1, Integer::sum);
+            }
+        });
+        return Collections.unmodifiableMap(new LinkedHashMap<>(counts));
     }
 }

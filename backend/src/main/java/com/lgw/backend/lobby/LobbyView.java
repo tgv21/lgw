@@ -16,7 +16,8 @@ import java.util.Map;
  * @param customRoles          {@code true} if the host chose the roles, {@code false} if they follow the number
  *                             of players
  * @param phaseDurationSeconds duration of a day and of a night in the game
- * @param members              players in the lobby, in order of arrival
+ * @param compositionVisible   whether the players see the roles still in play during the game
+ * @param members             players in the lobby, in order of arrival
  * @param problems             what prevents the game from starting (wrong number of players for the map…);
  *                             empty when the host can start it
  * @param gameId               the game, once started
@@ -30,6 +31,7 @@ public record LobbyView(
         Map<String, Integer> roles,
         boolean customRoles,
         int phaseDurationSeconds,
+        boolean compositionVisible,
         List<Member> members,
         List<String> problems,
         String gameId,

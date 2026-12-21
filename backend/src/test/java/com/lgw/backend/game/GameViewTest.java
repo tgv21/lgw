@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
@@ -21,7 +22,7 @@ class GameViewTest {
     }
 
     private static GameView view(GameStatus status, GameView.PlayerView... players) {
-        return new GameView("g1", status, "village", Phase.NIGHT, 1, 60, null, List.of(players), List.of(),
+        return new GameView("g1", status, "village", Phase.NIGHT, 1, 60, null, List.of(players), List.of(), true, Map.of(),
                 null, null, null, "alice", Instant.parse("2026-12-20T12:00:00Z"));
     }
 
@@ -136,5 +137,22 @@ class GameViewTest {
         assertThat(seenBy("carol", game, GameView.PlayerView::votedFor)).containsExactly(null, null, "alice", null);
         // The cause of a death is public.
         assertThat(seenBy("bob", game, GameView.PlayerView::deathCause)).containsExactly(null, null, null, "VOTE");
+    }
+
+    @Test
+    void theRolesInPlayAreHiddenWhileTheGameRunsIfTheCompositionIsHidden() {
+        Map<String, Integer> inPlay = Map.of("villager", 2, "werewolf", 1);
+        GameView shown = new GameView("g1", GameStatus.RUNNING, "village", Phase.DAY, 1, 60, null, List.of(),
+                List.of(), true, inPlay, null, null, null, "alice", Instant.parse("2026-12-20T12:00:00Z"));
+        GameView hidden = new GameView("g1", GameStatus.RUNNING, "village", Phase.DAY, 1, 60, null, List.of(),
+                List.of(), false, inPlay, null, null, null, "alice", Instant.parse("2026-12-20T12:00:00Z"));
+        GameView over = new GameView("g1", GameStatus.ENDED, "village", Phase.DAY, 1, 60, null, List.of(),
+                List.of(), false, inPlay, "VILLAGER", List.of(), null, "alice", Instant.parse("2026-12-20T12:00:00Z"));
+
+        assertThat(shown.visibleTo("alice").rolesInPlay()).isEqualTo(inPlay);
+        assertThat(hidden.visibleTo("alice").rolesInPlay()).isNull();
+        assertThat(hidden.visibleTo("alice").compositionVisible()).isFalse();
+        assertThat(hidden.visibleTo(null).rolesInPlay()).isEqualTo(inPlay); // dev tools
+        assertThat(over.visibleTo("alice").rolesInPlay()).isEqualTo(inPlay);
     }
 }

@@ -322,6 +322,7 @@ public class LobbyService implements AutoCloseable {
         List<String> players;
         Map<String, Integer> composition;
         int phaseDuration;
+        boolean compositionVisible;
         Map<String, PlayerProfile> profiles;
         synchronized (lobby) {
             requireHost(lobby, user);
@@ -343,11 +344,13 @@ public class LobbyService implements AutoCloseable {
                 }
             });
             phaseDuration = effectivePhaseDuration(lobby);
+            compositionVisible = lobby.compositionVisible;
             profiles = lobby.members.values().stream()
                     .collect(Collectors.toMap(LobbyView.Member::id, m -> new PlayerProfile(m.name(), m.avatarUrl())));
         }
         try {
-            GameView game = games.createGame(map, players, composition, phaseDuration, user.id(), profiles);
+            GameView game = games.createGame(map, players, composition, phaseDuration, user.id(), profiles,
+                    compositionVisible);
             synchronized (lobby) {
                 lobby.status = LobbyStatus.STARTED;
                 lobby.gameId = game.id();
@@ -439,7 +442,7 @@ public class LobbyService implements AutoCloseable {
             closeIfGameOver(lobby);
             return new LobbyView(lobby.id, lobby.status, lobby.hostId, lobby.map,
                     Collections.unmodifiableMap(new LinkedHashMap<>(effectiveRoles(lobby))), lobby.roles != null,
-                    effectivePhaseDuration(lobby),
+                    effectivePhaseDuration(lobby), lobby.compositionVisible,
                     List.copyOf(lobby.members.values()),
                     lobby.status == LobbyStatus.WAITING ? List.copyOf(problems(lobby)) : List.of(),
                     lobby.gameId, lobby.createdAt);

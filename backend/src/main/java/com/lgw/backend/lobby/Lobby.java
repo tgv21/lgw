@@ -19,6 +19,8 @@ final class Lobby {
     Map<String, Integer> roles;
     /** Duration of a day and of a night chosen by the host, or {@code null}: the default one. */
     Integer phaseDurationSeconds;
+    /** Whether the players see the roles still in play during the game (the core does not know this setting). */
+    boolean compositionVisible = true;
     final Map<String, LobbyView.Member> members = new LinkedHashMap<>();
     /** Number of open event streams of each player following the lobby (members or not). */
     final Map<String, Integer> streams = new HashMap<>();
@@ -38,6 +40,7 @@ final class Lobby {
         this.map = settings.map();
         this.roles = settings.roles() == null ? null : new LinkedHashMap<>(settings.roles());
         this.phaseDurationSeconds = settings.phaseDurationSeconds();
+        this.compositionVisible = !Boolean.FALSE.equals(settings.compositionVisible());
     }
 
     List<String> memberIds() {
@@ -55,7 +58,15 @@ final class Lobby {
      * @param map                  name of the map set
      * @param roles                players per role, or {@code null} for the default composition
      * @param phaseDurationSeconds duration of a day and of a night, or {@code null} for the default one
+     * @param compositionVisible   whether the players see the roles still in play during the game; {@code null}:
+     *                             visible
      */
-    record Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds) {
+    record Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds,
+                    Boolean compositionVisible) {
+
+        /** Settings with a visible composition. */
+        Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds) {
+            this(map, roles, phaseDurationSeconds, null);
+        }
     }
 }

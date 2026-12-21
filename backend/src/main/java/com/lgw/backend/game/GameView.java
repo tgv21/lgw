@@ -17,7 +17,11 @@ import java.util.Map;
  *                             received the last phase change, plus the duration); {@code null} once over
  * @param players              players in the order of the configuration
  * @param voteResults          outcome of the vote of each day that ended, oldest first
- * @param winningTeam         team that won, once {@link GameStatus#ENDED}
+ * @param compositionVisible   whether the players see the roles still in play while the game runs (a setting of
+ *                             the lobby, applied by the backend only)
+ * @param rolesInPlay          number of living players of each role, sorted by role name; {@code null} while the
+ *                             game runs if the composition is hidden
+ * @param winningTeam          team that won, once {@link GameStatus#ENDED}
  * @param winners              players of the winning team (dead or alive), once {@link GameStatus#ENDED}
  * @param interruptionReason   why the game was stopped, once {@link GameStatus#INTERRUPTED}
  * @param createdBy            Discord id of the player who created the game ({@code null} in dev mode)
@@ -33,6 +37,8 @@ public record GameView(
         Instant phaseEndsAt,
         List<PlayerView> players,
         List<VoteResultView> voteResults,
+        boolean compositionVisible,
+        Map<String, Integer> rolesInPlay,
         String winningTeam,
         List<String> winners,
         String interruptionReason,
@@ -50,7 +56,8 @@ public record GameView(
      *   <li>a living player only sees the players on the same place as them: the position of the others is
      *       {@code null}. A dead player, or someone outside the game (spectator), sees every position;</li>
      *   <li>who killed whom is secret, except for the killer;</li>
-     *   <li>against whom a player voted today is secret, except for the voter (everybody sees who voted).</li>
+     *   <li>against whom a player voted today is secret, except for the voter (everybody sees who voted);</li>
+     *   <li>the roles still in play are hidden if the composition is not visible.</li>
      * </ul>
      * Once the game is over, everything is shown.
      *
@@ -87,6 +94,7 @@ public record GameView(
                 })
                 .toList();
         return new GameView(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, visible, voteResults,
+                compositionVisible, compositionVisible ? rolesInPlay : null,
                 winningTeam, winners, interruptionReason, createdBy, createdAt);
     }
 

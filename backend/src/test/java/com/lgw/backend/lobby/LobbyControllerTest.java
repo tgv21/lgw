@@ -49,7 +49,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 class LobbyControllerTest {
 
     private static final LobbyView WAITING = new LobbyView("l1", LobbyStatus.WAITING, "alice", "hamlet",
-            Map.of("villager", 1, "werewolf", 1), false, 120,
+            Map.of("villager", 1, "werewolf", 1), false, 120, true,
             List.of(new LobbyView.Member("alice", "Alice", null), new LobbyView.Member("bob", "Bob", null)),
             List.of(), null, Instant.parse("2026-12-20T12:00:00Z"));
 
@@ -234,7 +234,7 @@ class LobbyControllerTest {
     @Test
     void startAnswersTheStartedLobbyOrTheCoreErrors() throws Exception {
         LobbyView started = new LobbyView("l1", LobbyStatus.STARTED, "alice", "hamlet", WAITING.roles(), false,
-                120, WAITING.members(), List.of(), "g1", WAITING.createdAt());
+                120, true, WAITING.members(), List.of(), "g1", WAITING.createdAt());
         when(lobbies.start(eq("l1"), any())).thenReturn(started);
         when(lobbies.start(eq("l2"), any())).thenThrow(new GameRejectedException("no spawn points"));
         when(lobbies.start(eq("l3"), any())).thenThrow(new CoreUnavailableException("Cannot reach the core"));

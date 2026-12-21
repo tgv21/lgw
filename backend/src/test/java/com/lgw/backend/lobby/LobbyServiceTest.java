@@ -395,6 +395,26 @@ class LobbyServiceTest {
     }
 
     @Test
+    void theHostHidesTheCompositionOfTheGame() {
+        loadMaps();
+        coreAcceptsGames();
+        LobbyView lobby = lobbies.create(ALICE, settings("duo", roles(1, 1)));
+        assertThat(lobby.compositionVisible()).isTrue();
+        lobbies.join("l1", BOB);
+
+        lobby = lobbies.updateSettings("l1", ALICE, new Lobby.Settings("duo", roles(1, 1), null, false));
+        assertThat(lobby.compositionVisible()).isFalse();
+        LobbyView started = lobbies.start("l1", ALICE);
+
+        GameView game = games.getGame(started.gameId());
+        assertThat(game.compositionVisible()).isFalse();
+        assertThat(game.visibleTo("alice").rolesInPlay()).isNull();
+        // The core does not know this setting.
+        assertThat(core.commandsOf(CoreCommand.CreateGame.class)).containsExactly(new CoreCommand.CreateGame(
+                started.gameId(), "duo", List.of("alice", "bob"), roles(1, 1), PHASE));
+    }
+
+    @Test
     void aRoleWithoutPlayerIsLeftOutOfTheConfiguration() {
         loadMaps();
         coreAcceptsGames();
