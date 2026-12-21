@@ -102,8 +102,25 @@ export interface Player {
    * viewer's place (a player only sees the players on their own place).
    */
   position: string | null
-  /** Who killed the player: only shown to the killer while the game runs; `null` for an admin kill. */
+  /** Who killed the player: only shown to the killer while the game runs; `null` for an admin kill or a vote. */
   killedBy?: string | null
+  /** Why the player died; `null` while alive. */
+  deathCause?: DeathCause | null
+  /** Whether the player voted during the current day (seen by everybody). */
+  voted?: boolean
+  /** Against whom the player voted today: only shown to the voter while the game runs. */
+  votedFor?: string | null
+}
+
+export type DeathCause = 'ADMIN' | 'NIGHT_KILL' | 'VOTE'
+
+/** The vote of a day, revealed when the day ends. */
+export interface VoteResult {
+  day: number
+  /** Number of votes against each player who got at least one. */
+  votes: Record<string, number>
+  /** The only most voted player, eliminated; `null` on a tie or without votes. */
+  eliminatedId: string | null
 }
 
 export interface Game {
@@ -117,6 +134,8 @@ export interface Game {
   /** End of the current phase (ISO date) while the game runs. */
   phaseEndsAt?: string | null
   players: Player[]
+  /** The vote of each day that ended, oldest first. */
+  voteResults?: VoteResult[]
   winningTeam?: string | null
   winners?: string[] | null
   interruptionReason?: string | null

@@ -50,8 +50,12 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    everyone. Hover a token to see the player's name.
    Click a place in dotted lines (linked to yours) to go there, then wait 5 s before the next move. At
    night, a living werewolf can devour a player on the same place ("Dévorer" in the player list, click
-   twice to confirm), once per night; the victim's killer is shown to the werewolf only. The roles are
-   revealed at the end, with the winners.
+   twice to confirm), once per night; the victim's killer is shown to the werewolf only. By day, every living
+   player whose role votes (not the idiot) votes against a living player, wherever they are ("Voter" in the
+   player list; voting again replaces the vote). Votes are secret: the list shows who voted ("a voté") and
+   your own vote; the "Vote du jour" panel counts the voters. At dusk the result is announced (toast and panel:
+   votes per player, the eliminated player, or nobody on a tie), and the eliminated player is shown "éliminé par
+   le village". The roles are revealed at the end, with the winners.
 
 The interface only avoids sending what would be refused; the backend and the core decide.
 

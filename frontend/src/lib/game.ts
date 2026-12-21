@@ -1,7 +1,7 @@
 // What a player can do in a game, as shown by the interface. The backend and the core still decide:
 // these checks only avoid sending moves that would be refused.
 
-import type { Game, GameMap, Phase, Player } from '../api/types'
+import type { Game, GameMap, GameRole, Phase, Player, VoteResult } from '../api/types'
 
 /** Time between two moves of a player, as enforced by the core. */
 export const MOVE_COOLDOWN_MS = 5000
@@ -42,6 +42,7 @@ export interface RoleInfo {
 export const ROLES: Record<string, RoleInfo> = {
   villager: { label: 'Villageois', plural: 'Villageois', team: 'VILLAGER' },
   werewolf: { label: 'Loup-garou', plural: 'Loups-garous', team: 'WEREWOLF' },
+  idiot: { label: 'Idiot du village', plural: 'Idiots du village', team: 'VILLAGER' },
 }
 
 export function roleLabel(role: string | null | undefined, plural = false): string {
@@ -59,6 +60,71 @@ export function roleColor(role: string | null | undefined, team?: string | null)
 
 /** The werewolves' ability: at night, kill a living player on the same place, once per night. */
 export const NIGHT_KILL = 'NIGHT_KILL'
+
+/** By day, vote against a living player, wherever they are; the most voted one is eliminated at dusk. */
+export const VOTE = 'VOTE'
+
+/**
+ * Whether `role` has `ability`, according to the roles of the core. Without them (not loaded yet, or unknown
+ * role), the known rules: every role but the idiot votes, only the werewolf devours.
+ */
+export function roleHasAbility(roles: GameRole[] | null | undefined, role: string | null | undefined, ability: string): boolean {
+  if (!role) return false
+  const known = roles?.find((r) => r.name === role)
+  if (known) return known.abilities.some((a) => a.name === ability)
+  if (ability === VOTE) return role !== 'idiot'
+  if (ability === NIGHT_KILL) return role === 'werewolf'
+  return false
+}
+
+/**
+ * Whether `voterId` can vote against `target` now: by day, a living player whose role votes, against another
+ * living player (wherever they are). Voting again replaces the vote; voting for the same player again is useless.
+ */
+export function canVote(
+  game: Game | null | undefined,
+  voterId: string | null | undefined,
+  target: Player | null | undefined,
+  roles?: GameRole[] | null,
+): boolean {
+  const voter = findPlayer(game, voterId)
+  return Boolean(
+    game?.status === 'RUNNING' &&
+      game.phase === 'DAY' &&
+      voter?.alive &&
+      roleHasAbility(roles, voter.role, VOTE) &&
+      target?.alive &&
+      target.id !== voterId &&
+      voter.votedFor !== target.id,
+  )
+}
+
+/** The vote of the last day that ended, if any. */
+export function lastVoteResult(game: Game | null | undefined): VoteResult | null {
+  const results = game?.voteResults ?? []
+  return results[results.length - 1] ?? null
+}
+
+/** "Bob a été éliminé par le village (3 voix).", "Égalité : personne n'est éliminé.", "Personne n'a voté.". */
+export function describeVoteResult(game: Game | null | undefined, result: VoteResult): string {
+  if (result.eliminatedId) {
+    const name = findPlayer(game, result.eliminatedId)?.name ?? result.eliminatedId
+    const count = result.votes[result.eliminatedId] ?? 0
+    return `${name} a été éliminé par le village (${count} voix).`
+  }
+  return Object.keys(result.votes).length ? "Égalité : personne n'est éliminé." : "Personne n'a voté : personne n'est éliminé."
+}
+
+/** How a dead player died, as shown to the viewer; `null` without details. */
+export function deathLabel(game: Game | null | undefined, player: Player, viewerId?: string | null): string | null {
+  if (player.killedBy) {
+    const killer = player.killedBy === viewerId ? 'toi' : (findPlayer(game, player.killedBy)?.name ?? player.killedBy)
+    return `tué par ${killer}`
+  }
+  if (player.deathCause === 'VOTE') return 'éliminé par le village'
+  if (player.deathCause === 'NIGHT_KILL') return 'dévoré pendant la nuit'
+  return null
+}
 
 /** "Jour 2", "Nuit 2". */
 export function phaseLabel(phase: Phase | null | undefined, day: number | null | undefined): string {

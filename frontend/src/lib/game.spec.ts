@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { Game, GameMap } from '../api/types'
 import {
   canDevour,
+  canVote,
+  deathLabel,
+  describeVoteResult,
+  lastVoteResult,
+  roleHasAbility,
   canMoveTo,
   describePlayerCounts,
   formatCountdown,
@@ -128,6 +133,47 @@ describe('canDevour', () => {
     expect(canDevour(night({ phase: 'DAY' }), 'dave', g.players[0])).toBe(false)
     expect(canDevour(g, 'dave', g.players[0], true)).toBe(false)
     expect(canDevour(night({ status: 'ENDED' }), 'dave', g.players[0])).toBe(false)
+  })
+})
+
+describe('vote', () => {
+  const roles = [
+    { name: 'villager', baseTeam: 'VILLAGER', abilities: [{ name: 'VOTE', description: '', limit: 'unlimited' }] },
+    { name: 'idiot', baseTeam: 'VILLAGER', abilities: [] },
+  ]
+
+  it('knows which roles vote, from the core or by default', () => {
+    expect(roleHasAbility(roles, 'villager', 'VOTE')).toBe(true)
+    expect(roleHasAbility(roles, 'idiot', 'VOTE')).toBe(false)
+    expect(roleHasAbility(null, 'werewolf', 'VOTE')).toBe(true)
+    expect(roleHasAbility(null, 'idiot', 'VOTE')).toBe(false)
+    expect(roleHasAbility(null, null, 'VOTE')).toBe(false)
+  })
+
+  it('lets a living voter vote by day against another living player, wherever they are', () => {
+    const g = game()
+    expect(canVote(g, 'alice', g.players[1], roles)).toBe(true) // bob is elsewhere: still fine
+    expect(canVote(g, 'alice', g.players[0], roles)).toBe(false) // themselves
+    expect(canVote(g, 'alice', g.players[2], roles)).toBe(false) // dead
+    expect(canVote(g, 'carol', g.players[1], roles)).toBe(false) // dead voter
+    expect(canVote(game({ phase: 'NIGHT' }), 'alice', g.players[1], roles)).toBe(false)
+    const idiot = game({ players: [{ ...g.players[0]!, role: 'idiot' }, g.players[1]!] })
+    expect(canVote(idiot, 'alice', idiot.players[1], roles)).toBe(false)
+    const voted = game({ players: [{ ...g.players[0]!, voted: true, votedFor: 'bob' }, g.players[1]!] })
+    expect(canVote(voted, 'alice', voted.players[1], roles)).toBe(false) // already their vote
+  })
+
+  it('describes the result of a vote and the death it caused', () => {
+    const eliminated = { day: 1, votes: { bob: 2, alice: 1 }, eliminatedId: 'bob' }
+    const g = game({ voteResults: [{ day: 1, votes: {}, eliminatedId: null }, eliminated] })
+    expect(lastVoteResult(g)).toEqual(eliminated)
+    expect(lastVoteResult(game())).toBeNull()
+    expect(describeVoteResult(g, eliminated)).toBe('Bob a été éliminé par le village (2 voix).')
+    expect(describeVoteResult(g, { day: 2, votes: { bob: 1, alice: 1 }, eliminatedId: null })).toContain('Égalité')
+    expect(describeVoteResult(g, { day: 2, votes: {}, eliminatedId: null })).toContain("Personne n'a voté")
+    expect(deathLabel(g, { ...g.players[2]!, deathCause: 'VOTE' })).toBe('éliminé par le village')
+    expect(deathLabel(g, { ...g.players[2]!, killedBy: 'alice', deathCause: 'NIGHT_KILL' }, 'alice')).toBe('tué par toi')
+    expect(deathLabel(g, g.players[2]!)).toBeNull()
   })
 })
 
