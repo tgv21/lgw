@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import LobbyView from './LobbyView.vue'
-import { api } from '../api/lgw.js'
-import { session } from '../auth/session.js'
+import { api } from '../api/lgw'
+import { session } from '../auth/session'
+import type { Lobby } from '../api/types'
 
-vi.mock('../api/lgw.js', () => ({
+vi.mock('../api/lgw', () => ({
   api: {
     lobby: vi.fn(),
     maps: vi.fn(),
@@ -16,7 +17,7 @@ vi.mock('../api/lgw.js', () => ({
   },
 }))
 
-const lobby = (overrides = {}) => ({
+const lobby = (overrides: Partial<Lobby> = {}): Lobby => ({
   id: 'l1',
   status: 'WAITING',
   hostId: 'alice',
@@ -33,8 +34,8 @@ const lobby = (overrides = {}) => ({
   ...overrides,
 })
 
-async function mountAs(userId) {
-  session.user = { id: userId, displayName: userId }
+async function mountAs(userId: string) {
+  session.user = { id: userId, username: userId, displayName: userId, avatarUrl: null }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -52,7 +53,7 @@ async function mountAs(userId) {
 
 describe('LobbyView', () => {
   beforeEach(() => {
-    api.maps.mockResolvedValue([{ name: 'hamlet', description: 'A few houses', playerCounts: [2, 3, 4] }])
+    vi.mocked(api.maps).mockResolvedValue([{ name: 'hamlet', description: 'A few houses', playerCounts: [2, 3, 4] }])
   })
 
   afterEach(() => {
@@ -61,11 +62,11 @@ describe('LobbyView', () => {
   })
 
   it('lets the host start a ready lobby, then goes to the game', async () => {
-    api.lobby.mockResolvedValue(lobby())
-    api.startLobby.mockResolvedValue(lobby({ status: 'STARTED', gameId: 'g1' }))
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    vi.mocked(api.startLobby).mockResolvedValue(lobby({ status: 'STARTED', gameId: 'g1' }))
     const { view, router } = await mountAs('alice')
 
-    const start = view.findAll('button').find((b) => b.text() === 'Lancer la partie')
+    const start = view.findAll('button').find((b) => b.text() === 'Lancer la partie')!
     expect(start.attributes('disabled')).toBeUndefined()
     await start.trigger('click')
     await flushPromises()
@@ -75,21 +76,21 @@ describe('LobbyView', () => {
   })
 
   it('shows the problems and keeps the start disabled', async () => {
-    api.lobby.mockResolvedValue(lobby({ problems: ['the map hamlet is for 2 to 4 players, there is 1 player'] }))
+    vi.mocked(api.lobby).mockResolvedValue(lobby({ problems: ['the map hamlet is for 2 to 4 players, there is 1 player'] }))
     const { view } = await mountAs('alice')
 
     expect(view.text()).toContain('the map hamlet is for 2 to 4 players')
-    const start = view.findAll('button').find((b) => b.text() === 'Lancer la partie')
+    const start = view.findAll('button').find((b) => b.text() === 'Lancer la partie')!
     expect(start.attributes('disabled')).toBeDefined()
   })
 
   it('offers to join to a player outside the lobby, and no start', async () => {
-    api.lobby.mockResolvedValue(lobby())
-    api.joinLobby.mockResolvedValue(lobby({ members: [...lobby().members, { id: 'carol', name: 'Carol' }] }))
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    vi.mocked(api.joinLobby).mockResolvedValue(lobby({ members: [...lobby().members, { id: 'carol', name: 'Carol' }] }))
     const { view } = await mountAs('carol')
 
     expect(view.findAll('button').some((b) => b.text() === 'Lancer la partie')).toBe(false)
-    await view.findAll('button').find((b) => b.text() === 'Rejoindre').trigger('click')
+    await view.findAll('button').find((b) => b.text() === 'Rejoindre')!.trigger('click')
     await flushPromises()
 
     expect(api.joinLobby).toHaveBeenCalledWith('l1')
@@ -97,7 +98,7 @@ describe('LobbyView', () => {
   })
 
   it('says a closed lobby is over, without join nor start', async () => {
-    api.lobby.mockResolvedValue(lobby({ status: 'CLOSED', gameId: 'g1' }))
+    vi.mocked(api.lobby).mockResolvedValue(lobby({ status: 'CLOSED', gameId: 'g1' }))
     const { view } = await mountAs('carol')
 
     expect(view.text()).toContain('La partie est terminée')
@@ -106,8 +107,8 @@ describe('LobbyView', () => {
   })
 
   it('lets the host choose the roles', async () => {
-    api.lobby.mockResolvedValue(lobby({ customTeams: true }))
-    api.updateLobby.mockResolvedValue(lobby({ customTeams: true, teams: { VILLAGER: 2, WEREWOLF: 1 } }))
+    vi.mocked(api.lobby).mockResolvedValue(lobby({ customTeams: true }))
+    vi.mocked(api.updateLobby).mockResolvedValue(lobby({ customTeams: true, teams: { VILLAGER: 2, WEREWOLF: 1 } }))
     const { view } = await mountAs('alice')
 
     await view.find('button[aria-label="Un Villageois de plus"]').trigger('click')

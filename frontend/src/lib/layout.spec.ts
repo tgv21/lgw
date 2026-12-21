@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { layoutGraph } from './layout.js'
+import { layoutGraph, type Point } from './layout'
 
 const HAMLET = {
   nodes: ['well', 'barn', 'orchard', 'chapel'],
   edges: [['well', 'barn'], ['well', 'orchard'], ['well', 'chapel'], ['barn', 'orchard']],
 }
 
-const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 
 describe('layoutGraph', () => {
   it('places every node inside the padded box', () => {

@@ -1,11 +1,18 @@
-import { createRouter, createWebHistory } from 'vue-router'
-import { loadSession, session } from './auth/session.js'
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { loadSession, session } from './auth/session'
 import LoginView from './views/LoginView.vue'
 import LobbiesView from './views/LobbiesView.vue'
 import LobbyView from './views/LobbyView.vue'
 import GameView from './views/GameView.vue'
 
-export const routes = [
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** Reachable without being logged in. */
+    public?: boolean
+  }
+}
+
+export const routes: RouteRecordRaw[] = [
   { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
   { path: '/', name: 'lobbies', component: LobbiesView },
   { path: '/lobbies/:id', name: 'lobby', component: LobbyView, props: true },

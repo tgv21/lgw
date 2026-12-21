@@ -1,16 +1,25 @@
 // Refreshes data at a fixed interval while the component is mounted. The backend has no push yet:
 // the lobby and the game are read again every second.
 
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
+
+/** An error of a read: an `ApiError` (with its HTTP `status`) or any other error. */
+export type PollingError = Error & { status?: number }
+
+export interface Polling {
+  /** Error of the last read, `null` once a read succeeds. */
+  error: Ref<PollingError | null>
+  loading: Ref<boolean>
+  refresh: () => Promise<void>
+}
 
 /**
- * @param {() => Promise<void>} load reads the data; its errors are kept in `error`
- * @param {number} intervalMs
+ * @param load reads the data; its errors are kept in `error`
  */
-export function usePolling(load, intervalMs = 1000) {
-  const error = ref(null)
+export function usePolling(load: () => Promise<void>, intervalMs = 1000): Polling {
+  const error = ref<PollingError | null>(null)
   const loading = ref(true)
-  let timer = null
+  let timer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
   let running = false
 
@@ -21,7 +30,7 @@ export function usePolling(load, intervalMs = 1000) {
       await load()
       error.value = null
     } catch (e) {
-      error.value = e
+      error.value = e instanceof Error ? e : new Error(String(e))
     } finally {
       running = false
       loading.value = false

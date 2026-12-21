@@ -1,5 +1,5 @@
-<script setup>
-import { dismiss, toasts } from '../composables/useToast.js'
+<script setup lang="ts">
+import { dismiss, toasts } from '../composables/useToast'
 </script>
 
 <template>

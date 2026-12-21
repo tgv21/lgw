@@ -1,7 +1,7 @@
-<script setup>
+<script setup lang="ts">
 import AppHeader from './components/AppHeader.vue'
 import ToastList from './components/ToastList.vue'
-import { session } from './auth/session.js'
+import { session } from './auth/session'
 </script>
 
 <template>

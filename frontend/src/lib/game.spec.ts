@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { canKill, canMoveTo, describePlayerCounts, initials, neighbours, occupants, teamLabel } from './game.js'
+import type { Game, GameMap } from '../api/types'
+import { canKill, canMoveTo, describePlayerCounts, initials, isHidden, neighbours, occupants, seesPlace, teamColor, teamLabel } from './game'
 
-const MAP = {
+const MAP: GameMap = {
   name: 'hamlet',
+  description: '',
+  playerCounts: [2, 3, 4],
   nodes: [
     { name: 'well', capacity: 4 },
     { name: 'barn', capacity: 2 },
@@ -12,8 +15,9 @@ const MAP = {
   edges: [['well', 'barn'], ['well', 'orchard'], ['well', 'chapel'], ['barn', 'orchard']],
 }
 
-const game = (overrides = {}) => ({
+const game = (overrides: Partial<Game> = {}): Game => ({
   id: 'g1',
+  map: 'hamlet',
   status: 'RUNNING',
   players: [
     { id: 'alice', name: 'Alice', team: 'VILLAGER', alive: true, position: 'barn' },
@@ -54,6 +58,31 @@ describe('canMoveTo', () => {
   })
 })
 
+describe('limited sight', () => {
+  it('knows who is on the own place only while the game runs', () => {
+    expect(seesPlace(game(), 'alice', 'barn')).toBe(true)
+    expect(seesPlace(game(), 'alice', 'well')).toBe(false)
+    expect(seesPlace(game(), 'carol', 'well')).toBe(true) // dead: sees everything
+    expect(seesPlace(game(), 'mallory', 'well')).toBe(true) // spectator: sees everything
+    expect(seesPlace(game({ status: 'ENDED' }), 'carol', 'well')).toBe(true)
+  })
+
+  it('tells a hidden player from a dead one', () => {
+    const g = game({
+      players: [
+        { id: 'bob', name: 'Bob', team: null, alive: true, position: null },
+        { id: 'carol', name: 'Carol', team: null, alive: false, position: null },
+      ],
+    })
+    expect(g.players.map(isHidden)).toEqual([true, false])
+  })
+
+  it('does not call a place full when its players are hidden', () => {
+    const g = game({ players: [game().players[0]!] }) // bob, on the orchard, is not seen
+    expect(canMoveTo(MAP, g, 'alice', 'orchard')).toEqual({ ok: true })
+  })
+})
+
 describe('canKill', () => {
   it('lets a living player kill another living player', () => {
     const g = game()
@@ -76,6 +105,8 @@ describe('labels', () => {
     expect(teamLabel('WEREWOLF')).toBe('Loup-garou')
     expect(teamLabel('WEREWOLF', true)).toBe('Loups-garous')
     expect(teamLabel('WITCH')).toBe('WITCH')
+    expect(teamColor('WEREWOLF')).toBe('text-blood-400')
+    expect(teamColor(null)).toBe('')
     expect(initials('Alice la Louve')).toBe('AL')
     expect(initials('bob')).toBe('BO')
   })

@@ -2,7 +2,7 @@
 
 Web client of Loup Garou World: Discord login, lobbies, and the game on the map.
 
-- **Stack**: Vue 3, Vite, Tailwind CSS 4, Vue Router; tests with Vitest + Vue Test Utils
+- **Stack**: Vue 3 + TypeScript, Vite, Tailwind CSS 4, Vue Router; tests with Vitest + Vue Test Utils
 - **Communication**: backend REST API (see `backend/README.md`), read again every second (no push yet)
 
 ## Run
@@ -40,10 +40,13 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
 2. **Lobby** (`/lobbies/:id`): the members; the host chooses the map and the roles (automatic: one
    werewolf per 4 players). What prevents the start is listed (e.g. not enough players for the map);
    the host starts once it is empty, and every member is taken to the game.
-3. **Game** (`/games/:id`): the map as a graph (places sized by capacity, `n/capacity`), the players on
-   it, your role (werewolves see their pack). Click a place in dotted lines (linked to yours, not full)
-   to go there, then wait 5 s before the next move. Any living player can kill another one from the
-   player list (click twice to confirm). The roles are revealed at the end, with the winners.
+3. **Game** (`/games/:id`): the map as a graph (places sized by capacity, `n/capacity`), your role
+   (werewolves see their pack). While alive, you only see the players on the same place as you: the other
+   places show `?/capacity`, and the player list says "lieu inconnu"; the dead and the spectators see
+   everyone. Hover a token to see the player's name.
+   Click a place in dotted lines (linked to yours) to go there, then wait 5 s before the next move. Any
+   living player can kill another one from the player list (click twice to confirm). The roles are
+   revealed at the end, with the winners.
 
 The interface only avoids sending what would be refused; the backend and the core decide.
 
@@ -63,7 +66,8 @@ The whole project runs with `docker compose up` from the repository root.
 ## Build and tests
 
 ```bash
-npm run build      # dist/
+npm run build      # type check (vue-tsc), then dist/
+npm run typecheck  # type check only
 npm test           # Vitest, once
 npm run test:watch
 ```
@@ -76,12 +80,13 @@ Vitest load itself twice and every suite fails with `Cannot read properties of u
 ```
 frontend/
 ├── index.html
-├── vite.config.js        # Vue, Tailwind, proxy to the backend, Vitest
+├── vite.config.ts        # Vue, Tailwind, proxy to the backend, Vitest
+├── tsconfig*.json        # TypeScript (strict): app (src/) and tooling (vite.config.ts)
 ├── public/               # static assets (moon icon)
 └── src/
-    ├── main.js, App.vue, router.js   # routes; every page but /login needs a logged-in player
+    ├── main.ts, App.vue, router.ts   # routes; every page but /login needs a logged-in player
     ├── style.css         # Tailwind theme (night, moon, blood) and small utilities (btn, card, input)
-    ├── api/              # fetch client (cookies, CSRF, dev login headers, problem+json errors), endpoints
+    ├── api/              # types of the REST answers (types.ts), fetch client (cookies, CSRF, dev login headers, problem+json errors), endpoints
     ├── auth/             # session (logged-in player), dev login of the tab
     ├── composables/      # polling, toasts
     ├── lib/              # pure logic: graph layout (force-directed), game rules shown by the UI
@@ -89,5 +94,5 @@ frontend/
     └── views/            # LoginView, LobbiesView, LobbyView, GameView
 ```
 
-The maps have no coordinates: `lib/layout.js` places them with a deterministic force-directed layout
+The maps have no coordinates: `lib/layout.ts` places them with a deterministic force-directed layout
 (linked places attract, all places repel), so a map always looks the same.

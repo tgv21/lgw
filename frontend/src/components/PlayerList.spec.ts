@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import PlayerList from './PlayerList.vue'
+import type { Game } from '../api/types'
 
-const game = {
+const game: Game = {
+  id: 'g1',
+  map: 'hamlet',
   status: 'RUNNING',
   players: [
     { id: 'alice', name: 'Alice', avatarUrl: 'https://cdn/alice.png', team: 'WEREWOLF', alive: true, position: 'barn' },
@@ -35,5 +38,15 @@ describe('PlayerList', () => {
 
     await kill.trigger('click')
     expect(list.emitted('kill')).toEqual([['bob']])
+  })
+
+  it('says where a hidden player is not known', () => {
+    const hidden: Game = { ...game, players: [game.players[0]!, { ...game.players[1]!, position: null }, game.players[2]!] }
+    const list = mount(PlayerList, { props: { game: hidden, meId: 'alice' } })
+
+    expect(list.find('[data-player="alice"]').text()).toContain('barn')
+    expect(list.find('[data-player="bob"]').text()).toContain('lieu inconnu')
+    expect(list.find('[data-player="carol"]').text()).toContain('mort')
+    expect(list.find('[data-player="carol"]').text()).not.toContain('lieu inconnu')
   })
 })
