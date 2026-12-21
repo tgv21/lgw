@@ -386,6 +386,12 @@ class GameEndToEndTest {
         waitUntil(() -> text(gameStream).contains("\"status\":\"ENDED\""), "the end is pushed");
         mvc.perform(get("/api/games/nope/events").accept(MediaType.TEXT_EVENT_STREAM)).andExpect(status().isNotFound());
 
+        // The list of lobbies, followed by carol: every lobby created, changed or deleted is pushed.
+        MvcResult listStream = asUser(get("/api/lobbies/events"), "carol", null)
+                .accept(MediaType.TEXT_EVENT_STREAM)
+                .andReturn(request().asyncStarted());
+        waitUntil(() -> updates(listStream) == 1, "the list is sent at once");
+
         // A lobby: members joining are pushed; the stream says when the lobby is deleted.
         String lobbyId = asUser(post("/api/lobbies"), "alice", "Alice")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"map\":\"hamlet\"}")
@@ -394,11 +400,13 @@ class GameEndToEndTest {
                 .accept(MediaType.TEXT_EVENT_STREAM)
                 .andReturn(request().asyncStarted());
         waitUntil(() -> updates(lobbyStream) == 1, "the lobby is sent at once");
+        waitUntil(() -> lastUpdate(listStream).contains(lobbyId), "the new lobby is listed");
         asUser(post("/api/lobbies/{id}/join", lobbyId), "bob", "Bob").andReturnJson(status().isOk());
         waitUntil(() -> text(lobbyStream).contains("\"name\":\"Bob\""), "bob's arrival is pushed");
         asUser(post("/api/lobbies/{id}/leave", lobbyId), "bob", null).andReturnJson(status().isOk());
         asUser(post("/api/lobbies/{id}/leave", lobbyId), "alice", null).andExpect(status().isNoContent());
         waitUntil(() -> text(lobbyStream).contains("event:gone"), "the deletion is pushed");
+        waitUntil(() -> !lastUpdate(listStream).contains(lobbyId), "the deleted lobby leaves the list");
     }
 
     @Test
@@ -584,6 +592,13 @@ class GameEndToEndTest {
         } catch (UnsupportedEncodingException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** The last state a stream received. */
+    private static String lastUpdate(MvcResult stream) {
+        String all = text(stream);
+        int last = all.lastIndexOf("event:update");
+        return last < 0 ? "" : all.substring(last);
     }
 
     private static int updates(MvcResult stream) {

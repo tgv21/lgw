@@ -298,10 +298,10 @@ class LobbyServiceTest {
         lobbies.join("l1", BOB); // already in: nothing changes
         lobbies.updateSettings("l1", ALICE, settings("hamlet", roles(1, 1)));
         LobbyView started = lobbies.start("l1", ALICE);
-        assertThat(changes).containsExactly("l1", "l1", "l1", "l1"); // join, settings, starting, started
+        assertThat(changes).containsExactly("l1", "l1", "l1", "l1", "l1"); // created, join, settings, starting, started
 
         core.push(new CoreEvent.GameEnded(started.gameId(), "VILLAGER", List.of("alice")));
-        assertThat(changes).hasSize(5); // its game is over: the lobby closes
+        assertThat(changes).hasSize(6); // its game is over: the lobby closes
     }
 
     @Test

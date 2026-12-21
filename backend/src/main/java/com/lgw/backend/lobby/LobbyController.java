@@ -29,6 +29,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * <ul>
  *   <li>{@code POST /api/lobbies}: creates a lobby, the player becomes its host → 201</li>
  *   <li>{@code GET /api/lobbies}, {@code GET /api/lobbies/{id}}: the lobbies, with what prevents the start</li>
+ *   <li>{@code GET /api/lobbies/events}: Server-Sent Events, the open lobbies at once and after each change of
+ *       one of them</li>
  *   <li>{@code GET /api/lobbies/{id}/events}: Server-Sent Events, the lobby at once and after each change (see
  *       {@link LiveUpdates}); 404 if unknown</li>
  *   <li>{@code POST /api/lobbies/{id}/join}, {@code POST /api/lobbies/{id}/leave}</li>
@@ -72,6 +74,11 @@ public class LobbyController {
     @GetMapping
     public List<LobbyView> list(@CurrentUser DiscordUser user) {
         return lobbies.list();
+    }
+
+    @GetMapping(path = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter listEvents(@CurrentUser DiscordUser user) {
+        return live.subscribe(LiveUpdates.LOBBIES_TOPIC, () -> Optional.of(lobbies.list()));
     }
 
     @GetMapping("/{lobbyId}")

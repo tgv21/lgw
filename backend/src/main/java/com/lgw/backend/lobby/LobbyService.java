@@ -41,7 +41,7 @@ import org.slf4j.LoggerFactory;
  * supported by the map, unknown role, roles not matching the number of players…). The core still has the last
  * word: it may reject the configuration (→ 422).
  *
- * <p>Every change of a lobby (members, settings, start, end of its game, deletion) is announced to the change
+ * <p>Every change of a lobby (creation, members, settings, start, end of its game, deletion) is announced to the change
  * listeners ({@link #addChangeListener}), e.g. to push it to the members.
  */
 public class LobbyService {
@@ -87,6 +87,7 @@ public class LobbyService {
         Lobby lobby = new Lobby(idGenerator.get(), clock.instant(), member(user), settings);
         lobbies.put(lobby.id, lobby);
         log.info("Lobby {} created by {} on map {}", lobby.id, user.id(), settings.map());
+        changed(lobby.id);
         return view(lobby);
     }
 
