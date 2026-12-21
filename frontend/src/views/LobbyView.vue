@@ -93,9 +93,29 @@ function changeRole(role: string, delta: number) {
   update({ roles: chosen })
 }
 
-function changePhaseDuration(value: string) {
-  const seconds = Math.round(Number(value))
-  if (Number.isFinite(seconds) && seconds > 0) {
+// The phase duration field keeps its own value while the host types in it: the polling refreshes the lobby
+// every few seconds and would otherwise put the saved value back in the field.
+const phaseDraft = ref<number | string>('')
+const editingPhase = ref(false)
+watch(
+  () => lobby.value?.phaseDurationSeconds,
+  (seconds) => {
+    if (!editingPhase.value && seconds != null) phaseDraft.value = seconds
+  },
+  { immediate: true },
+)
+
+/** Sends the typed duration (on Enter or when leaving the field); an invalid one is replaced by the saved one. */
+function commitPhaseDuration() {
+  editingPhase.value = false
+  const saved = lobby.value?.phaseDurationSeconds
+  const seconds = Math.round(Number(phaseDraft.value))
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    if (saved != null) phaseDraft.value = saved
+    return
+  }
+  phaseDraft.value = seconds
+  if (seconds !== saved) {
     update({ phaseDurationSeconds: seconds })
   }
 }
@@ -190,7 +210,7 @@ const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.bas
         </label>
         <div>
           <label class="label" for="lobby-phase">Durée d'un jour et d'une nuit (secondes)</label>
-          <input id="lobby-phase" type="number" min="1" step="1" class="input" :value="lobby.phaseDurationSeconds" :disabled="busy" @change="changePhaseDuration(($event.target as HTMLInputElement).value)" />
+          <input id="lobby-phase" type="number" min="1" step="1" class="input" v-model="phaseDraft" :disabled="busy" @focus="editingPhase = true" @input="editingPhase = true" @blur="editingPhase = false" @change="commitPhaseDuration" />
         </div>
       </div>
 
