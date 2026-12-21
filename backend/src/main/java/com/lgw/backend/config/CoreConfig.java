@@ -8,6 +8,7 @@ import com.lgw.backend.game.GameService;
 import com.lgw.backend.lobby.LobbyService;
 import com.lgw.backend.map.MapService;
 import com.lgw.backend.role.RoleService;
+import java.time.Duration;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -45,8 +46,9 @@ public class CoreConfig {
 
     @Bean
     LobbyService lobbyService(GameService games, MapService maps, RoleService roles,
-                              @Value("${lgw.game.phase-duration-seconds:120}") int phaseDurationSeconds) {
-        return new LobbyService(games, maps, roles, phaseDurationSeconds);
+                              @Value("${lgw.game.phase-duration-seconds:120}") int phaseDurationSeconds,
+                              @Value("${lgw.lobby.absence-grace:20s}") Duration absenceGrace) {
+        return new LobbyService(games, maps, roles, phaseDurationSeconds, absenceGrace);
     }
 
     /**

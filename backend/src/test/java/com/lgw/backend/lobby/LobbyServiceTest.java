@@ -33,6 +33,8 @@ class LobbyServiceTest {
 
     /** Default duration of a day and of a night. */
     private static final int PHASE = 90;
+    /** How long a member may have no stream open on the lobby. */
+    private static final Duration GRACE = Duration.ofSeconds(20);
 
     private static final DiscordUser ALICE = new DiscordUser("alice", "alice", "Alice", "https://cdn/alice.png", null);
     private static final DiscordUser BOB = new DiscordUser("bob", "bob", "Bob", null, null);
@@ -44,7 +46,35 @@ class LobbyServiceTest {
     private final RoleService roles = new RoleService(core, Duration.ofMillis(500));
     private final AtomicInteger ids = new AtomicInteger();
     private final LobbyService lobbies = new LobbyService(games, maps, roles, PHASE,
-            Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC), () -> "l" + ids.incrementAndGet());
+            Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC), () -> "l" + ids.incrementAndGet(),
+            GRACE, this::later);
+
+    /** A task the service asked to run later: the test runs it with {@link #runDelayed}. */
+    private static final class Delayed {
+        final Duration delay;
+        final Runnable task;
+        boolean cancelled;
+
+        Delayed(Duration delay, Runnable task) {
+            this.delay = delay;
+            this.task = task;
+        }
+    }
+
+    private final List<Delayed> delayed = new CopyOnWriteArrayList<>();
+
+    private Runnable later(Duration delay, Runnable task) {
+        Delayed entry = new Delayed(delay, task);
+        delayed.add(entry);
+        return () -> entry.cancelled = true;
+    }
+
+    /** As if the grace delay elapsed: runs the tasks not cancelled. */
+    private void runDelayed() {
+        List<Delayed> due = List.copyOf(delayed);
+        delayed.clear();
+        due.stream().filter(entry -> !entry.cancelled).forEach(entry -> entry.task.run());
+    }
 
     {
         core.listen(List.<CoreEventListener>of(maps, roles, games));
@@ -138,6 +168,137 @@ class LobbyServiceTest {
         assertThat(lobbies.leave("l1", ALICE)).get().extracting(LobbyView::hostId).isEqualTo("bob");
         assertThat(lobbies.leave("l1", BOB)).isEmpty();
         assertThatThrownBy(() -> lobbies.get("l1")).isInstanceOf(LobbyNotFoundException.class);
+    }
+
+    // --- Presence: a member who closed the lobby leaves it ---
+
+    @Test
+    void aMemberWhoClosedTheLobbyLeavesItAfterTheGraceDelay() {
+        loadMaps();
+        lobbies.create(ALICE, settings("hamlet", null));
+        lobbies.join("l1", BOB);
+        Runnable bobsTab = lobbies.connect("l1", "bob");
+
+        bobsTab.run(); // tab closed
+        assertThat(delayed).singleElement().satisfies(entry -> assertThat(entry.delay).isEqualTo(GRACE));
+        assertThat(lobbies.get("l1").members()).extracting(LobbyView.Member::id).containsExactly("alice", "bob");
+
+        runDelayed();
+        assertThat(lobbies.get("l1").members()).extracting(LobbyView.Member::id).containsExactly("alice");
+    }
+
+    @Test
+    void aMemberWhoComesBackInTimeStays() {
+        loadMaps();
+        lobbies.create(ALICE, settings("hamlet", null));
+        lobbies.join("l1", BOB);
+        lobbies.connect("l1", "bob").run(); // page reloaded: the stream closes…
+
+        lobbies.connect("l1", "bob"); // …and opens again
+        runDelayed();
+
+        assertThat(lobbies.get("l1").members()).extracting(LobbyView.Member::id).containsExactly("alice", "bob");
+    }
+
+    @Test
+    void aMemberStaysWhileAnotherTabHasTheLobbyOpen() {
+        loadMaps();
+        lobbies.create(ALICE, settings("hamlet", null));
+        lobbies.join("l1", BOB);
+        Runnable first = lobbies.connect("l1", "bob");
+        lobbies.connect("l1", "bob");
+
+        first.run();
+        first.run(); // closing twice counts once
+
+        assertThat(delayed).isEmpty();
+        runDelayed();
+        assertThat(lobbies.get("l1").members()).hasSize(2);
+    }
+
+    @Test
+    void whenTheAbsentHostLeavesAConnectedMemberBecomesHostAndTheLastOneDeletesTheLobby() {
+        loadMaps();
+        lobbies.create(ALICE, settings("hamlet", null));
+        lobbies.join("l1", BOB);
+        lobbies.join("l1", CAROL);
+        Runnable alicesTab = lobbies.connect("l1", "alice");
+        lobbies.connect("l1", "carol"); // bob joined through the API only: he stays, but is not followed
+
+        alicesTab.run();
+        runDelayed();
+        assertThat(lobbies.get("l1").hostId()).isEqualTo("carol");
+        assertThat(lobbies.get("l1").members()).extracting(LobbyView.Member::id).containsExactly("bob", "carol");
+    }
+
+    @Test
+    void theLastAbsentMemberDeletesTheLobby() {
+        loadMaps();
+        lobbies.create(ALICE, settings("hamlet", null));
+        List<String> changes = new CopyOnWriteArrayList<>();
+        lobbies.addChangeListener(changes::add);
+        lobbies.connect("l1", "alice").run();
+
+        runDelayed();
+
+        assertThatThrownBy(() -> lobbies.get("l1")).isInstanceOf(LobbyNotFoundException.class);
+        assertThat(changes).containsExactly("l1");
+    }
+
+    @Test
+    void absenceDoesNotRemoveAPlayerOnceTheGameStarted() {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, settings("hamlet", null));
+        lobbies.join("l1", BOB);
+        Runnable bobsTab = lobbies.connect("l1", "bob");
+        bobsTab.run();
+        lobbies.start("l1", ALICE); // bob is gone, but the game starts before the grace delay ends
+
+        runDelayed();
+        lobbies.connect("l1", "alice").run(); // the members go to the game
+
+        assertThat(delayed).isEmpty();
+        assertThat(lobbies.get("l1").members()).hasSize(2);
+    }
+
+    @Test
+    void aSpectatorClosingTheLobbyChangesNothing() {
+        loadMaps();
+        lobbies.create(ALICE, settings("hamlet", null));
+
+        lobbies.connect("l1", "mallory").run();
+        lobbies.connect("ghost", "mallory").run(); // unknown lobby
+
+        assertThat(delayed).isEmpty();
+    }
+
+    // --- Handing the lobby over ---
+
+    @Test
+    void theHostHandsTheLobbyOverToAnotherMember() {
+        loadMaps();
+        lobbies.create(ALICE, settings("hamlet", null));
+        lobbies.join("l1", BOB);
+
+        assertThat(lobbies.transferHost("l1", ALICE, "bob").hostId()).isEqualTo("bob");
+
+        // Bob now chooses the settings; Alice no longer does.
+        assertThatThrownBy(() -> lobbies.updateSettings("l1", ALICE, settings("duo", null)))
+                .isInstanceOf(NotHostException.class);
+        assertThat(lobbies.updateSettings("l1", BOB, settings("duo", null)).map()).isEqualTo("duo");
+    }
+
+    @Test
+    void onlyTheHostHandsTheLobbyOverAndOnlyToAMember() {
+        loadMaps();
+        lobbies.create(ALICE, settings("hamlet", null));
+        lobbies.join("l1", BOB);
+
+        assertThatThrownBy(() -> lobbies.transferHost("l1", BOB, "bob")).isInstanceOf(NotHostException.class);
+        assertThatThrownBy(() -> lobbies.transferHost("l1", ALICE, "mallory"))
+                .isInstanceOf(LobbyConflictException.class).hasMessage("mallory is not in the lobby");
+        assertThat(lobbies.transferHost("l1", ALICE, "alice").hostId()).isEqualTo("alice");
     }
 
     @Test

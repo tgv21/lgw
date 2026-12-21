@@ -48,6 +48,7 @@ yet: it keeps retrying in the background.
 | `CORE_SOCKET_HOST`      | `localhost`             | Host of the core                          |
 | `LGW_ADMINS`            | — (nobody)              | Discord ids of the administrators, comma-separated (admin kill) |
 | `LGW_PHASE_DURATION_SECONDS` | `120`              | Duration of a day and of a night when the lobby does not choose one |
+| `LGW_LOBBY_ABSENCE_GRACE` | `20s`                 | How long a member may no longer have the lobby open before leaving it |
 
 In the Discord developer portal (OAuth2 → Redirects), add the redirect URI
 `http://localhost:5173/login/oauth2/code/discord` when logging in through the frontend (Vite proxy),
@@ -99,6 +100,7 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 | `GET /api/lobbies/{id}/events`    |                                               | the lobby live (Server-Sent Events, see below). 404 if unknown |
 | `POST /api/lobbies/{id}/join`     |                                               | 200 + lobby. 409 once the game has started   |
 | `POST /api/lobbies/{id}/leave`    |                                               | 200 + lobby (a new host if the host left), 204 if the last member left: the lobby is deleted |
+| `POST /api/lobbies/{id}/host`     | `{"memberId":"bob"}`                          | 200 + lobby: the host hands the lobby over to another member. Host only (403); 409 if not a member or the game has started |
 | `PUT /api/lobbies/{id}/settings`  | `{"map":"village","roles":null,"phaseDurationSeconds":null}` | 200 + lobby. Host only (403)                 |
 | `POST /api/lobbies/{id}/start`    |                                               | 200 + lobby with `gameId`. Host only (403); 409 if not ready; 422 if the core rejects the configuration |
 
@@ -111,6 +113,16 @@ villagers (`customRoles: false`); without a chosen `phaseDurationSeconds`, a day
 are 2"`, `"unknown role seer"` or `"the roles must make at least 2 teams"`: the host can start once it is
 empty. Roles chosen with 0 players are left out of the game. The players of the game are the members (Discord ids),
 shown with their Discord names and avatars.
+
+**A lobby always has its host in it.** A member leaves with `POST /leave`, or by no longer having the lobby
+open: the lobby stream (`GET /api/lobbies/{id}/events`) tells the backend who has the page open. When the last
+stream of a member closes (tab closed, page left), they leave the lobby after `LGW_LOBBY_ABSENCE_GRACE` (20s),
+unless a stream of theirs opens again in between (page reloaded, network back). A member who never opened a
+stream (API clients, tests) is not concerned. While the lobby waits only: the players of a started game stay. When the host
+leaves, the first member (in order of arrival) who has the lobby open becomes the host, else the first member;
+the last member leaving deletes the lobby. The host may also hand the lobby over at any time (`POST /host`).
+The backend notices a closed stream when it next writes to it, at the latest at the next heartbeat
+(`lgw.live.heartbeat`, 20s).
 
 ## Roles
 

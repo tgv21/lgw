@@ -107,6 +107,23 @@ class LiveUpdatesTest {
     }
 
     @Test
+    void saysOnceWhenAStreamEnds() throws Exception {
+        AtomicInteger closed = new AtomicInteger();
+        RecordingEmitter emitter = new RecordingEmitter();
+        live.subscribe("lobby:l1", () -> Optional.of("state"), closed::incrementAndGet, emitter);
+        await().until(() -> emitter.updates().size() == 1);
+        assertThat(closed.get()).isZero();
+
+        emitter.broken = true;
+        live.publish("lobby:l1");
+        await().until(() -> live.subscribers("lobby:l1") == 0);
+        live.publish("lobby:l1");
+        Thread.sleep(100);
+
+        assertThat(closed.get()).isEqualTo(1);
+    }
+
+    @Test
     void mergesChangesThatComeTogether() throws Exception {
         AtomicInteger reads = new AtomicInteger();
         RecordingEmitter emitter = new RecordingEmitter();

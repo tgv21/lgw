@@ -37,6 +37,10 @@ lgw:
   game:
     # Duration of a day and of a night, when the lobby host does not choose one.
     phase-duration-seconds: ${LGW_PHASE_DURATION_SECONDS:120}
+  lobby:
+    # A member who no longer has the lobby open (tab closed, left the page) leaves it after this delay, unless
+    # they come back in between (page reloaded, network back).
+    absence-grace: ${LGW_LOBBY_ABSENCE_GRACE:20s}
   # Server-Sent Events (GET /api/lobbies/{id}/events, GET /api/games/{id}/events): a stream ends after `timeout`
   # (the browser opens a new one); a comment every `heartbeat` keeps it open through proxies.
   live:

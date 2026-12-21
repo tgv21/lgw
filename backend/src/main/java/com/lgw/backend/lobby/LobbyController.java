@@ -32,8 +32,10 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  *   <li>{@code GET /api/lobbies/events}: Server-Sent Events, the open lobbies at once and after each change of
  *       one of them</li>
  *   <li>{@code GET /api/lobbies/{id}/events}: Server-Sent Events, the lobby at once and after each change (see
- *       {@link LiveUpdates}); 404 if unknown</li>
+ *       {@link LiveUpdates}); 404 if unknown. While no stream of a member is open, they leave the lobby after
+ *       a grace delay (see {@link LobbyService#connect})</li>
  *   <li>{@code POST /api/lobbies/{id}/join}, {@code POST /api/lobbies/{id}/leave}</li>
+ *   <li>{@code POST /api/lobbies/{id}/host}: the host hands the lobby over to another member</li>
  *   <li>{@code PUT /api/lobbies/{id}/settings}: the host changes the map, the roles and the phase duration</li>
  *   <li>{@code POST /api/lobbies/{id}/start}: the host starts the game through the core</li>
  * </ul>
@@ -54,6 +56,10 @@ public class LobbyController {
         Lobby.Settings toSettings() {
             return new Lobby.Settings(map, roles, phaseDurationSeconds);
         }
+    }
+
+    /** @param memberId the member who becomes the host */
+    public record HostRequest(@NotBlank String memberId) {
     }
 
     private final LobbyService lobbies;
@@ -91,7 +97,9 @@ public class LobbyController {
         if (find(lobbyId).isEmpty()) {
             return ResponseEntity.notFound().build();
         }
-        return ResponseEntity.ok(live.subscribe(LiveUpdates.lobbyTopic(lobbyId), () -> find(lobbyId)));
+        // The stream also tells that the player has the lobby open: a member whose streams all closed leaves it.
+        Runnable disconnected = lobbies.connect(lobbyId, user.id());
+        return ResponseEntity.ok(live.subscribe(LiveUpdates.lobbyTopic(lobbyId), () -> find(lobbyId), disconnected));
     }
 
     @PostMapping("/{lobbyId}/join")
@@ -105,6 +113,13 @@ public class LobbyController {
         return lobbies.leave(lobbyId, user)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    /** The host hands the lobby over to another member. 403 if not the host, 409 if not a member. */
+    @PostMapping("/{lobbyId}/host")
+    public LobbyView transferHost(@PathVariable String lobbyId, @Valid @RequestBody HostRequest request,
+                                  @CurrentUser DiscordUser user) {
+        return lobbies.transferHost(lobbyId, user, request.memberId());
     }
 
     @PutMapping("/{lobbyId}/settings")
