@@ -95,8 +95,8 @@ function changeRole(role: string, delta: number) {
   update({ roles: chosen })
 }
 
-// The phase duration field keeps its own value while the host types in it: the polling refreshes the lobby
-// every few seconds and would otherwise put the saved value back in the field.
+// The phase duration field keeps its own value while the host types in it: each update pushed by the backend
+// refreshes the lobby and would otherwise put the saved value back in the field.
 const phaseDraft = ref<number | string>('')
 const editingPhase = ref(false)
 watch(

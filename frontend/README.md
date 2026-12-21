@@ -3,9 +3,9 @@
 Web client of Loup Garou World: Discord login, lobbies, and the game on the map.
 
 - **Stack**: Vue 3 + TypeScript, Vite, Tailwind CSS 4, Vue Router; tests with Vitest + Vue Test Utils
-- **Communication**: backend REST API (see `backend/README.md`); the lobby and the game are pushed by the
-  backend (Server-Sent Events, `useLive`): no request while nothing changes. While the stream is down, they are
-  read with plain requests until it comes back. The list of lobbies is still read every 2 s.
+- **Communication**: backend REST API (see `backend/README.md`); the list of lobbies, the lobby and the game are
+  pushed by the backend (Server-Sent Events, `useLive`): no request while nothing changes. While the stream is down, they are
+  read with plain requests until it comes back.
   The stream is read with `fetch` (not `EventSource`, which cannot send the dev login headers)
 
 ## Run
@@ -66,7 +66,7 @@ The image builds the app (Node stage), then serves `dist/` with nginx
 ([`docker/default.conf.template`](docker/default.conf.template)): unknown paths fall back to
 `index.html`, and `/api`, `/oauth2`, `/login/oauth2` go to `BACKEND_URL` with the browser's Host
 header, like the Vite proxy. So the Discord redirect URI stays `http://localhost:5173/login/oauth2/code/discord`.
-The event streams (`/api/lobbies/{id}/events`, `/api/games/{id}/events`) are forwarded without buffering.
+The event streams (`/api/lobbies/events`, `/api/lobbies/{id}/events`, `/api/games/{id}/events`) are forwarded without buffering.
 The whole project runs with `docker compose up` from the repository root.
 
 ## Build and tests
@@ -94,7 +94,7 @@ frontend/
     ├── style.css         # Tailwind theme (night, moon, blood) and small utilities (btn, card, input)
     ├── api/              # types of the REST answers (types.ts), fetch client (cookies, CSRF, dev login headers, problem+json errors), endpoints, event streams (events.ts)
     ├── auth/             # session (logged-in player), dev login of the tab
-    ├── composables/      # live updates (useLive), polling, toasts
+    ├── composables/      # live updates (useLive), toasts
     ├── lib/              # pure logic: graph layout (force-directed), game rules shown by the UI
     ├── components/       # MapBoard (SVG map), PlayerList, PlayerToken, AppHeader, ToastList
     └── views/            # LoginView, LobbiesView, LobbyView, GameView

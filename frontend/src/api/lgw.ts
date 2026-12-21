@@ -18,6 +18,8 @@ export const api = {
 
   // Lobbies
   lobbies: () => http.get<Lobby[]>('/api/lobbies'),
+  /** Server-Sent Events of the open lobbies (see useLive). */
+  lobbiesEvents: () => '/api/lobbies/events',
   lobby: (lobbyId: string) => http.get<Lobby>(`/api/lobbies/${id(lobbyId)}`),
   /** Server-Sent Events of a lobby (see useLive). */
   lobbyEvents: (lobbyId: string) => `/api/lobbies/${id(lobbyId)}/events`,
