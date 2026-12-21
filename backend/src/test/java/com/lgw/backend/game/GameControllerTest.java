@@ -79,7 +79,8 @@ class GameControllerTest {
                 .andExpect(jsonPath("$.players[1].team").doesNotExist())
                 .andExpect(jsonPath("$.players[1].alive").value(true))
                 .andExpect(jsonPath("$.map").value("hamlet"))
-                .andExpect(jsonPath("$.players[1].position").value("chapel"));
+                // nor where carol is: she is not on the same place
+                .andExpect(jsonPath("$.players[1].position").doesNotExist());
     }
 
     @Test
