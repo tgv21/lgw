@@ -413,6 +413,32 @@ class GameServiceTest {
         assertThat(service.getGame(game.id()).phaseEndsAt()).isNull();
     }
 
+    // --- Roles in play ---
+
+    @Test
+    void theRolesInPlayCountTheLivingPlayers() {
+        GameView game = startGame();
+        assertThat(game.compositionVisible()).isTrue();
+        assertThat(game.rolesInPlay()).containsExactly(Map.entry("villager", 2), Map.entry("werewolf", 1));
+
+        GameView afterKill = service.killPlayer(game.id(), "bob");
+
+        assertThat(afterKill.rolesInPlay()).containsExactly(Map.entry("villager", 1), Map.entry("werewolf", 1));
+        assertThat(afterKill.visibleTo("alice").rolesInPlay()).isEqualTo(afterKill.rolesInPlay());
+    }
+
+    @Test
+    void aGameMayHideTheRolesInPlay() {
+        coreAcceptsEverything();
+
+        GameView game = service.createGame(MAP, PLAYERS, ROLES, PHASE, "alice", null, false);
+
+        assertThat(game.compositionVisible()).isFalse();
+        assertThat(game.visibleTo("alice").rolesInPlay()).isNull();
+        // The core is not told: the setting belongs to the backend.
+        assertThat(core.commands).contains(new CoreCommand.CreateGame("g1", MAP, PLAYERS, ROLES, PHASE));
+    }
+
     // --- Admin kills ---
     @Test
     void killSendsTheEventAndTheDeadPlayerLeavesTheMap() {

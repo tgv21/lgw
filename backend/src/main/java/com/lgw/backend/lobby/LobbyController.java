@@ -49,12 +49,14 @@ public class LobbyController {
      * @param roles                number of players per role (see {@code GET /api/roles}); omitted or
      *                             {@code null}: one werewolf per 4 players, the others villagers
      * @param phaseDurationSeconds duration of a day and of a night; omitted or {@code null}: the default one
+     * @param compositionVisible   whether the players see the roles still in play during the game; omitted or
+     *                             {@code null}: visible
      */
     public record SettingsRequest(@NotBlank String map, Map<@NotBlank String, @NotNull Integer> roles,
-                                  @Positive Integer phaseDurationSeconds) {
+                                  @Positive Integer phaseDurationSeconds, Boolean compositionVisible) {
 
         Lobby.Settings toSettings() {
-            return new Lobby.Settings(map, roles, phaseDurationSeconds);
+            return new Lobby.Settings(map, roles, phaseDurationSeconds, compositionVisible);
         }
     }
 

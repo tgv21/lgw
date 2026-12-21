@@ -93,7 +93,7 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 
 | Endpoint                          | Body                                          | Answer                                       |
 |-----------------------------------|-----------------------------------------------|----------------------------------------------|
-| `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90}` (`roles` and `phaseDurationSeconds` optional) | 201 + lobby; the player is its host and first member |
+| `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90,"compositionVisible":false}` (`roles`, `phaseDurationSeconds` and `compositionVisible` optional) | 201 + lobby; the player is its host and first member |
 | `GET /api/lobbies`                |                                               | the open lobbies (waiting, or game running), most recent first |
 | `GET /api/lobbies/events`         |                                               | the open lobbies live (Server-Sent Events, see below) |
 | `GET /api/lobbies/{id}`           |                                               | the lobby. 404 if unknown                    |
@@ -101,7 +101,7 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 | `POST /api/lobbies/{id}/join`     |                                               | 200 + lobby. 409 once the game has started   |
 | `POST /api/lobbies/{id}/leave`    |                                               | 200 + lobby (a new host if the host left), 204 if the last member left: the lobby is deleted |
 | `POST /api/lobbies/{id}/host`     | `{"memberId":"bob"}`                          | 200 + lobby: the host hands the lobby over to another member. Host only (403); 409 if not a member or the game has started |
-| `PUT /api/lobbies/{id}/settings`  | `{"map":"village","roles":null,"phaseDurationSeconds":null}` | 200 + lobby. Host only (403)                 |
+| `PUT /api/lobbies/{id}/settings`  | `{"map":"village","roles":null,"phaseDurationSeconds":null,"compositionVisible":true}` | 200 + lobby. Host only (403)                 |
 | `POST /api/lobbies/{id}/start`    |                                               | 200 + lobby with `gameId`. Host only (403); 409 if not ready; 422 if the core rejects the configuration |
 
 A lobby is `WAITING`, `STARTING` (with the core), `STARTED`, then `CLOSED` once its game is over (ended or
@@ -166,7 +166,7 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 |----------------------------------|------------------------------------------------------|----------------------------------------------------------|
 | `POST /api/games`                | `{"map":"village","players":["a","b",…],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}` (`phaseDurationSeconds` optional) | 201 + game: the core validated the configuration, started the game by day, gave the roles and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
-| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`), `voteResults`, winners. 404 if unknown |
+| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`), `voteResults`, `compositionVisible`, `rolesInPlay`, winners. 404 if unknown |
 | `GET /api/games/{id}/events`     |                                                      | the game live, as this player sees it (Server-Sent Events, see below). 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
 | `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, or the player moved less than 5 s ago |
@@ -188,6 +188,12 @@ the votes: `voteResults` gets `{"day":1,"votes":{"a":2,"b":1},"eliminatedId":"a"
 who got some; `eliminatedId`: the only most voted player, `null` on a tie or without votes), the eliminated
 player dies (`deathCause` `VOTE`, no `killedBy`), and the votes of the day are cleared. `deathCause` (`ADMIN`,
 `NIGHT_KILL`, `VOTE`) is public.
+
+**Roles in play**: `rolesInPlay` counts the living players of each role, e.g. `{"villager":2,"werewolf":1}`
+(a role nobody alive has is left out), so the players know which roles are still in the game without knowing
+who has them. The lobby host may hide it (`compositionVisible: false` in the lobby settings, visible by
+default): `rolesInPlay` is then `null` while the game runs. This setting belongs to the backend only: the core
+does not know it. Once the game is over, it is always shown.
 
 **Secret roles**: while a game runs, a player sees their own role and team only (a werewolf also sees the
 other werewolves); the others' `role` and `team` are `null`, `killedBy` is only shown to the killer, and
