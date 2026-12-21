@@ -117,6 +117,7 @@ function update(changes: Partial<LobbySettings>) {
     map: current.map,
     roles: current.customRoles ? current.roles : null,
     phaseDurationSeconds: current.phaseDurationSeconds,
+    compositionVisible: current.compositionVisible,
     ...changes,
   }
   run(() => api.updateLobby(props.id, settings))
@@ -245,6 +246,9 @@ const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.bas
           La partie commence de jour ; jour et nuit durent {{ describeDuration(lobby.phaseDurationSeconds) }} chacun.
           Le village vote le jour pour éliminer un suspect, les loups-garous dévorent la nuit.
         </p>
+        <p class="mt-2 text-sm text-slate-400" data-test="composition">
+          {{ lobby.compositionVisible ? 'Pendant la partie, chacun voit combien de joueurs vivants ont chaque rôle.' : 'Pendant la partie, les rôles encore en jeu restent cachés.' }}
+        </p>
       </div>
     </section>
 
@@ -260,6 +264,10 @@ const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.bas
         <label class="flex items-center gap-2 text-sm">
           <input type="checkbox" class="h-4 w-4 accent-moon-400" :checked="lobby.customRoles" :disabled="busy" @change="setCustomRoles(($event.target as HTMLInputElement).checked)" />
           Choisir les rôles moi-même
+        </label>
+        <label class="flex items-center gap-2 text-sm">
+          <input id="lobby-composition" type="checkbox" class="h-4 w-4 accent-moon-400" :checked="lobby.compositionVisible" :disabled="busy" @change="update({ compositionVisible: ($event.target as HTMLInputElement).checked })" />
+          Montrer les rôles encore en jeu pendant la partie
         </label>
         <div>
           <label class="label" for="lobby-phase">Durée d'un jour et d'une nuit (secondes)</label>

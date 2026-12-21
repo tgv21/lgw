@@ -41,7 +41,7 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
 
 1. **Lobbies** (`/`): the open lobbies; create one on a map, or join one.
 2. **Lobby** (`/lobbies/:id`): the members; the host chooses the map, the roles (from `GET /api/roles`;
-   automatic: one werewolf per 4 players) and the length of a day and of a night. What prevents the start is listed (e.g. not enough players for the map);
+   automatic: one werewolf per 4 players), the length of a day and of a night, and whether the players see the roles still in play during the game ("Montrer les rôles encore en jeu", on by default). What prevents the start is listed (e.g. not enough players for the map);
    the host starts once it is empty, and every member is taken to the game. Leaving the page (other than to the
    game) leaves the lobby; a closed tab is noticed by the backend, which removes the member after a short
    delay (a reload keeps the place). When the host leaves, another member becomes the host (told by a toast);
@@ -59,7 +59,8 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    player list; voting again replaces the vote). Votes are secret: the list shows who voted ("a voté") and
    your own vote; the "Vote du jour" panel counts the voters. At dusk the result is announced (toast and panel:
    votes per player, the eliminated player, or nobody on a tie), and the eliminated player is shown "éliminé par
-   le village". The roles are revealed at the end, with the winners.
+   le village". The "Rôles encore en jeu" card counts the living players of each role (without saying who),
+   unless the lobby hid it. The roles are revealed at the end, with the winners.
 
 The interface only avoids sending what would be refused; the backend and the core decide.
 

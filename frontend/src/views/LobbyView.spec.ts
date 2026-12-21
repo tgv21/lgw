@@ -37,6 +37,7 @@ const lobby = (overrides: Partial<Lobby> = {}): Lobby => ({
   roles: { villager: 1, werewolf: 1 },
   customRoles: false,
   phaseDurationSeconds: 120,
+  compositionVisible: true,
   members: [
     { id: 'alice', name: 'Alice', avatarUrl: null },
     { id: 'bob', name: 'Bob', avatarUrl: null },
@@ -137,7 +138,7 @@ describe('LobbyView', () => {
     await view.find('button[aria-label="Un Villageois de plus"]').trigger('click')
     await flushPromises()
 
-    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: { villager: 2, werewolf: 1 }, phaseDurationSeconds: 120 })
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: { villager: 2, werewolf: 1 }, phaseDurationSeconds: 120, compositionVisible: true })
     expect(view.find('[data-role="villager"]').text()).toBe('2')
   })
 
@@ -150,8 +151,21 @@ describe('LobbyView', () => {
     await view.find('#lobby-phase').setValue('90')
     await flushPromises()
 
-    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 90 })
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 90, compositionVisible: true })
     expect(view.find('[data-test="phase-duration"]').text()).toContain('1 min 30 s')
+  })
+
+  it('lets the host hide the roles still in play during the game', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    vi.mocked(api.updateLobby).mockResolvedValue(lobby({ compositionVisible: false }))
+    const { view } = await mountAs('alice')
+    expect(view.find('[data-test="composition"]').text()).toContain('chacun voit')
+
+    await view.find('#lobby-composition').setValue(false)
+    await flushPromises()
+
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 120, compositionVisible: false })
+    expect(view.find('[data-test="composition"]').text()).toContain('restent cachés')
   })
 
   it('follows the lobby as it is pushed', async () => {
