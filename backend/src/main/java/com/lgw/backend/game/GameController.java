@@ -41,7 +41,10 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  *   <li>{@code GET /api/games/{id}/map}: the map set of the game (places, links, spawn points)</li>
  *   <li>{@code POST /api/games/{id}/moves}: the logged-in player moves to an adjacent place → 200</li>
  *   <li>{@code POST /api/games/{id}/abilities}: the logged-in player uses an ability of their role, e.g. a
- *       werewolf's {@code NIGHT_KILL} → 200</li>
+ *       werewolf's {@code MARK} → 200</li>
+ *   <li>{@code GET /api/games/{id}/marks}: the marks of the werewolves during the current night, asked to the
+ *       core ({@link GameMarks}). Only for the werewolves (403 for the other players); 409 once the game is
+ *       over.</li>
  *   <li>{@code POST /api/games/{id}/kills}: administration command, kills a player whatever the phase → 200.
  *       Only for the administrators ({@code lgw.admins}: Discord ids), 403 for the other players.</li>
  * </ul>
@@ -82,7 +85,7 @@ public class GameController {
 
     /**
      * @param playerId the player who acts: optional, the logged-in player (required without one)
-     * @param ability  name of the ability (see {@code GET /api/roles}), e.g. {@code NIGHT_KILL}
+     * @param ability  name of the ability (see {@code GET /api/roles}), e.g. {@code MARK}
      * @param target   targeted player, if the ability needs one
      */
     public record AbilityRequest(String playerId, @NotBlank String ability, String target) {
@@ -140,6 +143,14 @@ public class GameController {
     @GetMapping("/{gameId}/map")
     public GameMap map(@PathVariable String gameId) {
         return games.getGameMap(gameId);
+    }
+
+    @GetMapping("/{gameId}/marks")
+    public GameMarks marks(@PathVariable String gameId, @CurrentUser(required = false) DiscordUser user) {
+        if (!games.getGame(gameId).showsMarksTo(idOf(user))) {
+            throw new NotAllowedException("only the werewolves see the marks");
+        }
+        return games.getMarks(gameId);
     }
 
     @PostMapping("/{gameId}/kills")

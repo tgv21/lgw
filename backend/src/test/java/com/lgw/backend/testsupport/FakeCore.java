@@ -34,11 +34,11 @@ public final class FakeCore implements CoreCommandSender, AutoCloseable {
             List.of(List.of("a", "b")),
             Map.of(2, List.of("a", "b")));
 
-    /** The standard roles of the core: a villager without ability, a werewolf with NIGHT_KILL once per night. */
+    /** The standard roles of the core: a villager without ability, a werewolf with an unlimited MARK. */
     public static final CoreEvent.RoleList ROLES = new CoreEvent.RoleList(List.of(
             new CoreEvent.RoleList.RoleSummary("villager", "VILLAGER", List.of()),
             new CoreEvent.RoleList.RoleSummary("werewolf", "WEREWOLF", List.of(new CoreEvent.RoleList.AbilitySummary(
-                    "NIGHT_KILL", "kill a player on the same place, at night", "1 per phase")))));
+                    "MARK", "mark a player on the same place, at night", "unlimited")))));
 
     /** Every command received, in order. */
     public final List<CoreCommand> commands = Collections.synchronizedList(new ArrayList<>());

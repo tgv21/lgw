@@ -131,7 +131,7 @@ from that copy.
 
 | Endpoint          | Answer                                                                              |
 |-------------------|-------------------------------------------------------------------------------------|
-| `GET /api/roles`  | every role: `name` (lowercase, e.g. `werewolf`), `baseTeam` (`WEREWOLF`), `abilities` (`name`, `description`, `limit`, e.g. `NIGHT_KILL`, `1 per phase`) |
+| `GET /api/roles`  | every role: `name` (lowercase, e.g. `werewolf`), `baseTeam` (`WEREWOLF`), `abilities` (`name`, `description`, `limit`, e.g. `MARK`, `unlimited`) |
 
 ## Maps
 
@@ -170,15 +170,26 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 | `GET /api/games/{id}/events`     |                                                      | the game live, as this player sees it (Server-Sent Events, see below). 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
 | `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, or the player moved less than 5 s ago |
-| `POST /api/games/{id}/abilities` | `{"ability":"NIGHT_KILL","target":"a"}`, `{"ability":"VOTE","target":"a"}` | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, wrong phase, target elsewhere or dead, limit reached |
+| `POST /api/games/{id}/abilities` | `{"ability":"MARK","target":"a"}`, `{"ability":"VOTE","target":"a"}` | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, wrong phase, target elsewhere or dead, already marked by this werewolf, limit reached |
+| `GET /api/games/{id}/marks`      |                                                      | the marks of the current night, asked to the core (`GET_MARKS`): `{"gameId":"g1","phase":"NIGHT","day":1,"marks":{"a":["w1","w2"]}}` (marked player → werewolves who marked them; only marked players). Werewolves only (dead or alive), 403 for the other players. 409 once the game is over, 404 if unknown |
 | `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game: **administration**, kills `target` whatever the phase (`killedBy` stays null). Administrators only (`LGW_ADMINS`), 403 for the other players. 409 if the referee refuses (unknown or dead target, game over) |
 
 Games are normally started from a lobby; `POST /api/games` is for tools and tests.
 
 **Day and night**: a game starts on day 1, then the core switches between `DAY` and `NIGHT` every
 `phaseDurationSeconds` (`PHASE_CHANGED`); `phaseEndsAt` is when the current phase ends, computed by the
-backend. A werewolf kills with `NIGHT_KILL`: at night only, a living player on the same place, once per
-night.
+backend.
+
+**Marks of the werewolves**: at night only, a werewolf marks a living player standing on the same place at
+that moment (`{"ability":"MARK","target":"a"}`); the answer comes once the core accepted it (`PLAYER_MARKED`),
+and nobody dies right away. A werewolf may mark as many players as they like, each once (another werewolf
+included), and cannot take a mark back; a mark stays if the target moves away. The werewolves follow the marks
+with `GET /api/games/{id}/marks`: the backend asks the core (`GET_MARKS`) each time, so the answer includes a
+mark accepted just before. Every accepted mark is a change of the game (an `update` on its stream), so the
+other werewolves can ask again. When the night ends, the player marked by the most living werewolves dies
+(`deathCause` `WEREWOLVES`, no `killedBy`), drawn at random on a tie; nobody dies without marks. The marks are
+then cleared. This death answers no request: it comes on its own, before the `PHASE_CHANGED` to the day (or
+`GAME_ENDED` if it ends the game).
 
 **Vote**: by day, every living player whose role has `VOTE` (villager, werewolf; not the `idiot`) votes against
 another living player, wherever they stand (`{"ability":"VOTE","target":"a"}`); voting again the same day
@@ -187,7 +198,7 @@ seen by everybody, and `votedFor` (the target) is only shown to the voter. When 
 the votes: `voteResults` gets `{"day":1,"votes":{"a":2,"b":1},"eliminatedId":"a"}` (`votes`: only the players
 who got some; `eliminatedId`: the only most voted player, `null` on a tie or without votes), the eliminated
 player dies (`deathCause` `VOTE`, no `killedBy`), and the votes of the day are cleared. `deathCause` (`ADMIN`,
-`NIGHT_KILL`, `VOTE`) is public.
+`WEREWOLVES`, `VOTE`) is public.
 
 **Roles in play**: `rolesInPlay` counts the living players of each role, e.g. `{"villager":2,"werewolf":1}`
 (a role nobody alive has is left out), so the players know which roles are still in the game without knowing
@@ -294,11 +305,11 @@ turn its buffering off for these routes (nginx: `proxy_buffering off`), or the e
 
 Protocol: see `core/README.md` ("Socket protocol"). Newline-delimited JSON in UTF-8, one JSON object
 per line, serialized with Jackson. It is asynchronous: the core sends messages on its own
-(`PHASE_CHANGED`, `VOTE_RESULT` and the elimination that follows it, `GAME_ENDED`, `CORE_SHUTDOWN`) and the messages of different games interleave. So the client does not
+(`PHASE_CHANGED`, `VOTE_RESULT` and the elimination that follows it, the kill of the werewolves at the end of a night, `GAME_ENDED`, `CORE_SHUTDOWN`) and the messages of different games interleave. So the client does not
 pair requests with responses: `CoreSocketClient` sends, and hands every received message to its
 listeners (`CoreEventDispatcher` decodes it once for `MapService`, `RoleService` and `GameService`). `GameService`
 matches each answer with the operation waiting for it (by game id, then within the game by target for
-admin kills, by killer for abilities, by voter for votes (`VOTE_CAST`), by player for moves, by event type for rejections); `MapService` matches `MAP_LIST` in order and
+admin kills (`PLAYER_KILLED` with cause `ADMIN`), by werewolf for marks (`PLAYER_MARKED`), by voter for votes (`VOTE_CAST`), by player for moves, by event type for rejections; `GET_MARKS` gets the next `MARKS` / `QUERY_REJECTED` of its game, in order); `MapService` matches `MAP_LIST` in order and
 `MAP_DETAILS` / `MAP_NOT_FOUND` by map name.
 
 ### Connection loss and reconnection

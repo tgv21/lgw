@@ -46,10 +46,17 @@ class CoreProtocolTest {
 
     @Test
     void useAbilityIsSerializedAsTheCoreExpects() {
-        String sent = jsonMapper.writeValueAsString(new CoreCommand.UseAbility("g1", "p4", "NIGHT_KILL", "p1"));
+        String sent = jsonMapper.writeValueAsString(new CoreCommand.UseAbility("g1", "p4", "MARK", "p1"));
 
         assertThat(json(sent)).isEqualTo(json("""
-                {"type":"USE_ABILITY","gameId":"g1","playerId":"p4","ability":"NIGHT_KILL","target":"p1"}
+                {"type":"USE_ABILITY","gameId":"g1","playerId":"p4","ability":"MARK","target":"p1"}
+                """));
+    }
+
+    @Test
+    void getMarksIsSerializedAsTheCoreExpects() {
+        assertThat(json(jsonMapper.writeValueAsString(new CoreCommand.GetMarks("g1")))).isEqualTo(json("""
+                {"type":"GET_MARKS","gameId":"g1"}
                 """));
     }
 
@@ -155,13 +162,43 @@ class CoreProtocolTest {
     @Test
     void decodesTheCauseOfADeath() {
         assertThat(protocol.decode(json("""
-                {"type":"PLAYER_KILLED","gameId":"g1","playerId":"p3","killerId":"p4","cause":"NIGHT_KILL"}
-                """))).contains(new CoreEvent.PlayerKilled("g1", "p3", "p4", "NIGHT_KILL"));
+                {"type":"PLAYER_KILLED","gameId":"g1","playerId":"p3","killerId":null,"cause":"WEREWOLVES"}
+                """))).contains(new CoreEvent.PlayerKilled("g1", "p3", null, "WEREWOLVES"));
         CoreEvent byVote = protocol.decode(json("""
                 {"type":"PLAYER_KILLED","gameId":"g1","playerId":"p3","killerId":null,"cause":"VOTE"}
                 """)).orElseThrow();
         assertThat(byVote).isEqualTo(new CoreEvent.PlayerKilled("g1", "p3", null, "VOTE"));
         assertThat(((CoreEvent.PlayerKilled) byVote).byVote()).isTrue();
+        assertThat(new CoreEvent.PlayerKilled("g1", "p3", null, "WEREWOLVES").byWerewolves()).isTrue();
+        assertThat(((CoreEvent.PlayerKilled) byVote).byWerewolves()).isFalse();
+    }
+
+    @Test
+    void decodesPlayerMarked() {
+        assertThat(protocol.decode(json("""
+                {"type":"PLAYER_MARKED","gameId":"g1","playerId":"p4","target":"p1"}
+                """))).contains(new CoreEvent.PlayerMarked("g1", "p4", "p1"));
+    }
+
+    @Test
+    void decodesMarksKeepingTheOrderOfTheCore() {
+        CoreEvent.Marks marks = (CoreEvent.Marks) protocol.decode(json("""
+                {"type":"MARKS","gameId":"g1","phase":"NIGHT","day":2,"marks":{"p3":["p4","p5"],"p1":["p4"]}}
+                """)).orElseThrow();
+
+        assertThat(marks).isEqualTo(new CoreEvent.Marks("g1", "NIGHT", 2,
+                Map.of("p3", List.of("p4", "p5"), "p1", List.of("p4"))));
+        assertThat(marks.marks().keySet()).containsExactly("p3", "p1");
+        assertThat(protocol.decode(json("""
+                {"type":"MARKS","gameId":"g1","phase":"DAY","day":3,"marks":{}}
+                """))).contains(new CoreEvent.Marks("g1", "DAY", 3, Map.of()));
+    }
+
+    @Test
+    void decodesQueryRejected() {
+        assertThat(protocol.decode(json("""
+                {"type":"QUERY_REJECTED","gameId":"g9","query":"GET_MARKS","reason":"unknown game: g9"}
+                """))).contains(new CoreEvent.QueryRejected("g9", "GET_MARKS", "unknown game: g9"));
     }
 
     @Test
@@ -196,11 +233,11 @@ class CoreProtocolTest {
         assertThat(protocol.decode(json("""
                 {"type":"ROLE_LIST","roles":[{"name":"villager","baseTeam":"VILLAGER","abilities":[]},
                  {"name":"werewolf","baseTeam":"WEREWOLF","abilities":[
-                   {"name":"NIGHT_KILL","description":"kill at night","limit":"1 per phase"}]}]}
+                   {"name":"MARK","description":"mark at night","limit":"unlimited"}]}]}
                 """))).contains(new CoreEvent.RoleList(List.of(
                 new CoreEvent.RoleList.RoleSummary("villager", "VILLAGER", List.of()),
                 new CoreEvent.RoleList.RoleSummary("werewolf", "WEREWOLF", List.of(
-                        new CoreEvent.RoleList.AbilitySummary("NIGHT_KILL", "kill at night", "1 per phase"))))));
+                        new CoreEvent.RoleList.AbilitySummary("MARK", "mark at night", "unlimited"))))));
     }
 
     @Test

@@ -43,16 +43,19 @@ import org.slf4j.LoggerFactory;
  * messages only. The protocol is asynchronous, so each operation waits for the matching message:
  * <ul>
  *   <li>a creation waits for {@code GAME_CREATED} / {@code GAME_REJECTED} with its game id;</li>
- *   <li>an event waits for its outcome ({@code PLAYER_KILLED} of its target without killer for an admin kill,
- *       {@code PLAYER_KILLED} with its player as killer for an ability, {@code VOTE_CAST} of its player for a
- *       vote, {@code PLAYER_MOVED} of its player), or the next {@code EVENT_REJECTED} of its type in its game: the
- *       core answers the events of a game in the order it received them.</li>
+ *   <li>an event waits for its outcome ({@code PLAYER_KILLED} of its target with cause {@code ADMIN} for an admin
+ *       kill, {@code PLAYER_MARKED} of its player for a mark, {@code VOTE_CAST} of its player for a vote,
+ *       {@code PLAYER_MOVED} of its player), or the next {@code EVENT_REJECTED} of its type in its game: the core
+ *       answers the events of a game in the order it received them;</li>
+ *   <li>a query of the marks ({@code GET_MARKS}) waits for the next {@code MARKS} / {@code QUERY_REJECTED} of its
+ *       game: the core answers them in order too.</li>
  * </ul>
  * Messages nobody waits for ({@code PHASE_CHANGED}, {@code VOTE_RESULT}, the {@code PLAYER_KILLED} of a player
- * eliminated by the vote, {@code GAME_ENDED}, {@code CORE_SHUTDOWN}) update the games as they come.
+ * eliminated by the vote or killed by the werewolves at the end of the night, {@code GAME_ENDED},
+ * {@code CORE_SHUTDOWN}) update the games as they come.
  *
- * <p>Every change of a game (creation, move, kill, phase, end, interruption) is announced to the change listeners
- * ({@link #addChangeListener}), e.g. to push it to the players.
+ * <p>Every change of a game (creation, move, mark, kill, phase, end, interruption) is announced to the change
+ * listeners ({@link #addChangeListener}), e.g. to push it to the players.
  *
  * <p>Each game keeps a copy of its map set, taken from the {@link MapService} when the game starts, so the
  * frontend can draw it even if the core's map sets change later.
@@ -81,8 +84,10 @@ public class GameService implements CoreEventListener {
         }
     }
 
-    /** The ability whose acceptance is answered by {@code VOTE_CAST} instead of a death. */
+    /** The ability whose acceptance is answered by {@code VOTE_CAST}. */
     static final String VOTE = "VOTE";
+    /** The ability of the werewolves, whose acceptance is answered by {@code PLAYER_MARKED}. */
+    static final String MARK = "MARK";
 
     private final CoreCommandSender sender;
     private final MapService maps;
@@ -94,6 +99,8 @@ public class GameService implements CoreEventListener {
     private final Map<String, PendingCreation> pendingCreations = new ConcurrentHashMap<>();
     /** Events sent and not answered yet, per game, in sending order. Each deque is guarded by itself. */
     private final Map<String, Deque<PendingEvent>> pendingEvents = new ConcurrentHashMap<>();
+    /** {@code GET_MARKS} sent and not answered yet, per game, in sending order. Each deque is guarded by itself. */
+    private final Map<String, Deque<CompletableFuture<GameMarks>>> pendingMarks = new ConcurrentHashMap<>();
     private final List<Consumer<String>> changeListeners = new CopyOnWriteArrayList<>();
 
     public GameService(CoreCommandSender sender, MapService maps, Duration responseTimeout) {
@@ -178,10 +185,11 @@ public class GameService implements CoreEventListener {
     }
 
     /**
-     * A player uses an ability of their role, e.g. a werewolf's {@code NIGHT_KILL} on a player of their place,
-     * at night, or {@code VOTE} against a living player, by day. The core checks the role, the phase, the target
-     * and the usage limit. A vote is answered by {@code VOTE_CAST}; its target stays secret (only the voter sees
-     * it) until the end of the day.
+     * A player uses an ability of their role, e.g. a werewolf's {@code MARK} on a player of their place, at night,
+     * or {@code VOTE} against a living player, by day. The core checks the role, the phase, the target and the
+     * usage limit. A mark is answered by {@code PLAYER_MARKED}: nobody dies right away, the most marked player
+     * dies when the night ends (see {@link #getMarks}). A vote is answered by {@code VOTE_CAST}; its target stays
+     * secret (only the voter sees it) until the end of the day.
      *
      * @param target targeted player, may be {@code null} for an ability without target
      * @return the game once the core accepted it. If it ends the game, the end ({@code GAME_ENDED}) follows
@@ -216,6 +224,37 @@ public class GameService implements CoreEventListener {
     public GameView movePlayer(String gameId, String playerId, String destination) {
         return submitEvent(gameId, new PendingEvent(CoreEvent.MOVE_PLAYER, playerId),
                 new CoreCommand.MovePlayer(gameId, playerId, destination));
+    }
+
+    /**
+     * Asks the core for the marks of the werewolves during the current night ({@code GET_MARKS}). The answer takes
+     * into account every event sent before for this game, e.g. a mark that was just accepted.
+     *
+     * @throws GameNotFoundException    if the game is unknown
+     * @throws EventRejectedException   if the game is over (the core no longer knows it)
+     * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
+     */
+    public GameMarks getMarks(String gameId) {
+        Game game = find(gameId);
+        if (game.status() != GameStatus.RUNNING) {
+            throw new EventRejectedException("game is over");
+        }
+        CompletableFuture<GameMarks> result = new CompletableFuture<>();
+        Deque<CompletableFuture<GameMarks>> queue = pendingMarks.computeIfAbsent(gameId, id -> new ArrayDeque<>());
+        try {
+            // Queue and send together, so the queue order is the order of the core's answers.
+            synchronized (queue) {
+                queue.addLast(result);
+                sender.send(new CoreCommand.GetMarks(gameId));
+            }
+            return await(result);
+        } catch (IOException e) {
+            throw new CoreUnavailableException("Cannot reach the core: " + e.getMessage(), e);
+        } finally {
+            synchronized (queue) {
+                queue.remove(result);
+            }
+        }
     }
 
     public GameView getGame(String gameId) {
@@ -289,6 +328,9 @@ public class GameService implements CoreEventListener {
             case CoreEvent.GameCreated created -> onGameCreated(created);
             case CoreEvent.GameRejected rejected -> onGameRejected(rejected);
             case CoreEvent.PlayerKilled killed -> onPlayerKilled(killed);
+            case CoreEvent.PlayerMarked marked -> onPlayerMarked(marked);
+            case CoreEvent.Marks marks -> onMarks(marks);
+            case CoreEvent.QueryRejected rejected -> onQueryRejected(rejected);
             case CoreEvent.PlayerMoved moved -> onPlayerMoved(moved);
             case CoreEvent.PhaseChanged changed -> onPhaseChanged(changed);
             case CoreEvent.VoteCast cast -> onVoteCast(cast);
@@ -348,14 +390,58 @@ public class GameService implements CoreEventListener {
         if (event.byVote()) {
             // The end of the day eliminates them: no event waits for it.
             log.info("Game {}: player {} eliminated by the vote", event.gameId(), event.playerId());
+        } else if (event.byWerewolves()) {
+            // The end of the night kills the most marked player: no event waits for it.
+            log.info("Game {}: player {} killed by the werewolves", event.gameId(), event.playerId());
         } else if (event.killerId() == null) {
             log.info("Game {}: player {} killed by an administrator", event.gameId(), event.playerId());
             completeEvent(event.gameId(), game, pending ->
                     pending.type().equals(CoreEvent.KILL_PLAYER) && pending.player().equals(event.playerId()));
         } else {
-            log.info("Game {}: player {} killed by {}", event.gameId(), event.playerId(), event.killerId());
-            completeEvent(event.gameId(), game, pending -> pending.type().equals(CoreEvent.USE_ABILITY)
-                    && pending.player().equals(event.killerId()) && !VOTE.equals(pending.ability()));
+            log.info("Game {}: player {} killed by {} ({})", event.gameId(), event.playerId(), event.killerId(),
+                    event.cause());
+        }
+    }
+
+    private void onPlayerMarked(CoreEvent.PlayerMarked event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Player marked in unknown game {}", event.gameId());
+            return;
+        }
+        // Nothing changes in the game itself, but the werewolves follow the marks (GET_MARKS) on each change.
+        changed(event.gameId());
+        log.info("Game {}: player {} marked by {}", event.gameId(), event.target(), event.playerId());
+        completeEvent(event.gameId(), game, pending -> pending.type().equals(CoreEvent.USE_ABILITY)
+                && pending.player().equals(event.playerId()) && MARK.equals(pending.ability()));
+    }
+
+    private void onMarks(CoreEvent.Marks event) {
+        CompletableFuture<GameMarks> pending = takePendingMarks(event.gameId());
+        if (pending != null) {
+            pending.complete(new GameMarks(event.gameId(), Phase.of(event.phase()), event.day(), event.marks()));
+        }
+    }
+
+    private void onQueryRejected(CoreEvent.QueryRejected event) {
+        log.info("Game {}: {} rejected by core: {}", event.gameId(), event.query(), event.reason());
+        if (!CoreEvent.GET_MARKS.equals(event.query())) {
+            return;
+        }
+        CompletableFuture<GameMarks> pending = takePendingMarks(event.gameId());
+        if (pending != null) {
+            pending.completeExceptionally(new EventRejectedException(event.reason()));
+        }
+    }
+
+    /** Removes the oldest {@code GET_MARKS} of the game not answered yet. */
+    private CompletableFuture<GameMarks> takePendingMarks(String gameId) {
+        Deque<CompletableFuture<GameMarks>> queue = gameId == null ? null : pendingMarks.get(gameId);
+        if (queue == null) {
+            return null;
+        }
+        synchronized (queue) {
+            return queue.pollFirst();
         }
     }
 
@@ -499,6 +585,11 @@ public class GameService implements CoreEventListener {
                 queue.forEach(pending -> pending.result().completeExceptionally(new CoreUnavailableException(reason)));
             }
         });
+        pendingMarks.values().forEach(queue -> {
+            synchronized (queue) {
+                queue.forEach(pending -> pending.completeExceptionally(new CoreUnavailableException(reason)));
+            }
+        });
     }
 
     private Game find(String gameId) {
@@ -509,7 +600,7 @@ public class GameService implements CoreEventListener {
         return game;
     }
 
-    private GameView await(CompletableFuture<GameView> result) {
+    private <T> T await(CompletableFuture<T> result) {
         try {
             return result.get(responseTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {

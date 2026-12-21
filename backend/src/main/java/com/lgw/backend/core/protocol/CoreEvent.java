@@ -19,6 +19,9 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreEvent.GameCreated.class, name = "GAME_CREATED"),
         @JsonSubTypes.Type(value = CoreEvent.GameRejected.class, name = "GAME_REJECTED"),
         @JsonSubTypes.Type(value = CoreEvent.PlayerKilled.class, name = "PLAYER_KILLED"),
+        @JsonSubTypes.Type(value = CoreEvent.PlayerMarked.class, name = "PLAYER_MARKED"),
+        @JsonSubTypes.Type(value = CoreEvent.Marks.class, name = "MARKS"),
+        @JsonSubTypes.Type(value = CoreEvent.QueryRejected.class, name = "QUERY_REJECTED"),
         @JsonSubTypes.Type(value = CoreEvent.PlayerMoved.class, name = "PLAYER_MOVED"),
         @JsonSubTypes.Type(value = CoreEvent.PhaseChanged.class, name = "PHASE_CHANGED"),
         @JsonSubTypes.Type(value = CoreEvent.VoteCast.class, name = "VOTE_CAST"),
@@ -40,11 +43,13 @@ public sealed interface CoreEvent {
     String MOVE_PLAYER = "MOVE_PLAYER";
     /** Protocol name of the {@code USE_ABILITY} event, as found in {@link EventRejected#eventType()}. */
     String USE_ABILITY = "USE_ABILITY";
+    /** Protocol name of the {@code GET_MARKS} query, as found in {@link QueryRejected#query()}. */
+    String GET_MARKS = "GET_MARKS";
 
     /** {@link PlayerKilled#cause()} of an administration kill ({@code KILL_PLAYER}). */
     String CAUSE_ADMIN = "ADMIN";
-    /** {@link PlayerKilled#cause()} of a werewolf's {@code NIGHT_KILL}. */
-    String CAUSE_NIGHT_KILL = "NIGHT_KILL";
+    /** {@link PlayerKilled#cause()} of the kill of the werewolves, at the end of a night. */
+    String CAUSE_WEREWOLVES = "WEREWOLVES";
     /** {@link PlayerKilled#cause()} of the elimination by the vote at the end of a day. */
     String CAUSE_VOTE = "VOTE";
 
@@ -73,11 +78,11 @@ public sealed interface CoreEvent {
     }
 
     /**
-     * {@code PLAYER_KILLED}: a player died (administration kill, ability of another player, or vote); they leave
-     * the map.
+     * {@code PLAYER_KILLED}: a player died (administration kill, kill of the werewolves at the end of a night, or
+     * vote at the end of a day); they leave the map.
      *
-     * @param killerId the player whose ability killed them, {@code null} for an administration kill or a vote
-     * @param cause    why the player died: {@link #CAUSE_ADMIN}, {@link #CAUSE_NIGHT_KILL} or {@link #CAUSE_VOTE};
+     * @param killerId the player whose ability killed them; {@code null} for every cause the core has today
+     * @param cause    why the player died: {@link #CAUSE_ADMIN}, {@link #CAUSE_WEREWOLVES} or {@link #CAUSE_VOTE};
      *                 {@code null} from an older core (then: admin kill without killer, ability with one)
      */
     record PlayerKilled(String gameId, String playerId, String killerId, String cause) implements CoreEvent {
@@ -91,6 +96,50 @@ public sealed interface CoreEvent {
         public boolean byVote() {
             return CAUSE_VOTE.equals(cause);
         }
+
+        /** Whether this death is the kill of the werewolves at the end of a night, which answers no event. */
+        public boolean byWerewolves() {
+            return CAUSE_WEREWOLVES.equals(cause);
+        }
+    }
+
+    /**
+     * {@code PLAYER_MARKED}: the referee accepted a mark ({@code USE_ABILITY} with {@code MARK}). Nobody dies
+     * right away: when the night ends, the player marked by the most werewolves dies ({@link PlayerKilled} with
+     * cause {@link #CAUSE_WEREWOLVES}).
+     *
+     * @param playerId the werewolf who marked
+     * @param target   the marked player
+     */
+    record PlayerMarked(String gameId, String playerId, String target) implements CoreEvent {
+    }
+
+    /**
+     * {@code MARKS}: answer to {@code GET_MARKS}, the marks of the current night.
+     *
+     * @param phase {@code DAY} (no marks) or {@code NIGHT}
+     * @param day   number of the current day
+     * @param marks the werewolves who marked each player (player id → werewolf ids), only marked players
+     */
+    record Marks(String gameId, String phase, int day, Map<String, List<String>> marks) implements CoreEvent {
+
+        public Marks {
+            // Keeps the order of the core (Map.copyOf would not).
+            Map<String, List<String>> copy = new LinkedHashMap<>();
+            if (marks != null) {
+                marks.forEach((target, markers) ->
+                        copy.put(target, markers == null ? List.of() : List.copyOf(markers)));
+            }
+            marks = Collections.unmodifiableMap(copy);
+        }
+    }
+
+    /**
+     * {@code QUERY_REJECTED}: a query about a game could not be answered (unknown or finished game).
+     *
+     * @param query type of the query, e.g. {@link #GET_MARKS}
+     */
+    record QueryRejected(String gameId, String query, String reason) implements CoreEvent {
     }
 
     /**
