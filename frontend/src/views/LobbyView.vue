@@ -1,18 +1,19 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { api } from '../api/lgw.js'
-import { session } from '../auth/session.js'
-import { usePolling } from '../composables/usePolling.js'
-import { toast, toastError } from '../composables/useToast.js'
-import { describePlayerCounts, teamLabel, TEAMS } from '../lib/game.js'
+import { api } from '../api/lgw'
+import type { Lobby, LobbyStatus, MapSummary } from '../api/types'
+import { session } from '../auth/session'
+import { usePolling } from '../composables/usePolling'
+import { toast, toastError } from '../composables/useToast'
+import { describePlayerCounts, teamColor, teamLabel, TEAMS } from '../lib/game'
 import PlayerToken from '../components/PlayerToken.vue'
 
-const props = defineProps({ id: { type: String, required: true } })
+const props = defineProps<{ id: string }>()
 const router = useRouter()
 
-const lobby = ref(null)
-const maps = ref([])
+const lobby = ref<Lobby | null>(null)
+const maps = ref<MapSummary[]>([])
 const busy = ref(false)
 
 const { error } = usePolling(async () => {
@@ -32,7 +33,7 @@ const isMember = computed(() => lobby.value?.members.some((m) => m.id === me.val
 const isHost = computed(() => lobby.value?.hostId === me.value)
 const map = computed(() => maps.value.find((m) => m.name === lobby.value?.map))
 const waiting = computed(() => lobby.value?.status === 'WAITING')
-const ready = computed(() => waiting.value && lobby.value.problems.length === 0)
+const ready = computed(() => waiting.value && lobby.value?.problems.length === 0)
 
 // The game started: every member goes to it.
 watch(
@@ -44,7 +45,7 @@ watch(
   },
 )
 
-async function run(action, message) {
+async function run(action: () => Promise<Lobby | null>, message?: string): Promise<Lobby | null | undefined> {
   busy.value = true
   try {
     const result = await action()
@@ -66,21 +67,27 @@ async function leave() {
   router.push({ name: 'lobbies' })
 }
 
-function changeMap(name) {
-  run(() => api.updateLobby(props.id, name, lobby.value.customTeams ? lobby.value.teams : null))
+function changeMap(name: string) {
+  const current = lobby.value
+  if (!current) return
+  run(() => api.updateLobby(props.id, name, current.customTeams ? current.teams : null))
 }
 
-function setCustomTeams(custom) {
-  run(() => api.updateLobby(props.id, lobby.value.map, custom ? { ...lobby.value.teams } : null))
+function setCustomTeams(custom: boolean) {
+  const current = lobby.value
+  if (!current) return
+  run(() => api.updateLobby(props.id, current.map, custom ? { ...current.teams } : null))
 }
 
-function changeTeam(team, delta) {
-  const teams = { ...lobby.value.teams }
+function changeTeam(team: string, delta: number) {
+  const current = lobby.value
+  if (!current) return
+  const teams = { ...current.teams }
   teams[team] = Math.max(0, (teams[team] ?? 0) + delta)
-  run(() => api.updateLobby(props.id, lobby.value.map, teams))
+  run(() => api.updateLobby(props.id, current.map, teams))
 }
 
-const statusText = {
+const statusText: Partial<Record<LobbyStatus, string>> = {
   STARTING: 'La partie démarre…',
   STARTED: 'La partie a commencé.',
   CLOSED: 'La partie est terminée : ce salon est fermé.',
@@ -129,7 +136,7 @@ const teamNames = computed(() => {
         <h2 class="label">Rôles</h2>
         <div class="mt-3 flex flex-wrap gap-3">
           <div v-for="team in teamNames" :key="team" class="flex items-center gap-3 rounded-xl bg-night-800/70 px-4 py-2">
-            <span :class="TEAMS[team]?.color" class="font-semibold">{{ teamLabel(team, true) }}</span>
+            <span :class="teamColor(team)" class="font-semibold">{{ teamLabel(team, true) }}</span>
             <button v-if="isHost && waiting && lobby.customTeams" class="btn-ghost h-7 w-7 p-0" :disabled="busy" :aria-label="`Un ${teamLabel(team)} de moins`" @click="changeTeam(team, -1)">−</button>
             <span class="w-6 text-center text-lg font-bold" :data-team="team">{{ lobby.teams[team] ?? 0 }}</span>
             <button v-if="isHost && waiting && lobby.customTeams" class="btn-ghost h-7 w-7 p-0" :disabled="busy" :aria-label="`Un ${teamLabel(team)} de plus`" @click="changeTeam(team, 1)">+</button>
@@ -146,12 +153,12 @@ const teamNames = computed(() => {
         <h2 class="font-display text-xl text-moon-300">Réglages</h2>
         <div>
           <label class="label" for="lobby-map">Carte</label>
-          <select id="lobby-map" class="input" :value="lobby.map" :disabled="busy" @change="changeMap($event.target.value)">
+          <select id="lobby-map" class="input" :value="lobby.map" :disabled="busy" @change="changeMap(($event.target as HTMLSelectElement).value)">
             <option v-for="m in maps" :key="m.name" :value="m.name">{{ m.name }} ({{ describePlayerCounts(m.playerCounts) }})</option>
           </select>
         </div>
         <label class="flex items-center gap-2 text-sm">
-          <input type="checkbox" class="h-4 w-4 accent-moon-400" :checked="lobby.customTeams" :disabled="busy" @change="setCustomTeams($event.target.checked)" />
+          <input type="checkbox" class="h-4 w-4 accent-moon-400" :checked="lobby.customTeams" :disabled="busy" @change="setCustomTeams(($event.target as HTMLInputElement).checked)" />
           Choisir les rôles moi-même
         </label>
       </div>

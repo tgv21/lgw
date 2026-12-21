@@ -1,20 +1,17 @@
-<script setup>
-// The players of a game: name, team when known, place, alive or dead; kill buttons.
+<script setup lang="ts">
+// The players of a game: name, team when known, place when seen, alive or dead; kill buttons.
 import { ref } from 'vue'
+import type { Game, Player } from '../api/types'
 import PlayerToken from './PlayerToken.vue'
-import { canKill, teamLabel, TEAMS } from '../lib/game.js'
+import { canKill, isHidden, teamColor, teamLabel } from '../lib/game'
 
-const props = defineProps({
-  game: { type: Object, required: true },
-  meId: { type: String, default: null },
-  busy: { type: Boolean, default: false },
-})
-const emit = defineEmits(['kill'])
+withDefaults(defineProps<{ game: Game; meId?: string | null; busy?: boolean }>(), { meId: null, busy: false })
+const emit = defineEmits<{ kill: [playerId: string] }>()
 
 /** The player whose kill waits for confirmation. */
-const confirming = ref(null)
+const confirming = ref<string | null>(null)
 
-function onKill(player) {
+function onKill(player: Player) {
   if (confirming.value === player.id) {
     confirming.value = null
     emit('kill', player.id)
@@ -34,10 +31,11 @@ function onKill(player) {
           <span v-if="player.id === meId" class="font-normal text-moon-400">(toi)</span>
         </p>
         <p class="text-xs text-slate-400">
-          <span v-if="player.team" :class="TEAMS[player.team]?.color">{{ teamLabel(player.team) }}</span>
+          <span v-if="player.team" :class="teamColor(player.team)">{{ teamLabel(player.team) }}</span>
           <span v-else class="italic">Rôle inconnu</span>
           ·
-          <span v-if="player.alive">{{ player.position }}</span>
+          <span v-if="isHidden(player)" class="italic">lieu inconnu</span>
+          <span v-else-if="player.alive">{{ player.position }}</span>
           <span v-else class="text-blood-400">mort</span>
         </p>
       </div>

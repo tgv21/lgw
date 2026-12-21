@@ -1,17 +1,18 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { api } from '../api/lgw.js'
-import { session } from '../auth/session.js'
-import { usePolling } from '../composables/usePolling.js'
-import { toastError } from '../composables/useToast.js'
-import { findPlayer, MOVE_COOLDOWN_MS, teamLabel, TEAMS } from '../lib/game.js'
+import { api } from '../api/lgw'
+import type { Game, GameMap } from '../api/types'
+import { session } from '../auth/session'
+import { usePolling } from '../composables/usePolling'
+import { toastError } from '../composables/useToast'
+import { findPlayer, MOVE_COOLDOWN_MS, teamColor, teamLabel } from '../lib/game'
 import MapBoard from '../components/MapBoard.vue'
 import PlayerList from '../components/PlayerList.vue'
 
-const props = defineProps({ id: { type: String, required: true } })
+const props = defineProps<{ id: string }>()
 
-const game = ref(null)
-const map = ref(null)
+const game = ref<Game | null>(null)
+const map = ref<GameMap | null>(null)
 const busy = ref(false)
 const lastMoveAt = ref(0)
 const now = ref(Date.now())
@@ -23,25 +24,31 @@ const { error } = usePolling(async () => {
   }
 })
 
-let clock
+let clock: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   clock = setInterval(() => (now.value = Date.now()), 200)
 })
 onBeforeUnmount(() => clearInterval(clock))
 
-const meId = computed(() => session.user?.id)
+const meId = computed(() => session.user?.id ?? null)
 const me = computed(() => findPlayer(game.value, meId.value))
 const running = computed(() => game.value?.status === 'RUNNING')
 const cooldownLeft = computed(() => Math.max(0, lastMoveAt.value + MOVE_COOLDOWN_MS - now.value))
 const allies = computed(() =>
   me.value?.team === 'WEREWOLF'
-    ? game.value.players.filter((p) => p.team === 'WEREWOLF' && p.id !== meId.value)
+    ? (game.value?.players ?? []).filter((p) => p.team === 'WEREWOLF' && p.id !== meId.value)
     : [],
 )
-const iWon = computed(() => game.value?.winners?.includes(meId.value))
+const iWon = computed(() => Boolean(meId.value && game.value?.winners?.includes(meId.value)))
 const alive = computed(() => game.value?.players.filter((p) => p.alive).length ?? 0)
+const winnerNames = computed(() =>
+  (game.value?.players ?? [])
+    .filter((p) => game.value?.winners?.includes(p.id))
+    .map((p) => p.name)
+    .join(', '),
+)
 
-async function act(action) {
+async function act(action: () => Promise<Game>): Promise<boolean> {
   busy.value = true
   try {
     game.value = await action()
@@ -54,13 +61,13 @@ async function act(action) {
   }
 }
 
-async function move(place) {
+async function move(place: string) {
   if (await act(() => api.move(props.id, place))) {
     lastMoveAt.value = Date.now()
   }
 }
 
-const kill = (target) => act(() => api.kill(props.id, target))
+const kill = (target: string) => act(() => api.kill(props.id, target))
 </script>
 
 <template>
@@ -76,12 +83,12 @@ const kill = (target) => act(() => api.kill(props.id, target))
       class="card border-moon-400/60 text-center"
       data-test="game-over"
     >
-      <p class="font-display text-3xl" :class="TEAMS[game.winningTeam]?.color">
+      <p class="font-display text-3xl" :class="teamColor(game.winningTeam)">
         Les {{ teamLabel(game.winningTeam, true) }} ont gagné !
       </p>
       <p class="mt-2 text-slate-300">
         {{ iWon ? 'Victoire ! 🌕' : me ? 'Défaite…' : '' }}
-        Gagnants : {{ game.players.filter((p) => game.winners.includes(p.id)).map((p) => p.name).join(', ') }}
+        Gagnants : {{ winnerNames }}
       </p>
       <RouterLink :to="{ name: 'lobbies' }" class="btn-primary mt-4">Nouvelle partie</RouterLink>
     </div>
@@ -109,7 +116,7 @@ const kill = (target) => act(() => api.kill(props.id, target))
       <aside class="space-y-6">
         <div v-if="me" class="card" data-test="my-role">
           <p class="label">Ton rôle</p>
-          <p class="font-display text-2xl" :class="TEAMS[me.team]?.color">{{ teamLabel(me.team) }}</p>
+          <p class="font-display text-2xl" :class="teamColor(me.team)">{{ teamLabel(me.team) }}</p>
           <p v-if="!me.alive" class="mt-1 text-sm text-blood-400">Tu es mort. Tu observes la suite en silence.</p>
           <p v-else-if="me.team === 'WEREWOLF'" class="mt-1 text-sm text-slate-300">
             <template v-if="allies.length">Ta meute : {{ allies.map((p) => p.name).join(', ') }}.</template>

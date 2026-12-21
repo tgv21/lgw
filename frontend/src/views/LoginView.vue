@@ -1,7 +1,7 @@
-<script setup>
+<script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { loginAsDev, loginWithDiscord, session } from '../auth/session.js'
+import { loginAsDev, loginWithDiscord, session } from '../auth/session'
 
 const route = useRoute()
 const router = useRouter()
@@ -18,7 +18,7 @@ async function onDevLogin() {
     }
     router.replace(typeof route.query.redirect === 'string' ? route.query.redirect : { name: 'lobbies' })
   } catch (e) {
-    error.value = e.message
+    error.value = e instanceof Error ? e.message : String(e)
   }
 }
 </script>

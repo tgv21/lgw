@@ -1,16 +1,32 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, readCookie, request } from './client.js'
-import { devUser } from '../auth/devUser.js'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { ApiError, readCookie, request } from './client'
+import { devUser } from '../auth/devUser'
 
-function answer(status, body) {
+/** The error a request fails with. */
+async function failure(promise: Promise<unknown>): Promise<ApiError> {
+  try {
+    await promise
+  } catch (e) {
+    return e as ApiError
+  }
+  throw new Error('the request did not fail')
+}
+
+function answer(status: number, body?: unknown): Promise<Response> {
   return Promise.resolve(new Response(body === undefined ? null : JSON.stringify(body), { status }))
 }
 
 describe('request', () => {
-  let fetchMock
+  let fetchMock: Mock<typeof fetch>
+
+  /** Path, options and headers of the n-th fetch. */
+  const call = (n: number) => {
+    const [path, init = {}] = fetchMock.mock.calls[n] ?? []
+    return { path, init, headers: (init.headers ?? {}) as Record<string, string> }
+  }
 
   beforeEach(() => {
-    fetchMock = vi.fn(() => answer(200, { ok: true }))
+    fetchMock = vi.fn<typeof fetch>(() => answer(200, { ok: true }))
     vi.stubGlobal('fetch', fetchMock)
   })
 
@@ -23,11 +39,11 @@ describe('request', () => {
   it('sends JSON and returns the JSON answer', async () => {
     expect(await request('POST', '/api/lobbies', { map: 'hamlet' })).toEqual({ ok: true })
 
-    const [path, init] = fetchMock.mock.calls[0]
+    const { path, init, headers } = call(0)
     expect(path).toBe('/api/lobbies')
     expect(init.method).toBe('POST')
     expect(init.body).toBe('{"map":"hamlet"}')
-    expect(init.headers['Content-Type']).toBe('application/json')
+    expect(headers['Content-Type']).toBe('application/json')
     expect(init.credentials).toBe('same-origin')
   })
 
@@ -37,8 +53,8 @@ describe('request', () => {
     await request('POST', '/api/lobbies/l1/join')
     await request('GET', '/api/lobbies')
 
-    expect(fetchMock.mock.calls[0][1].headers['X-XSRF-TOKEN']).toBe('abc=')
-    expect(fetchMock.mock.calls[1][1].headers['X-XSRF-TOKEN']).toBeUndefined()
+    expect(call(0).headers['X-XSRF-TOKEN']).toBe('abc=')
+    expect(call(1).headers['X-XSRF-TOKEN']).toBeUndefined()
   })
 
   it('names the dev player in headers', async () => {
@@ -46,7 +62,7 @@ describe('request', () => {
 
     await request('GET', '/api/me')
 
-    const headers = fetchMock.mock.calls[0][1].headers
+    const { headers } = call(0)
     expect(headers['X-Lgw-Dev-User']).toBe('alice')
     expect(headers['X-Lgw-Dev-Name']).toBe('Alice%20la%20Louve')
   })
@@ -54,7 +70,7 @@ describe('request', () => {
   it('turns problem details into an ApiError', async () => {
     fetchMock.mockReturnValueOnce(answer(409, { title: 'Event rejected', detail: 'barn is full' }))
 
-    const error = await request('POST', '/api/games/g1/moves', { destination: 'barn' }).catch((e) => e)
+    const error = await failure(request('POST', '/api/games/g1/moves', { destination: 'barn' }))
 
     expect(error).toBeInstanceOf(ApiError)
     expect(error.status).toBe(409)
@@ -68,7 +84,7 @@ describe('request', () => {
 
   it('reports an unreachable server', async () => {
     fetchMock.mockReturnValueOnce(Promise.reject(new TypeError('Failed to fetch')))
-    const error = await request('GET', '/api/me').catch((e) => e)
+    const error = await failure(request('GET', '/api/me'))
     expect(error.status).toBe(0)
   })
 })

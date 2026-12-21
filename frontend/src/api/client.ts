@@ -6,15 +6,19 @@
 // - Dev login (backend `dev` profile): the player is named by the X-Lgw-Dev-User header, see devUser.
 // - Errors are application/problem+json: they become an ApiError with the backend's `detail`.
 
-import { devUser } from '../auth/devUser.js'
+import { devUser } from '../auth/devUser'
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export class ApiError extends Error {
-  /**
-   * @param {number} status HTTP status
-   * @param {string} title  short title of the problem
-   * @param {string} detail reason given by the backend (or the core)
-   */
-  constructor(status, title, detail) {
+  /** HTTP status; 0 when the server could not be reached. */
+  readonly status: number
+  /** Short title of the problem. */
+  readonly title: string
+  /** Reason given by the backend (or the core). */
+  readonly detail: string
+
+  constructor(status: number, title: string, detail: string) {
     super(detail || title || `HTTP ${status}`)
     this.name = 'ApiError'
     this.status = status
@@ -24,7 +28,7 @@ export class ApiError extends Error {
 }
 
 /** Value of a cookie of the page, or null. */
-export function readCookie(name, cookies = document.cookie) {
+export function readCookie(name: string, cookies: string = document.cookie): string | null {
   for (const part of cookies.split(';')) {
     const [key, ...value] = part.trim().split('=')
     if (key === name) {
@@ -34,18 +38,22 @@ export function readCookie(name, cookies = document.cookie) {
   return null
 }
 
-const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+const UNSAFE = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+interface ProblemDetail {
+  title?: string
+  detail?: string
+}
 
 /**
  * Sends a request to the backend.
  *
- * @param {string} method
- * @param {string} path   path starting with /api
- * @param {object} [body] sent as JSON
- * @returns {Promise<any>} the JSON answer, or null for an empty one (204)
+ * @param path path starting with /api
+ * @param body sent as JSON
+ * @returns the JSON answer, or null for an empty one (204)
  */
-export async function request(method, path, body) {
-  const headers = { Accept: 'application/json' }
+export async function request<T = unknown>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
@@ -61,7 +69,7 @@ export async function request(method, path, body) {
     headers['X-Lgw-Dev-Name'] = encodeURIComponent(dev.name)
   }
 
-  let response
+  let response: Response
   try {
     response = await fetch(path, {
       method,
@@ -76,12 +84,13 @@ export async function request(method, path, body) {
   const text = await response.text()
   const data = text ? parseJson(text) : null
   if (!response.ok) {
-    throw new ApiError(response.status, data?.title ?? response.statusText, data?.detail ?? data?.title ?? '')
+    const problem = (data ?? {}) as ProblemDetail
+    throw new ApiError(response.status, problem.title ?? response.statusText, problem.detail ?? problem.title ?? '')
   }
-  return data
+  return data as T
 }
 
-function parseJson(text) {
+function parseJson(text: string): unknown {
   try {
     return JSON.parse(text)
   } catch {
@@ -90,7 +99,7 @@ function parseJson(text) {
 }
 
 export const http = {
-  get: (path) => request('GET', path),
-  post: (path, body) => request('POST', path, body),
-  put: (path, body) => request('PUT', path, body),
+  get: <T>(path: string) => request<T>('GET', path),
+  post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
+  put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
 }

@@ -1,16 +1,17 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api } from '../api/lgw.js'
-import { session } from '../auth/session.js'
-import { usePolling } from '../composables/usePolling.js'
-import { toastError } from '../composables/useToast.js'
-import { describePlayerCounts } from '../lib/game.js'
+import { api } from '../api/lgw'
+import type { Lobby, MapSummary } from '../api/types'
+import { session } from '../auth/session'
+import { usePolling } from '../composables/usePolling'
+import { toastError } from '../composables/useToast'
+import { describePlayerCounts } from '../lib/game'
 import PlayerToken from '../components/PlayerToken.vue'
 
 const router = useRouter()
-const lobbies = ref([])
-const maps = ref([])
+const lobbies = ref<Lobby[]>([])
+const maps = ref<MapSummary[]>([])
 const chosenMap = ref('')
 const busy = ref(false)
 
@@ -28,9 +29,9 @@ onMounted(async () => {
 })
 
 const selectedMap = computed(() => maps.value.find((m) => m.name === chosenMap.value))
-const isMember = (lobby) => lobby.members.some((m) => m.id === session.user?.id)
+const isMember = (lobby: Lobby) => lobby.members.some((m) => m.id === session.user?.id)
 const open = computed(() => lobbies.value.filter((l) => l.status === 'WAITING' || isMember(l)))
-const host = (lobby) => lobby.members.find((m) => m.id === lobby.hostId)
+const host = (lobby: Lobby) => lobby.members.find((m) => m.id === lobby.hostId)
 
 async function create() {
   busy.value = true
@@ -44,7 +45,7 @@ async function create() {
   }
 }
 
-async function enter(lobby) {
+async function enter(lobby: Lobby) {
   if (lobby.status === 'STARTED' && lobby.gameId) {
     router.push({ name: 'game', params: { id: lobby.gameId } })
     return
@@ -62,7 +63,7 @@ async function enter(lobby) {
   }
 }
 
-function action(lobby) {
+function action(lobby: Lobby) {
   if (lobby.status === 'STARTED') return 'Voir la partie'
   return isMember(lobby) ? 'Ouvrir' : 'Rejoindre'
 }

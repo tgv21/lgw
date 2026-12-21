@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import MapBoard from './MapBoard.vue'
+import type { Game, GameMap } from '../api/types'
 
-const map = {
+const map: GameMap = {
   name: 'hamlet',
+  description: '',
+  playerCounts: [2, 3],
   nodes: [
     { name: 'well', capacity: 4 },
     { name: 'barn', capacity: 2 },
@@ -11,7 +14,9 @@ const map = {
   ],
   edges: [['well', 'barn'], ['well', 'chapel']],
 }
-const game = {
+const game: Game = {
+  id: 'g1',
+  map: 'hamlet',
   status: 'RUNNING',
   players: [
     { id: 'alice', name: 'Alice', team: 'VILLAGER', alive: true, position: 'barn' },
@@ -19,7 +24,7 @@ const game = {
   ],
 }
 
-const mountBoard = (props = {}) => mount(MapBoard, { props: { map, game, meId: 'alice', ...props } })
+const mountBoard = (props: Partial<{ game: Game; cooldownLeft: number }> = {}) => mount(MapBoard, { props: { map, game, meId: 'alice', ...props } })
 
 describe('MapBoard', () => {
   it('draws every place, path and living player', () => {
@@ -66,5 +71,29 @@ describe('MapBoard', () => {
     await image.trigger('error')
     expect(board.find('[data-token="alice"] image').exists()).toBe(false)
     expect(board.find('[data-token="alice"]').text()).toContain('AL')
+  })
+
+  it("shows a player's name when the mouse is on their token", async () => {
+    const board = mountBoard()
+    expect(board.find('[data-test="token-tooltip"]').exists()).toBe(false)
+
+    await board.find('[data-token="bob"]').trigger('mouseenter')
+    expect(board.find('[data-test="token-tooltip"]').text()).toBe('Bob')
+
+    await board.find('[data-token="bob"]').trigger('mouseleave')
+    expect(board.find('[data-test="token-tooltip"]').exists()).toBe(false)
+
+    await board.find('[data-token="alice"]').trigger('mouseenter')
+    expect(board.find('[data-test="token-tooltip"]').text()).toBe('Alice (toi)')
+  })
+
+  it('only counts the players of the own place while the game runs', () => {
+    // As the backend sends it to alice: bob is not on her place, his position is hidden.
+    const seenByAlice: Game = { ...game, players: [game.players[0]!, { ...game.players[1]!, position: null }] }
+    const board = mountBoard({ game: seenByAlice })
+
+    expect(board.find('[data-token="bob"]').exists()).toBe(false)
+    expect(board.find('[data-place="barn"]').text()).toContain('1/2')
+    expect(board.find('[data-place="chapel"]').text()).toContain('?/2')
   })
 })

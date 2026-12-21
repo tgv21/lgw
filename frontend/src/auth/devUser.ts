@@ -3,26 +3,30 @@
 
 const KEY = 'lgw.devUser'
 
+export interface DevUser {
+  id: string
+  name: string
+}
+
 export const devUser = {
-  /** @returns {{id: string, name: string} | null} */
-  get() {
+  get(): DevUser | null {
     try {
       const value = sessionStorage.getItem(KEY)
-      return value ? JSON.parse(value) : null
+      return value ? (JSON.parse(value) as DevUser) : null
     } catch {
       return null
     }
   },
-  set(user) {
+  set(user: DevUser): void {
     sessionStorage.setItem(KEY, JSON.stringify(user))
   },
-  clear() {
+  clear(): void {
     sessionStorage.removeItem(KEY)
   },
 }
 
 /** Turns a name into a dev login id: letters, digits, - and _ only, at most 32. */
-export function devIdOf(name) {
+export function devIdOf(name: string): string {
   return name
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')

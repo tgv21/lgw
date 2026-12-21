@@ -1,20 +1,26 @@
 // The logged-in player, shared by the whole app.
 
 import { reactive } from 'vue'
-import { api } from '../api/lgw.js'
-import { devIdOf, devUser } from './devUser.js'
+import { api } from '../api/lgw'
+import type { AuthOptions, User } from '../api/types'
+import { devIdOf, devUser } from './devUser'
 
-export const session = reactive({
-  /** @type {{id: string, username: string, displayName: string, avatarUrl: string|null} | null} */
-  user: null,
-  /** How one can log in: {discord, devLogin}. */
-  options: { discord: true, devLogin: false },
+interface Session {
+  user: User | null
+  /** How one can log in. */
+  options: AuthOptions
   /** The first check (who is logged in?) is done. */
+  ready: boolean
+}
+
+export const session = reactive<Session>({
+  user: null,
+  options: { discord: true, devLogin: false },
   ready: false,
 })
 
 /** Asks the backend who is logged in (session cookie, or dev login of this tab). */
-export async function loadSession() {
+export async function loadSession(): Promise<User | null> {
   try {
     session.options = await api.authOptions()
   } catch {
@@ -30,12 +36,12 @@ export async function loadSession() {
 }
 
 /** Full-page redirect to the Discord login; the backend sends the browser back to the app. */
-export function loginWithDiscord() {
+export function loginWithDiscord(): void {
   window.location.assign('/oauth2/authorization/discord')
 }
 
 /** Dev login: this tab plays as `name`. */
-export async function loginAsDev(name) {
+export async function loginAsDev(name: string): Promise<User | null> {
   const id = devIdOf(name)
   if (!id) {
     throw new Error('Choisis un nom avec au moins une lettre ou un chiffre.')
@@ -44,7 +50,7 @@ export async function loginAsDev(name) {
   return loadSession()
 }
 
-export async function logout() {
+export async function logout(): Promise<void> {
   if (devUser.get()) {
     devUser.clear()
   } else {
