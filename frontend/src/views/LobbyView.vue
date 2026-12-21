@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { api } from '../api/lgw'
 import type { GameRole, Lobby, LobbySettings, LobbyStatus, MapSummary } from '../api/types'
 import { session } from '../auth/session'
@@ -65,10 +65,49 @@ async function run(action: () => Promise<Lobby | null>, message?: string): Promi
 const join = () => run(() => api.joinLobby(props.id), 'Tu as rejoint le salon.')
 const start = () => run(() => api.startLobby(props.id))
 
+/** Set once the player left with the button: leaving the page then needs no second request. */
+let left = false
+
 async function leave() {
   await run(() => api.leaveLobby(props.id))
+  left = true
   router.push({ name: 'lobbies' })
 }
+
+// Leaving the page leaves the lobby (except to go to its game). Closing the tab is noticed by the backend,
+// which removes the members who no longer have the lobby open after a short delay (a reload keeps the place).
+onBeforeRouteLeave(async (to) => {
+  if (left || !isMember.value || !waiting.value || to.name === 'game') return true
+  try {
+    await api.leaveLobby(props.id)
+  } catch {
+    // Already gone, or the backend is down: it will notice the absence.
+  }
+  return true
+})
+
+/** The member the host is about to hand the lobby over to (waiting for a confirmation). */
+const handingOver = ref<string | null>(null)
+
+async function handOver(memberId: string) {
+  if (handingOver.value !== memberId) {
+    handingOver.value = memberId
+    return
+  }
+  handingOver.value = null
+  const name = lobby.value?.members.find((m) => m.id === memberId)?.name ?? memberId
+  await run(() => api.transferHost(props.id, memberId), `${name} est maintenant l'hôte du salon.`)
+}
+
+// Tell a member who becomes the host (the host left, or handed the lobby over).
+watch(
+  () => lobby.value?.hostId,
+  (hostId, previous) => {
+    if (previous && hostId && hostId !== previous && hostId === me.value) {
+      toast("Tu es maintenant l'hôte du salon : à toi de choisir les réglages et de lancer la partie.")
+    }
+  },
+)
 
 /** Sends the current settings, with `changes`. */
 function update(changes: Partial<LobbySettings>) {
@@ -173,6 +212,18 @@ const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.bas
             <span class="flex-1 truncate font-semibold">{{ m.name }}</span>
             <span v-if="m.id === lobby.hostId" class="text-xs text-moon-400" title="Hôte du salon">👑 hôte</span>
             <span v-if="m.id === me" class="text-xs text-slate-400">toi</span>
+            <button
+              v-if="isHost && waiting && m.id !== me"
+              class="px-2 py-1 text-xs"
+              :class="handingOver === m.id ? 'btn-primary' : 'btn-ghost'"
+              :disabled="busy"
+              :title="`Faire de ${m.name} l'hôte du salon`"
+              data-test="hand-over"
+              @click="handOver(m.id)"
+              @blur="handingOver = null"
+            >
+              {{ handingOver === m.id ? 'Confirmer ?' : '👑 Donner' }}
+            </button>
           </li>
         </ul>
       </div>
