@@ -4,31 +4,55 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 class GameViewTest {
 
-    private static GameView game(GameStatus status) {
-        return new GameView("g1", status, "village",
-                List.of(new GameView.PlayerView("alice", "Alice", null, "VILLAGER", true, "well"),
-                        new GameView.PlayerView("bob", "Bob", null, "VILLAGER", true, "barn"),
-                        new GameView.PlayerView("carol", "Carol", null, "WEREWOLF", true, "mill"),
-                        new GameView.PlayerView("dave", "Dave", null, "WEREWOLF", false, null)),
+    /** A player whose role is the usual one of their team. */
+    private static GameView.PlayerView player(String id, String team, boolean alive, String position) {
+        return player(id, team, alive, position, null);
+    }
+
+    private static GameView.PlayerView player(String id, String team, boolean alive, String position, String killer) {
+        String role = "WEREWOLF".equals(team) ? "werewolf" : "villager";
+        String name = Character.toUpperCase(id.charAt(0)) + id.substring(1);
+        return new GameView.PlayerView(id, name, null, role, team, alive, position, killer);
+    }
+
+    private static GameView view(GameStatus status, GameView.PlayerView... players) {
+        return new GameView("g1", status, "village", Phase.NIGHT, 1, 60, null, List.of(players),
                 null, null, null, "alice", Instant.parse("2026-12-20T12:00:00Z"));
     }
 
+    private static GameView game(GameStatus status) {
+        return view(status,
+                player("alice", "VILLAGER", true, "well"),
+                player("bob", "VILLAGER", true, "barn"),
+                player("carol", "WEREWOLF", true, "mill"),
+                player("dave", "WEREWOLF", false, null, "carol"));
+    }
+
+    private static <T> List<T> seenBy(String viewer, GameView game, Function<GameView.PlayerView, T> field) {
+        return game.visibleTo(viewer).players().stream().map(field).toList();
+    }
+
     private static List<String> teamsSeenBy(String viewer, GameStatus status) {
-        return game(status).visibleTo(viewer).players().stream().map(GameView.PlayerView::team).toList();
+        return seenBy(viewer, game(status), GameView.PlayerView::team);
     }
 
     @Test
-    void aVillagerOnlySeesTheirOwnTeam() {
+    void aVillagerOnlySeesTheirOwnRoleAndTeam() {
         assertThat(teamsSeenBy("alice", GameStatus.RUNNING)).containsExactly("VILLAGER", null, null, null);
+        assertThat(seenBy("alice", game(GameStatus.RUNNING), GameView.PlayerView::role))
+                .containsExactly("villager", null, null, null);
     }
 
     @Test
     void aWerewolfSeesTheOtherWerewolves() {
         assertThat(teamsSeenBy("carol", GameStatus.RUNNING)).containsExactly(null, null, "WEREWOLF", "WEREWOLF");
+        assertThat(seenBy("carol", game(GameStatus.RUNNING), GameView.PlayerView::role))
+                .containsExactly(null, null, "werewolf", "werewolf");
     }
 
     @Test
@@ -44,42 +68,53 @@ class GameViewTest {
     }
 
     @Test
-    void onlyTheTeamsAndPositionsAreHidden() {
-        GameView.PlayerView bob = game(GameStatus.RUNNING).visibleTo("alice").players().get(1);
+    void onlyTheRolesTeamsPositionsAndKillersAreHidden() {
+        GameView seen = game(GameStatus.RUNNING).visibleTo("alice");
 
-        assertThat(bob).isEqualTo(new GameView.PlayerView("bob", "Bob", null, null, true, null));
+        assertThat(seen.players().get(1)).isEqualTo(new GameView.PlayerView("bob", "Bob", null, null, null, true, null, null));
+        assertThat(seen.phase()).isEqualTo(Phase.NIGHT);
+        assertThat(seen.day()).isEqualTo(1);
     }
 
-    private static List<String> positionsSeenBy(String viewer, GameView game) {
-        return game.visibleTo(viewer).players().stream().map(GameView.PlayerView::position).toList();
+    @Test
+    void onlyTheKillerKnowsWhoTheyKilled() {
+        assertThat(seenBy("bob", game(GameStatus.RUNNING), GameView.PlayerView::killedBy)).containsOnlyNulls();
+        assertThat(seenBy("dave", game(GameStatus.RUNNING), GameView.PlayerView::killedBy)).containsOnlyNulls();
+        assertThat(seenBy("carol", game(GameStatus.RUNNING), GameView.PlayerView::killedBy))
+                .containsExactly(null, null, null, "carol");
+        assertThat(seenBy("bob", game(GameStatus.ENDED), GameView.PlayerView::killedBy))
+                .containsExactly(null, null, null, "carol");
     }
 
     @Test
     void aPlayerOnlySeesThePlayersOnTheirPlace() {
-        GameView game = new GameView("g1", GameStatus.RUNNING, "village",
-                List.of(new GameView.PlayerView("alice", "Alice", null, "VILLAGER", true, "well"),
-                        new GameView.PlayerView("bob", "Bob", null, "VILLAGER", true, "well"),
-                        new GameView.PlayerView("carol", "Carol", null, "WEREWOLF", true, "mill"),
-                        new GameView.PlayerView("dave", "Dave", null, "WEREWOLF", true, "barn")),
-                null, null, null, "alice", Instant.parse("2026-12-20T12:00:00Z"));
+        GameView game = view(GameStatus.RUNNING,
+                player("alice", "VILLAGER", true, "well"),
+                player("bob", "VILLAGER", true, "well"),
+                player("carol", "WEREWOLF", true, "mill"),
+                player("dave", "WEREWOLF", true, "barn"));
 
-        assertThat(positionsSeenBy("alice", game)).containsExactly("well", "well", null, null);
+        assertThat(seenBy("alice", game, GameView.PlayerView::position)).containsExactly("well", "well", null, null);
         // A werewolf sees the team of the other werewolves, not where they are.
-        assertThat(positionsSeenBy("carol", game)).containsExactly(null, null, "mill", null);
+        assertThat(seenBy("carol", game, GameView.PlayerView::position)).containsExactly(null, null, "mill", null);
         assertThat(game.visibleTo("carol").players().get(3).team()).isEqualTo("WEREWOLF");
     }
 
     @Test
     void theDeadAndSpectatorsSeeEveryPosition() {
-        assertThat(positionsSeenBy("dave", game(GameStatus.RUNNING))).containsExactly("well", "barn", "mill", null);
-        assertThat(positionsSeenBy("mallory", game(GameStatus.RUNNING))).containsExactly("well", "barn", "mill", null);
+        assertThat(seenBy("dave", game(GameStatus.RUNNING), GameView.PlayerView::position))
+                .containsExactly("well", "barn", "mill", null);
+        assertThat(seenBy("mallory", game(GameStatus.RUNNING), GameView.PlayerView::position))
+                .containsExactly("well", "barn", "mill", null);
         // They still do not see the secret teams.
         assertThat(teamsSeenBy("mallory", GameStatus.RUNNING)).containsOnlyNulls();
     }
 
     @Test
     void everyPositionIsShownOnceTheGameIsOverOrWithoutViewer() {
-        assertThat(positionsSeenBy("alice", game(GameStatus.ENDED))).containsExactly("well", "barn", "mill", null);
-        assertThat(positionsSeenBy(null, game(GameStatus.RUNNING))).containsExactly("well", "barn", "mill", null);
+        assertThat(seenBy("alice", game(GameStatus.ENDED), GameView.PlayerView::position))
+                .containsExactly("well", "barn", "mill", null);
+        assertThat(seenBy(null, game(GameStatus.RUNNING), GameView.PlayerView::position))
+                .containsExactly("well", "barn", "mill", null);
     }
 }

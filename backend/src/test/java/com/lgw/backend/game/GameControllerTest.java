@@ -1,6 +1,7 @@
 package com.lgw.backend.game;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -34,18 +35,19 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
-@WebMvcTest(GameController.class)
+@WebMvcTest(controllers = GameController.class, properties = "lgw.admins=root, moderator")
 @Import({SecurityConfig.class, GameExceptionHandler.class})
 @ActiveProfiles("test")
 class GameControllerTest {
 
-    private static final GameView RUNNING = new GameView("g1", GameStatus.RUNNING, "hamlet",
-            List.of(new GameView.PlayerView("alice", "alice", null, "VILLAGER", true, "barn"),
-                    new GameView.PlayerView("carol", "carol", null, "WEREWOLF", true, "chapel")),
+    private static final GameView RUNNING = new GameView("g1", GameStatus.RUNNING, "hamlet", Phase.DAY, 1, 120,
+            Instant.parse("2026-12-20T12:02:00Z"),
+            List.of(new GameView.PlayerView("alice", "alice", null, "villager", "VILLAGER", true, "barn", null),
+                    new GameView.PlayerView("carol", "carol", null, "werewolf", "WEREWOLF", true, "chapel", null)),
             null, null, null, "42", Instant.parse("2026-12-20T12:00:00Z"));
 
     private static final String CREATE_BODY = """
-            {"map":"hamlet","players":["alice","carol"],"teams":{"VILLAGER":1,"WEREWOLF":1}}
+            {"map":"hamlet","players":["alice","carol"],"roles":{"villager":1,"werewolf":1}}
             """;
 
     @Autowired
@@ -53,6 +55,14 @@ class GameControllerTest {
 
     @MockitoBean
     private GameService games;
+
+    /** A logged-in administrator (see {@code lgw.admins}). */
+    private static RequestPostProcessor admin() {
+        return oauth2Login().attributes(attrs -> {
+            attrs.put("sub", "root");
+            attrs.put("id", "root");
+        });
+    }
 
     private static RequestPostProcessor player() {
         return oauth2Login().attributes(attrs -> {
@@ -65,7 +75,8 @@ class GameControllerTest {
 
     @Test
     void createGameAnswers201WithTheGame() throws Exception {
-        when(games.createGame(eq("hamlet"), eq(List.of("alice", "carol")), eq(Map.of("VILLAGER", 1, "WEREWOLF", 1)), anyString()))
+        when(games.createGame(eq("hamlet"), eq(List.of("alice", "carol")), eq(Map.of("villager", 1, "werewolf", 1)), eq(120),
+                anyString()))
                 .thenReturn(RUNNING);
 
         mvc.perform(post("/api/games").with(player()).with(csrf())
@@ -80,12 +91,17 @@ class GameControllerTest {
                 .andExpect(jsonPath("$.players[1].alive").value(true))
                 .andExpect(jsonPath("$.map").value("hamlet"))
                 // nor where carol is: she is not on the same place
+                .andExpect(jsonPath("$.players[0].role").value("villager"))
+                .andExpect(jsonPath("$.players[1].role").doesNotExist())
+                .andExpect(jsonPath("$.phase").value("DAY"))
+                .andExpect(jsonPath("$.day").value(1))
+                .andExpect(jsonPath("$.phaseEndsAt").value("2026-12-20T12:02:00Z"))
                 .andExpect(jsonPath("$.players[1].position").doesNotExist());
     }
 
     @Test
     void rejectedConfigurationAnswers422WithTheReason() throws Exception {
-        when(games.createGame(any(), any(), any(), any())).thenThrow(new GameRejectedException("at least 2 teams are required"));
+        when(games.createGame(any(), any(), any(), anyInt(), any())).thenThrow(new GameRejectedException("at least 2 teams are required"));
 
         mvc.perform(post("/api/games").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
@@ -98,16 +114,16 @@ class GameControllerTest {
     void invalidRequestAnswers400WithoutCallingTheCore() throws Exception {
         mvc.perform(post("/api/games").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"map":"","players":[],"teams":{}}
+                                {"map":"","players":[],"roles":{}}
                                 """))
                 .andExpect(status().isBadRequest());
 
-        verify(games, never()).createGame(any(), any(), any(), any());
+        verify(games, never()).createGame(any(), any(), any(), anyInt(), any());
     }
 
     @Test
     void unavailableCoreAnswers503() throws Exception {
-        when(games.createGame(any(), any(), any(), any())).thenThrow(new CoreUnavailableException("Cannot reach the core"));
+        when(games.createGame(any(), any(), any(), anyInt(), any())).thenThrow(new CoreUnavailableException("Cannot reach the core"));
 
         mvc.perform(post("/api/games").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
@@ -144,26 +160,100 @@ class GameControllerTest {
                 .andExpect(jsonPath("$[0].id").value("g1"));
     }
 
-    // --- Kills ---
+    // --- Abilities ---
 
     @Test
-    void killAnswersTheUpdatedGame() throws Exception {
-        when(games.killPlayer("g1", "alice", "carol")).thenReturn(RUNNING);
+    void theLoggedInPlayerUsesTheirAbility() throws Exception {
+        when(games.useAbility("g1", "alice", "NIGHT_KILL", "carol")).thenReturn(RUNNING);
 
-        mvc.perform(post("/api/games/g1/kills").with(player()).with(csrf())
+        mvc.perform(post("/api/games/g1/abilities").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"ability":"NIGHT_KILL","target":"carol"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value("g1"));
+        verify(games).useAbility("g1", "alice", "NIGHT_KILL", "carol");
+    }
+
+    @Test
+    void abilityRejectedByTheRefereeAnswers409() throws Exception {
+        when(games.useAbility("g1", "alice", "NIGHT_KILL", "carol"))
+                .thenThrow(new EventRejectedException("NIGHT_KILL can only be used at night"));
+
+        mvc.perform(post("/api/games/g1/abilities").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"ability":"NIGHT_KILL","target":"carol"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("NIGHT_KILL can only be used at night"));
+    }
+
+    @Test
+    void usingTheAbilityOfAnotherPlayerAnswers403() throws Exception {
+        mvc.perform(post("/api/games/g1/abilities").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"playerId":"carol","ability":"NIGHT_KILL","target":"alice"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("you can only use your own abilities"));
+        verify(games, never()).useAbility(any(), any(), any(), any());
+    }
+
+    @Test
+    void abilityWithoutNameAnswers400() throws Exception {
+        mvc.perform(post("/api/games/g1/abilities").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"target":"carol"}
+                                """))
+                .andExpect(status().isBadRequest());
+        verify(games, never()).useAbility(any(), any(), any(), any());
+    }
+
+    @Test
+    void abilityNotAllowedAnswers403() throws Exception {
+        when(games.useAbility("g1", "alice", "NIGHT_KILL", "carol"))
+                .thenThrow(new GameExceptions.NotAllowedException("dead players cannot use abilities"));
+
+        mvc.perform(post("/api/games/g1/abilities").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"ability":"NIGHT_KILL","target":"carol"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.title").value("Not allowed"))
+                .andExpect(jsonPath("$.detail").value("dead players cannot use abilities"));
+    }
+
+    // --- Admin kills ---
+
+    @Test
+    void anAdministratorKillsAPlayer() throws Exception {
+        when(games.killPlayer("g1", "carol")).thenReturn(RUNNING);
+
+        mvc.perform(post("/api/games/g1/kills").with(admin()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
                                 {"target":"carol"}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value("g1"));
-        verify(games).killPlayer("g1", "alice", "carol");
+        verify(games).killPlayer("g1", "carol");
+    }
+
+    @Test
+    void aPlayerCannotUseTheAdminKill() throws Exception {
+        mvc.perform(post("/api/games/g1/kills").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"target":"carol"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("only an administrator")));
+        verify(games, never()).killPlayer(any(), any());
     }
 
     @Test
     void killRejectedByTheRefereeAnswers409() throws Exception {
-        when(games.killPlayer("g1", "alice", "carol")).thenThrow(new EventRejectedException("player is already dead"));
+        when(games.killPlayer("g1", "carol")).thenThrow(new EventRejectedException("player is already dead"));
 
-        mvc.perform(post("/api/games/g1/kills").with(player()).with(csrf())
+        mvc.perform(post("/api/games/g1/kills").with(admin()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
                                 {"target":"carol"}
                                 """))
@@ -173,11 +263,11 @@ class GameControllerTest {
 
     @Test
     void killWithoutTargetAnswers400() throws Exception {
-        mvc.perform(post("/api/games/g1/kills").with(player()).with(csrf())
+        mvc.perform(post("/api/games/g1/kills").with(admin()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
 
-        verify(games, never()).killPlayer(any(), any(), any());
+        verify(games, never()).killPlayer(any(), any());
     }
 
     // --- Moves ---
@@ -232,20 +322,6 @@ class GameControllerTest {
     }
 
     @Test
-    void killNotAllowedAnswers403() throws Exception {
-        when(games.killPlayer("g1", "alice", "carol"))
-                .thenThrow(new GameExceptions.NotAllowedException("dead players cannot kill"));
-
-        mvc.perform(post("/api/games/g1/kills").with(player()).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"target":"carol"}
-                                """))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.title").value("Not allowed"))
-                .andExpect(jsonPath("$.detail").value("dead players cannot kill"));
-    }
-
-    @Test
     void moveWithoutDestinationAnswers400() throws Exception {
         mvc.perform(post("/api/games/g1/moves").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
@@ -281,7 +357,7 @@ class GameControllerTest {
         mvc.perform(post("/api/games").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isUnauthorized());
 
-        verify(games, never()).createGame(any(), any(), any(), isNull());
+        verify(games, never()).createGame(any(), any(), any(), anyInt(), isNull());
     }
 
     @Test

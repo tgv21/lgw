@@ -7,14 +7,16 @@ import com.lgw.backend.core.protocol.CoreProtocol;
 import com.lgw.backend.game.GameService;
 import com.lgw.backend.lobby.LobbyService;
 import com.lgw.backend.map.MapService;
+import com.lgw.backend.role.RoleService;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.EventListener;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Connection to the core, and the map, game and lobby services on top of it. */
+/** Connection to the core, and the map, role, game and lobby services on top of it. */
 @Configuration(proxyBeanMethods = false)
 public class CoreConfig {
 
@@ -24,21 +26,27 @@ public class CoreConfig {
     }
 
     @Bean
+    RoleService roleService(CoreSocketClient client, CoreProperties properties) {
+        return new RoleService(client::send, properties.responseTimeout());
+    }
+
+    @Bean
     MapService mapService(CoreSocketClient client, CoreProperties properties) {
         return new MapService(client::send, properties.responseTimeout());
     }
 
     @Bean
-    GameService gameService(CoreSocketClient client, MapService maps, CoreProperties properties,
+    GameService gameService(CoreSocketClient client, MapService maps, RoleService roles, CoreProperties properties,
                             JsonMapper jsonMapper) {
         GameService games = new GameService(client::send, maps, properties.responseTimeout());
-        client.addListener(new CoreEventDispatcher(new CoreProtocol(jsonMapper), List.of(maps, games)));
+        client.addListener(new CoreEventDispatcher(new CoreProtocol(jsonMapper), List.of(maps, roles, games)));
         return games;
     }
 
     @Bean
-    LobbyService lobbyService(GameService games, MapService maps) {
-        return new LobbyService(games, maps);
+    LobbyService lobbyService(GameService games, MapService maps, RoleService roles,
+                              @Value("${lgw.game.phase-duration-seconds:120}") int phaseDurationSeconds) {
+        return new LobbyService(games, maps, roles, phaseDurationSeconds);
     }
 
     /**

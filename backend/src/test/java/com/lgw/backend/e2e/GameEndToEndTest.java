@@ -112,11 +112,22 @@ class GameEndToEndTest {
     }
 
     @Test
+    @Order(1)
+    void theRolesOfTheCoreAreServed() throws Exception {
+        mvc.perform(get("/api/roles"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].name", Matchers.contains("villager", "werewolf")))
+                .andExpect(jsonPath("$[1].baseTeam").value("WEREWOLF"))
+                .andExpect(jsonPath("$[1].abilities[0].name").value("NIGHT_KILL"))
+                .andExpect(jsonPath("$[1].abilities[0].limit").value("1 per phase"));
+    }
+
+    @Test
     @Order(2)
     void playsAWholeGameUntilTheVillagersWin() throws Exception {
-        // 1. Send the configuration: the core starts the game, gives the teams and places the players.
+        // 1. Send the configuration: the core starts the game, gives the roles and places the players.
         JsonNode game = createGame("""
-                {"map":"village","players":["alice","bob","carol","dave","erin"],"teams":{"VILLAGER":3,"WEREWOLF":2}}
+                {"map":"village","players":["alice","bob","carol","dave","erin"],"roles":{"villager":3,"werewolf":2}}
                 """);
         String gameId = game.get("id").asString();
         assertThat(game.get("status").asString()).isEqualTo("RUNNING");
@@ -125,6 +136,12 @@ class GameEndToEndTest {
         List<String> werewolves = playersOfTeam(game, "WEREWOLF");
         assertThat(villagers).hasSize(3);
         assertThat(werewolves).hasSize(2);
+        for (String werewolf : werewolves) {
+            assertThat(player(game, werewolf).get("role").asString()).isEqualTo("werewolf");
+        }
+        assertThat(game.get("phase").asString()).isEqualTo("DAY");
+        assertThat(game.get("day").asInt()).isEqualTo(1);
+        assertThat(game.get("phaseDurationSeconds").asInt()).isEqualTo(120);
         // Every player starts on a spawn point of the map for 5 players.
         Set<String> spawns = new HashSet<>(strings(getJson("/api/maps/village").get("spawns").get("5")));
         game.get("players").forEach(player -> assertThat(spawns).contains(player.get("position").asString()));
@@ -157,7 +174,7 @@ class GameEndToEndTest {
     @Order(3)
     void playersMoveOnTheMapFollowingTheRules() throws Exception {
         JsonNode game = createGame("""
-                {"map":"hamlet","players":["anna","ben"],"teams":{"VILLAGER":1,"WEREWOLF":1}}
+                {"map":"hamlet","players":["anna","ben"],"roles":{"villager":1,"werewolf":1}}
                 """);
         String gameId = game.get("id").asString();
 
@@ -194,7 +211,7 @@ class GameEndToEndTest {
     @Order(4)
     void werewolvesWinWhenTheyAreTheLastTeamStanding() throws Exception {
         JsonNode game = createGame("""
-                {"map":"hamlet","players":["p1","p2","p3"],"teams":{"VILLAGER":2,"WEREWOLF":1}}
+                {"map":"hamlet","players":["p1","p2","p3"],"roles":{"villager":2,"werewolf":1}}
                 """);
         String gameId = game.get("id").asString();
 
@@ -212,33 +229,33 @@ class GameEndToEndTest {
     void theCoreRejectsIllegalConfigurations() throws Exception {
         // Unknown map.
         postGame("""
-                {"map":"atlantis","players":["p1","p2"],"teams":{"VILLAGER":1,"WEREWOLF":1}}
+                {"map":"atlantis","players":["p1","p2"],"roles":{"villager":1,"werewolf":1}}
                 """).andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.detail").value(Matchers.containsString("atlantis")));
         // Too many players for the map (hamlet: 2 to 4).
         postGame("""
-                {"map":"hamlet","players":["p1","p2","p3","p4","p5"],"teams":{"VILLAGER":3,"WEREWOLF":2}}
+                {"map":"hamlet","players":["p1","p2","p3","p4","p5"],"roles":{"villager":3,"werewolf":2}}
                 """).andExpect(status().isUnprocessableContent());
-        // Only one team.
+        // Only one team (the villagers).
         postGame("""
-                {"map":"hamlet","players":["p1","p2"],"teams":{"VILLAGER":2}}
+                {"map":"hamlet","players":["p1","p2"],"roles":{"villager":2}}
                 """).andExpect(status().isUnprocessableContent());
         // Composition does not match the number of players.
         postGame("""
-                {"map":"hamlet","players":["p1","p2","p3"],"teams":{"VILLAGER":1,"WEREWOLF":1}}
+                {"map":"hamlet","players":["p1","p2","p3"],"roles":{"villager":1,"werewolf":1}}
                 """).andExpect(status().isUnprocessableContent());
         // Duplicate player.
         postGame("""
-                {"map":"hamlet","players":["p1","p1"],"teams":{"VILLAGER":1,"WEREWOLF":1}}
+                {"map":"hamlet","players":["p1","p1"],"roles":{"villager":1,"werewolf":1}}
                 """).andExpect(status().isUnprocessableContent());
-        // Unknown team.
+        // Unknown role.
         postGame("""
-                {"map":"hamlet","players":["p1","p2"],"teams":{"VILLAGER":1,"VAMPIRE":1}}
+                {"map":"hamlet","players":["p1","p2"],"roles":{"villager":1,"vampire":1}}
                 """).andExpect(status().isUnprocessableContent())
-                .andExpect(jsonPath("$.detail").value(Matchers.containsString("VAMPIRE")));
+                .andExpect(jsonPath("$.detail").value(Matchers.containsString("vampire")));
         // No map: refused by the backend before asking the core.
         postGame("""
-                {"players":["p1","p2"],"teams":{"VILLAGER":1,"WEREWOLF":1}}
+                {"players":["p1","p2"],"roles":{"villager":1,"werewolf":1}}
                 """).andExpect(status().isBadRequest());
     }
 
@@ -248,7 +265,7 @@ class GameEndToEndTest {
         List<String> ids = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
             ids.add(createGame("""
-                    {"map":"village","players":["a","b"],"teams":{"VILLAGER":1,"WEREWOLF":1}}
+                    {"map":"village","players":["a","b"],"roles":{"villager":1,"werewolf":1}}
                     """).get("id").asString());
         }
         // In every game, kill the werewolf: each game ends on its own.
@@ -266,7 +283,7 @@ class GameEndToEndTest {
     void playersGatherInALobbyThenPlayAsThemselves() throws Exception {
         // 1. Alice creates a lobby, Bob and Carol join; only the host starts.
         JsonNode lobby = asUser(post("/api/lobbies"), "alice", "Alice")
-                .contentType(MediaType.APPLICATION_JSON).content("{\"map\":\"hamlet\"}")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"map\":\"hamlet\",\"phaseDurationSeconds\":3}")
                 .andReturnJson(status().isCreated());
         String lobbyId = lobby.get("id").asString();
         assertThat(strings(lobby.get("problems"))).isNotEmpty(); // alone
@@ -274,7 +291,7 @@ class GameEndToEndTest {
         JsonNode ready = asUser(post("/api/lobbies/{id}/join", lobbyId), "carol", "Carol")
                 .andReturnJson(status().isOk());
         assertThat(ready.get("problems")).isEmpty();
-        assertThat(ready.get("teams").get("WEREWOLF").asInt()).isEqualTo(1);
+        assertThat(ready.get("roles").get("werewolf").asInt()).isEqualTo(1);
         asUser(post("/api/lobbies/{id}/start", lobbyId), "bob", "Bob").andReturnJson(status().isForbidden());
 
         JsonNode started = asUser(post("/api/lobbies/{id}/start", lobbyId), "alice", "Alice")
@@ -282,7 +299,7 @@ class GameEndToEndTest {
         assertThat(started.get("status").asString()).isEqualTo("STARTED");
         String gameId = started.get("gameId").asString();
 
-        // 2. Each player sees their own team only, and the names of the others.
+        // 2. Each player sees their own role and team only, and the names of the others.
         Map<String, String> teams = new java.util.HashMap<>();
         for (String id : List.of("alice", "bob", "carol")) {
             JsonNode game = asUser(get("/api/games/{id}", gameId), id, null).andReturnJson(status().isOk());
@@ -294,6 +311,8 @@ class GameEndToEndTest {
             });
             assertThat(seen).containsExactly(id);
             teams.put(id, player(game, id).get("team").asString());
+            assertThat(player(game, id).get("role").asString())
+                    .isEqualTo(teams.get(id).equals("WEREWOLF") ? "werewolf" : "villager");
             assertThat(player(game, "alice").get("name").asString()).isEqualTo("Alice");
         }
         String werewolf = teams.entrySet().stream().filter(e -> e.getValue().equals("WEREWOLF"))
@@ -309,11 +328,27 @@ class GameEndToEndTest {
                 .andReturnJson(status().isOk());
         assertThat(player(moved, "alice").get("position").asString()).isEqualTo("well");
 
-        // 4. Any living player kills; the dead do not, nobody kills themselves.
-        killAs(gameId, werewolf, villagers.get(0)).andReturnJson(status().isOk());
-        killAs(gameId, villagers.get(0), werewolf).andReturnJson(status().isForbidden());
-        killAs(gameId, villagers.get(1), villagers.get(1)).andReturnJson(status().isConflict());
-        killAs(gameId, villagers.get(1), werewolf).andReturnJson(status().isOk());
+        // 4. Players kill with their abilities only: the admin kill is refused to them.
+        killAs(gameId, werewolf, villagers.get(0)).andReturnJson(status().isForbidden());
+        // The werewolf and their prey meet at the well (alice is already there; a first move needs no wait).
+        for (String id : List.of(werewolf, villagers.get(0))) {
+            if (!id.equals("alice")) {
+                asUser(post("/api/games/{id}/moves", gameId), id, null)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"destination\":\"well\"}")
+                        .andReturnJson(status().isOk());
+            }
+        }
+        // The game starts by day: no night kill yet, and a villager has no such ability.
+        assertThat(getGame(gameId).get("phase").asString()).isEqualTo("DAY");
+        abilityAs(gameId, villagers.get(0), "NIGHT_KILL", werewolf).andReturnJson(status().isConflict());
+        waitForPhase(gameId, "NIGHT");
+        JsonNode afterKill = abilityAs(gameId, werewolf, "NIGHT_KILL", villagers.get(0))
+                .andReturnJson(status().isOk());
+        assertThat(player(afterKill, villagers.get(0)).get("alive").asBoolean()).isFalse();
+        assertThat(player(afterKill, villagers.get(0)).get("killedBy").asString()).isEqualTo(werewolf);
+        abilityAs(gameId, villagers.get(0), "NIGHT_KILL", werewolf).andReturnJson(status().isForbidden()); // dead
+        // An administrator (here the dev tools, without logged-in player) kills whatever the phase.
+        kill(gameId, werewolf).andExpect(status().isOk());
 
         // 5. Villagers win; every team is shown once the game is over.
         waitForStatus(gameId, "ENDED");
@@ -335,7 +370,7 @@ class GameEndToEndTest {
         waitUntil(() -> !coreClient.isConnected(), "the backend notices the crash");
 
         postGame("""
-                {"map":"hamlet","players":["a","b"],"teams":{"VILLAGER":1,"WEREWOLF":1}}
+                {"map":"hamlet","players":["a","b"],"roles":{"villager":1,"werewolf":1}}
                 """).andExpect(status().isServiceUnavailable());
         // The stored maps are still served while the core is down.
         mvc.perform(get("/api/maps/hamlet")).andExpect(status().isOk());
@@ -344,7 +379,7 @@ class GameEndToEndTest {
         waitUntil(coreClient::isConnected, "the backend reconnects to the restarted core");
 
         createGame("""
-                {"map":"hamlet","players":["a","b"],"teams":{"VILLAGER":1,"WEREWOLF":1}}
+                {"map":"hamlet","players":["a","b"],"roles":{"villager":1,"werewolf":1}}
                 """);
     }
 
@@ -363,6 +398,12 @@ class GameEndToEndTest {
         return asUser(post("/api/games/{id}/kills", gameId), killer, null)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("target", target)));
+    }
+
+    private UserRequest abilityAs(String gameId, String playerId, String ability, String target) {
+        return asUser(post("/api/games/{id}/abilities", gameId), playerId, null)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("ability", ability, "target", target)));
     }
 
     private final class UserRequest {
@@ -429,6 +470,15 @@ class GameEndToEndTest {
             game = getGame(gameId);
         }
         return game;
+    }
+
+    /** Polls the game until the core switched to {@code phase}. */
+    private void waitForPhase(String gameId, String phase) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!getGame(gameId).get("phase").asString().equals(phase)) {
+            assertThat(System.nanoTime()).as("game %s reaches the %s", gameId, phase).isLessThan(deadline);
+            Thread.sleep(20);
+        }
     }
 
     private static JsonNode player(JsonNode game, String id) {

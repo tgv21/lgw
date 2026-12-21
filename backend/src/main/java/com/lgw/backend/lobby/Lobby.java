@@ -14,21 +14,38 @@ final class Lobby {
     LobbyStatus status = LobbyStatus.WAITING;
     String hostId;
     String map;
-    /** Chosen by the host, or {@code null}: the default composition for the number of members. */
-    Map<String, Integer> teams;
+    /** Players per role, chosen by the host, or {@code null}: the default composition for the number of members. */
+    Map<String, Integer> roles;
+    /** Duration of a day and of a night chosen by the host, or {@code null}: the default one. */
+    Integer phaseDurationSeconds;
     final Map<String, LobbyView.Member> members = new LinkedHashMap<>();
     String gameId;
 
-    Lobby(String id, Instant createdAt, LobbyView.Member host, String map, Map<String, Integer> teams) {
+    Lobby(String id, Instant createdAt, LobbyView.Member host, Settings settings) {
         this.id = id;
         this.createdAt = createdAt;
         this.hostId = host.id();
-        this.map = map;
-        this.teams = teams == null ? null : new LinkedHashMap<>(teams);
+        apply(settings);
         members.put(host.id(), host);
+    }
+
+    void apply(Settings settings) {
+        this.map = settings.map();
+        this.roles = settings.roles() == null ? null : new LinkedHashMap<>(settings.roles());
+        this.phaseDurationSeconds = settings.phaseDurationSeconds();
     }
 
     List<String> memberIds() {
         return new ArrayList<>(members.keySet());
+    }
+
+    /**
+     * What the host chooses.
+     *
+     * @param map                  name of the map set
+     * @param roles                players per role, or {@code null} for the default composition
+     * @param phaseDurationSeconds duration of a day and of a night, or {@code null} for the default one
+     */
+    record Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds) {
     }
 }

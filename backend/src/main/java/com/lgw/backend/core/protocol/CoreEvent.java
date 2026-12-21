@@ -18,13 +18,15 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreEvent.GameRejected.class, name = "GAME_REJECTED"),
         @JsonSubTypes.Type(value = CoreEvent.PlayerKilled.class, name = "PLAYER_KILLED"),
         @JsonSubTypes.Type(value = CoreEvent.PlayerMoved.class, name = "PLAYER_MOVED"),
+        @JsonSubTypes.Type(value = CoreEvent.PhaseChanged.class, name = "PHASE_CHANGED"),
         @JsonSubTypes.Type(value = CoreEvent.EventRejected.class, name = "EVENT_REJECTED"),
         @JsonSubTypes.Type(value = CoreEvent.GameEnded.class, name = "GAME_ENDED"),
         @JsonSubTypes.Type(value = CoreEvent.Error.class, name = "ERROR"),
         @JsonSubTypes.Type(value = CoreEvent.CoreShutdown.class, name = "CORE_SHUTDOWN"),
         @JsonSubTypes.Type(value = CoreEvent.MapList.class, name = "MAP_LIST"),
         @JsonSubTypes.Type(value = CoreEvent.MapDetails.class, name = "MAP_DETAILS"),
-        @JsonSubTypes.Type(value = CoreEvent.MapNotFound.class, name = "MAP_NOT_FOUND")
+        @JsonSubTypes.Type(value = CoreEvent.MapNotFound.class, name = "MAP_NOT_FOUND"),
+        @JsonSubTypes.Type(value = CoreEvent.RoleList.class, name = "ROLE_LIST")
 })
 public sealed interface CoreEvent {
 
@@ -32,15 +34,22 @@ public sealed interface CoreEvent {
     String KILL_PLAYER = "KILL_PLAYER";
     /** Protocol name of the {@code MOVE_PLAYER} event, as found in {@link EventRejected#eventType()}. */
     String MOVE_PLAYER = "MOVE_PLAYER";
+    /** Protocol name of the {@code USE_ABILITY} event, as found in {@link EventRejected#eventType()}. */
+    String USE_ABILITY = "USE_ABILITY";
 
     /**
      * {@code GAME_CREATED}: the game is running.
      *
-     * @param map         name of the map set of the game
-     * @param assignments team name of each player id
-     * @param positions   starting place of each player id
+     * @param map                  name of the map set of the game
+     * @param roles                role name of each player id
+     * @param teams                team name of each player id (base team of their role)
+     * @param positions            starting place of each player id
+     * @param phase                phase at the start ({@code DAY})
+     * @param day                  number of the day at the start (1)
+     * @param phaseDurationSeconds duration of a day and of a night, in seconds
      */
-    record GameCreated(String gameId, String map, Map<String, String> assignments, Map<String, String> positions)
+    record GameCreated(String gameId, String map, Map<String, String> roles, Map<String, String> teams,
+                       Map<String, String> positions, String phase, int day, long phaseDurationSeconds)
             implements CoreEvent {
     }
 
@@ -52,8 +61,21 @@ public sealed interface CoreEvent {
     record GameRejected(String gameId, String reason) implements CoreEvent {
     }
 
-    /** {@code PLAYER_KILLED}: the referee accepted a kill; the player is dead and leaves the map. */
-    record PlayerKilled(String gameId, String playerId) implements CoreEvent {
+    /**
+     * {@code PLAYER_KILLED}: the referee accepted a kill; the player is dead and leaves the map.
+     *
+     * @param killerId the player whose ability killed them, {@code null} for an administration kill
+     */
+    record PlayerKilled(String gameId, String playerId, String killerId) implements CoreEvent {
+    }
+
+    /**
+     * {@code PHASE_CHANGED}: day became night or night became day.
+     *
+     * @param phase {@code DAY} or {@code NIGHT}
+     * @param day   number of the current day (the night belongs to the day before it)
+     */
+    record PhaseChanged(String gameId, String phase, int day) implements CoreEvent {
     }
 
     /** {@code PLAYER_MOVED}: the referee accepted a move from {@code from} to {@code to}. */
@@ -63,7 +85,7 @@ public sealed interface CoreEvent {
     /**
      * {@code EVENT_REJECTED}: the referee refused an event; the game state is unchanged.
      *
-     * @param eventType type of the refused event: {@link #KILL_PLAYER} or {@link #MOVE_PLAYER}
+     * @param eventType type of the refused event: {@link #KILL_PLAYER}, {@link #MOVE_PLAYER} or {@link #USE_ABILITY}
      */
     record EventRejected(String gameId, String eventType, String reason) implements CoreEvent {
     }
@@ -113,5 +135,25 @@ public sealed interface CoreEvent {
 
     /** {@code MAP_NOT_FOUND}: answer to {@code GET_MAP} for an unknown map set. */
     record MapNotFound(String map, String reason) implements CoreEvent {
+    }
+
+    /** {@code ROLE_LIST}: every role the core knows, sorted by name. */
+    record RoleList(List<RoleSummary> roles) implements CoreEvent {
+
+        /**
+         * @param name      name to use in the {@code roles} of {@code CREATE_GAME}
+         * @param baseTeam  team of the player at the start of the game
+         * @param abilities capabilities of the role
+         */
+        public record RoleSummary(String name, String baseTeam, List<AbilitySummary> abilities) {
+        }
+
+        /**
+         * @param name        name to use in {@code USE_ABILITY}
+         * @param description what the ability does
+         * @param limit       how often the role may use it, e.g. {@code 1 per phase}
+         */
+        public record AbilitySummary(String name, String description, String limit) {
+        }
     }
 }

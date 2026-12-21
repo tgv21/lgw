@@ -34,6 +34,12 @@ public final class FakeCore implements CoreCommandSender, AutoCloseable {
             List.of(List.of("a", "b")),
             Map.of(2, List.of("a", "b")));
 
+    /** The standard roles of the core: a villager without ability, a werewolf with NIGHT_KILL once per night. */
+    public static final CoreEvent.RoleList ROLES = new CoreEvent.RoleList(List.of(
+            new CoreEvent.RoleList.RoleSummary("villager", "VILLAGER", List.of()),
+            new CoreEvent.RoleList.RoleSummary("werewolf", "WEREWOLF", List.of(new CoreEvent.RoleList.AbilitySummary(
+                    "NIGHT_KILL", "kill a player on the same place, at night", "1 per phase")))));
+
     /** Every command received, in order. */
     public final List<CoreCommand> commands = Collections.synchronizedList(new ArrayList<>());
 
@@ -80,7 +86,10 @@ public final class FakeCore implements CoreCommandSender, AutoCloseable {
         }
     }
 
-    /** Answers {@code LIST_MAPS} and {@code GET_MAP} like the core, from {@link #catalog}; nothing else. */
+    /**
+     * Answers {@code LIST_MAPS} and {@code GET_MAP} like the core, from {@link #catalog}, and {@code LIST_ROLES}
+     * with {@link #ROLES}; nothing else.
+     */
     public List<CoreEvent> answerMapQuery(CoreCommand command) {
         return switch (command) {
             case CoreCommand.ListMaps _ -> List.of(new CoreEvent.MapList(catalog.stream()
@@ -93,6 +102,7 @@ public final class FakeCore implements CoreCommandSender, AutoCloseable {
                     .<CoreEvent>map(map -> map)
                     .findFirst()
                     .orElse(new CoreEvent.MapNotFound(get.map(), "unknown map: " + get.map())));
+            case CoreCommand.ListRoles _ -> List.of(ROLES);
             default -> List.of();
         };
     }

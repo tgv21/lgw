@@ -11,13 +11,18 @@ import com.lgw.backend.lobby.LobbyExceptions.LobbyNotFoundException;
 import com.lgw.backend.lobby.LobbyExceptions.NotHostException;
 import com.lgw.backend.map.GameMap;
 import com.lgw.backend.map.MapService;
+import com.lgw.backend.role.GameRole;
+import com.lgw.backend.role.RoleService;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -28,44 +33,47 @@ import org.slf4j.LoggerFactory;
 /**
  * Lobbies: where players gather before a game (in memory for now).
  *
- * <p>A player creates a lobby and becomes its host; others join and leave. The host chooses the map and the
- * teams (by default, one werewolf per 4 players, at least one) and starts the game once the lobby is ready:
- * {@link #problems} lists what is wrong (number of players not supported by the map, teams not matching the
- * number of players…). The core still has the last word: it may reject the configuration (→ 422).
+ * <p>A player creates a lobby and becomes its host; others join and leave. The host chooses the map, the
+ * roles (by default, one werewolf per 4 players, at least one) and the duration of a day and of a night, and
+ * starts the game once the lobby is ready: {@link #problems} lists what is wrong (number of players not
+ * supported by the map, unknown role, roles not matching the number of players…). The core still has the last
+ * word: it may reject the configuration (→ 422).
  */
 public class LobbyService {
 
     private static final Logger log = LoggerFactory.getLogger(LobbyService.class);
 
-    static final String VILLAGER = "VILLAGER";
-    static final String WEREWOLF = "WEREWOLF";
+    static final String VILLAGER = "villager";
+    static final String WEREWOLF = "werewolf";
 
     private final GameService games;
     private final MapService maps;
+    private final RoleService roles;
+    private final int defaultPhaseDurationSeconds;
     private final Clock clock;
     private final Supplier<String> idGenerator;
     private final Map<String, Lobby> lobbies = new ConcurrentHashMap<>();
 
-    public LobbyService(GameService games, MapService maps) {
-        this(games, maps, Clock.systemUTC(), () -> UUID.randomUUID().toString());
+    /** @param defaultPhaseDurationSeconds duration of a day and of a night when the host did not choose one */
+    public LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds) {
+        this(games, maps, roles, defaultPhaseDurationSeconds, Clock.systemUTC(), () -> UUID.randomUUID().toString());
     }
 
-    LobbyService(GameService games, MapService maps, Clock clock, Supplier<String> idGenerator) {
+    LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds,
+                 Clock clock, Supplier<String> idGenerator) {
         this.games = games;
         this.maps = maps;
+        this.roles = roles;
+        this.defaultPhaseDurationSeconds = defaultPhaseDurationSeconds;
         this.clock = clock;
         this.idGenerator = idGenerator;
     }
 
-    /**
-     * Creates a lobby hosted by {@code user}, who joins it.
-     *
-     * @param teams the teams, or {@code null} for the default composition
-     */
-    public LobbyView create(DiscordUser user, String map, Map<String, Integer> teams) {
-        Lobby lobby = new Lobby(idGenerator.get(), clock.instant(), member(user), map, teams);
+    /** Creates a lobby hosted by {@code user}, who joins it. */
+    public LobbyView create(DiscordUser user, Lobby.Settings settings) {
+        Lobby lobby = new Lobby(idGenerator.get(), clock.instant(), member(user), settings);
         lobbies.put(lobby.id, lobby);
-        log.info("Lobby {} created by {} on map {}", lobby.id, user.id(), map);
+        log.info("Lobby {} created by {} on map {}", lobby.id, user.id(), settings.map());
         return view(lobby);
     }
 
@@ -128,24 +136,19 @@ public class LobbyService {
         }
     }
 
-    /**
-     * The host changes the map and the teams.
-     *
-     * @param teams the teams, or {@code null} for the default composition
-     */
-    public LobbyView updateSettings(String lobbyId, DiscordUser user, String map, Map<String, Integer> teams) {
+    /** The host changes the map, the roles and the phase duration. */
+    public LobbyView updateSettings(String lobbyId, DiscordUser user, Lobby.Settings settings) {
         Lobby lobby = find(lobbyId);
         synchronized (lobby) {
             requireHost(lobby, user);
             requireWaiting(lobby);
-            lobby.map = map;
-            lobby.teams = teams == null ? null : new LinkedHashMap<>(teams);
+            lobby.apply(settings);
             return view(lobby);
         }
     }
 
     /**
-     * The host starts the game: the configuration goes to the core, which gives the teams and the places.
+     * The host starts the game: the configuration goes to the core, which gives the roles and the places.
      *
      * @throws LobbyConflictException if the lobby is not ready (see {@link LobbyView#problems()}) or already started
      * @throws com.lgw.backend.game.GameExceptions.GameRejectedException if the core rejected the configuration
@@ -155,7 +158,8 @@ public class LobbyService {
         Lobby lobby = find(lobbyId);
         String map;
         List<String> players;
-        Map<String, Integer> teams;
+        Map<String, Integer> composition;
+        int phaseDuration;
         Map<String, PlayerProfile> profiles;
         synchronized (lobby) {
             requireHost(lobby, user);
@@ -168,12 +172,19 @@ public class LobbyService {
             lobby.status = LobbyStatus.STARTING;
             map = lobby.map;
             players = lobby.memberIds();
-            teams = effectiveTeams(lobby);
+            // The core wants strictly positive counts: the roles nobody plays are left out.
+            composition = new LinkedHashMap<>();
+            effectiveRoles(lobby).forEach((role, count) -> {
+                if (count > 0) {
+                    composition.put(role, count);
+                }
+            });
+            phaseDuration = effectivePhaseDuration(lobby);
             profiles = lobby.members.values().stream()
                     .collect(Collectors.toMap(LobbyView.Member::id, m -> new PlayerProfile(m.name(), m.avatarUrl())));
         }
         try {
-            GameView game = games.createGame(map, players, teams, user.id(), profiles);
+            GameView game = games.createGame(map, players, composition, phaseDuration, user.id(), profiles);
             synchronized (lobby) {
                 lobby.status = LobbyStatus.STARTED;
                 lobby.gameId = game.id();
@@ -191,12 +202,12 @@ public class LobbyService {
     /**
      * The default composition: one werewolf per 4 players (at least one), the others villagers.
      */
-    static Map<String, Integer> defaultTeams(int players) {
+    static Map<String, Integer> defaultRoles(int players) {
         int werewolves = Math.max(1, players / 4);
-        Map<String, Integer> teams = new LinkedHashMap<>();
-        teams.put(VILLAGER, players - werewolves);
-        teams.put(WEREWOLF, werewolves);
-        return teams;
+        Map<String, Integer> roles = new LinkedHashMap<>();
+        roles.put(VILLAGER, players - werewolves);
+        roles.put(WEREWOLF, werewolves);
+        return roles;
     }
 
     private List<String> problems(Lobby lobby) {
@@ -211,19 +222,30 @@ public class LobbyService {
             problems.add("the map " + lobby.map + " is for " + counts(map.get().playerCounts())
                     + " players, there " + (players == 1 ? "is 1 player" : "are " + players + " players"));
         }
-        Map<String, Integer> teams = effectiveTeams(lobby);
-        if (teams.values().stream().anyMatch(count -> count == null || count < 0)) {
-            problems.add("a team cannot have a negative number of players");
-        } else {
-            long teamsWithPlayers = teams.values().stream().filter(count -> count > 0).count();
-            if (teamsWithPlayers < 2) {
-                problems.add("at least 2 teams must have players");
+        Map<String, Integer> composition = effectiveRoles(lobby);
+        if (composition.values().stream().anyMatch(count -> count == null || count < 0)) {
+            problems.add("a role cannot have a negative number of players");
+            return problems;
+        }
+        int total = composition.values().stream().mapToInt(Integer::intValue).sum();
+        if (total != players) {
+            problems.add("the roles account for " + total + " players, there " + (players == 1 ? "is 1" : "are " + players));
+        }
+        if (!roles.isLoaded()) {
+            problems.add("the roles are not loaded yet (is the core up?)");
+            return problems;
+        }
+        Set<String> teams = new HashSet<>();
+        composition.forEach((name, count) -> {
+            Optional<GameRole> role = roles.findStored(name);
+            if (role.isEmpty()) {
+                problems.add("unknown role " + name);
+            } else if (count > 0) {
+                teams.add(role.get().baseTeam());
             }
-            int total = teams.values().stream().mapToInt(Integer::intValue).sum();
-            if (total != players) {
-                problems.add("the teams account for " + total + " players, there "
-                        + (players == 1 ? "is 1" : "are " + players));
-            }
+        });
+        if (teams.size() < 2) {
+            problems.add("the roles must make at least 2 teams");
         }
         return problems;
     }
@@ -239,15 +261,20 @@ public class LobbyService {
         return counts.stream().map(String::valueOf).collect(Collectors.joining(", "));
     }
 
-    private static Map<String, Integer> effectiveTeams(Lobby lobby) {
-        return lobby.teams != null ? lobby.teams : defaultTeams(lobby.members.size());
+    private static Map<String, Integer> effectiveRoles(Lobby lobby) {
+        return lobby.roles != null ? lobby.roles : defaultRoles(lobby.members.size());
+    }
+
+    private int effectivePhaseDuration(Lobby lobby) {
+        return lobby.phaseDurationSeconds != null ? lobby.phaseDurationSeconds : defaultPhaseDurationSeconds;
     }
 
     private LobbyView view(Lobby lobby) {
         synchronized (lobby) {
             closeIfGameOver(lobby);
             return new LobbyView(lobby.id, lobby.status, lobby.hostId, lobby.map,
-                    Map.copyOf(effectiveTeams(lobby)), lobby.teams != null,
+                    Collections.unmodifiableMap(new LinkedHashMap<>(effectiveRoles(lobby))), lobby.roles != null,
+                    effectivePhaseDuration(lobby),
                     List.copyOf(lobby.members.values()),
                     lobby.status == LobbyStatus.WAITING ? List.copyOf(problems(lobby)) : List.of(),
                     lobby.gameId, lobby.createdAt);

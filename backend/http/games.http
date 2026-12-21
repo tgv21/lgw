@@ -19,14 +19,19 @@ GET {{api}}/maps/hamlet
 ### Unknown map set → 404
 GET {{api}}/maps/atlantis
 
-### Send a configuration: the core validates it, starts the game, gives the teams and places the players
+### Roles stored by the backend (downloaded from the core at each connection): team, abilities
+GET {{api}}/roles
+
+### Send a configuration: the core validates it, starts the game by day, gives the roles
+### and places the players (phaseDurationSeconds: length of a day and of a night, optional)
 POST {{api}}/games
 Content-Type: application/json
 
 {
   "map": "village",
   "players": ["alice", "bob", "carol", "dave", "erin"],
-  "teams": { "VILLAGER": 3, "WEREWOLF": 2 }
+  "roles": { "villager": 3, "werewolf": 2 },
+  "phaseDurationSeconds": 60
 }
 
 ### A smaller game on the hamlet (2 to 4 players)
@@ -36,7 +41,7 @@ Content-Type: application/json
 {
   "map": "hamlet",
   "players": ["alice", "bob", "carol"],
-  "teams": { "VILLAGER": 2, "WEREWOLF": 1 }
+  "roles": { "villager": 2, "werewolf": 1 }
 }
 
 ### Illegal configuration (a single team) → 422 with the reason given by the core
@@ -46,7 +51,7 @@ Content-Type: application/json
 {
   "map": "hamlet",
   "players": ["alice", "bob"],
-  "teams": { "VILLAGER": 2 }
+  "roles": { "villager": 2 }
 }
 
 ### Too many players for the map (hamlet: 4 at most) → 422
@@ -56,10 +61,10 @@ Content-Type: application/json
 {
   "map": "hamlet",
   "players": ["a", "b", "c", "d", "e"],
-  "teams": { "VILLAGER": 3, "WEREWOLF": 2 }
+  "roles": { "villager": 3, "werewolf": 2 }
 }
 
-### State of the game: map, teams, who is alive and where, winners once over
+### State of the game: map, phase (DAY/NIGHT, day number, end), roles, who is alive and where, winners once over
 GET {{api}}/games/{{gameId}}
 
 ### Map set of the game (copy kept with the game)
@@ -80,7 +85,8 @@ Content-Type: application/json
 
 { "playerId": "alice", "destination": "barn" }
 
-### Kill a player → 200 with the updated game (the player leaves the map)
+### Admin kill, whatever the phase → 200 with the updated game (the player leaves the map).
+### Without a logged-in player (dev profile) the caller counts as an administrator.
 POST {{api}}/games/{{gameId}}/kills
 Content-Type: application/json
 
@@ -102,7 +108,7 @@ Content-Type: application/json
 ### Lobbies, as players: the dev login names the player with the X-Lgw-Dev-User header.
 @lobbyId = paste-the-id-returned-by-the-lobby-creation
 
-### Alice creates a lobby on the hamlet (default teams: one werewolf per 4 players)
+### Alice creates a lobby on the hamlet (default roles: one werewolf per 4 players)
 POST {{api}}/lobbies
 Content-Type: application/json
 X-Lgw-Dev-User: alice
@@ -115,22 +121,22 @@ POST {{api}}/lobbies/{{lobbyId}}/join
 X-Lgw-Dev-User: bob
 X-Lgw-Dev-Name: Bob
 
-### The lobby: members, teams, problems (empty when the host can start)
+### The lobby: members, roles, phase duration, problems (empty when the host can start)
 GET {{api}}/lobbies/{{lobbyId}}
 X-Lgw-Dev-User: alice
 
-### Alice (host) chooses the teams
+### Alice (host) chooses the roles and the length of a phase
 PUT {{api}}/lobbies/{{lobbyId}}/settings
 Content-Type: application/json
 X-Lgw-Dev-User: alice
 
-{ "map": "hamlet", "teams": { "VILLAGER": 1, "WEREWOLF": 1 } }
+{ "map": "hamlet", "roles": { "villager": 1, "werewolf": 1 } }
 
 ### Alice starts the game → the lobby gets a gameId
 POST {{api}}/lobbies/{{lobbyId}}/start
 X-Lgw-Dev-User: alice
 
-### The game as Alice sees it: her own team only
+### The game as Alice sees it: her own role and team only, the players on her place only
 GET {{api}}/games/{{gameId}}
 X-Lgw-Dev-User: alice
 
@@ -141,9 +147,16 @@ X-Lgw-Dev-User: alice
 
 { "destination": "well" }
 
-### Bob kills Alice
+### A player cannot use the admin kill → 403
 POST {{api}}/games/{{gameId}}/kills
 Content-Type: application/json
 X-Lgw-Dev-User: bob
 
 { "target": "alice" }
+
+### Bob, if he is the werewolf, devours Alice: at night, on her place → 200 (409 by day or elsewhere)
+POST {{api}}/games/{{gameId}}/abilities
+Content-Type: application/json
+X-Lgw-Dev-User: bob
+
+{ "ability": "NIGHT_KILL", "target": "alice" }

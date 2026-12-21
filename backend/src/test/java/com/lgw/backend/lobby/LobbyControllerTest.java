@@ -43,7 +43,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class LobbyControllerTest {
 
     private static final LobbyView WAITING = new LobbyView("l1", LobbyStatus.WAITING, "alice", "hamlet",
-            Map.of("VILLAGER", 1, "WEREWOLF", 1), false,
+            Map.of("villager", 1, "werewolf", 1), false, 120,
             List.of(new LobbyView.Member("alice", "Alice", null), new LobbyView.Member("bob", "Bob", null)),
             List.of(), null, Instant.parse("2026-12-20T12:00:00Z"));
 
@@ -64,7 +64,7 @@ class LobbyControllerTest {
     @Test
     void createAnswers201WithTheLobbyHostedByTheLoggedInPlayer() throws Exception {
         when(lobbies.create(argThat(user -> user.id().equals("alice") && user.displayName().equals("Alice")),
-                eq("hamlet"), isNull())).thenReturn(WAITING);
+                eq(new Lobby.Settings("hamlet", null, null)))).thenReturn(WAITING);
 
         mvc.perform(post("/api/lobbies").with(alice()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
@@ -73,7 +73,8 @@ class LobbyControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/api/lobbies/l1"))
                 .andExpect(jsonPath("$.hostId").value("alice"))
-                .andExpect(jsonPath("$.teams.WEREWOLF").value(1))
+                .andExpect(jsonPath("$.roles.werewolf").value(1))
+                .andExpect(jsonPath("$.phaseDurationSeconds").value(120))
                 .andExpect(jsonPath("$.members[1].name").value("Bob"))
                 .andExpect(jsonPath("$.problems").isEmpty());
     }
@@ -83,7 +84,7 @@ class LobbyControllerTest {
         mvc.perform(post("/api/lobbies").with(alice()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
-        verify(lobbies, never()).create(any(), any(), any());
+        verify(lobbies, never()).create(any(), any());
     }
 
     @Test
@@ -121,21 +122,32 @@ class LobbyControllerTest {
 
     @Test
     void settingsByAnotherPlayerAnswers403() throws Exception {
-        when(lobbies.updateSettings(eq("l1"), any(), eq("duo"), eq(Map.of("VILLAGER", 1, "WEREWOLF", 1))))
+        when(lobbies.updateSettings(eq("l1"), any(),
+                eq(new Lobby.Settings("duo", Map.of("villager", 1, "werewolf", 1), 30))))
                 .thenThrow(new NotHostException());
 
         mvc.perform(put("/api/lobbies/l1/settings").with(alice()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"map":"duo","teams":{"VILLAGER":1,"WEREWOLF":1}}
+                                {"map":"duo","roles":{"villager":1,"werewolf":1},"phaseDurationSeconds":30}
                                 """))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail").value("only the host can do this"));
     }
 
     @Test
+    void aPhaseDurationThatIsNotPositiveAnswers400() throws Exception {
+        mvc.perform(put("/api/lobbies/l1/settings").with(alice()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"map":"duo","phaseDurationSeconds":0}
+                                """))
+                .andExpect(status().isBadRequest());
+        verify(lobbies, never()).updateSettings(any(), any(), any());
+    }
+
+    @Test
     void startAnswersTheStartedLobbyOrTheCoreErrors() throws Exception {
-        LobbyView started = new LobbyView("l1", LobbyStatus.STARTED, "alice", "hamlet", WAITING.teams(), false,
-                WAITING.members(), List.of(), "g1", WAITING.createdAt());
+        LobbyView started = new LobbyView("l1", LobbyStatus.STARTED, "alice", "hamlet", WAITING.roles(), false,
+                120, WAITING.members(), List.of(), "g1", WAITING.createdAt());
         when(lobbies.start(eq("l1"), any())).thenReturn(started);
         when(lobbies.start(eq("l2"), any())).thenThrow(new GameRejectedException("no spawn points"));
         when(lobbies.start(eq("l3"), any())).thenThrow(new CoreUnavailableException("Cannot reach the core"));
