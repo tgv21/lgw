@@ -90,6 +90,26 @@ class LobbyControllerTest {
 
     @Test
     @SuppressWarnings({"unchecked", "rawtypes"})
+    void aHiddenCompositionIsOnlySentToTheHost() throws Exception {
+        LobbyView hostedByBob = new LobbyView("l1", LobbyStatus.WAITING, "bob", "hamlet", WAITING.roles(), true,
+                120, false, WAITING.members(), List.of(), null, WAITING.createdAt());
+        when(lobbies.get("l1")).thenReturn(hostedByBob);
+        when(lobbies.list()).thenReturn(List.of(hostedByBob));
+        when(live.subscribe(eq("lobby:l1"), any(), any())).thenReturn(new SseEmitter());
+
+        mvc.perform(get("/api/lobbies/l1").with(alice()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.compositionVisible").value(false))
+                .andExpect(jsonPath("$.roles").doesNotExist());
+        mvc.perform(get("/api/lobbies").with(alice())).andExpect(jsonPath("$[0].roles").doesNotExist());
+        mvc.perform(get("/api/lobbies/l1/events").with(alice()).accept(MediaType.TEXT_EVENT_STREAM));
+        ArgumentCaptor<Supplier> snapshot = ArgumentCaptor.forClass(Supplier.class);
+        verify(live).subscribe(eq("lobby:l1"), snapshot.capture(), any());
+        assertThat(((Optional<LobbyView>) snapshot.getValue().get()).orElseThrow().roles()).isNull();
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
     void eventsStreamTheLobby() throws Exception {
         when(lobbies.get("l1")).thenReturn(WAITING);
         Runnable disconnected = () -> {

@@ -192,8 +192,9 @@ player dies (`deathCause` `VOTE`, no `killedBy`), and the votes of the day are c
 **Roles in play**: `rolesInPlay` counts the living players of each role, e.g. `{"villager":2,"werewolf":1}`
 (a role nobody alive has is left out), so the players know which roles are still in the game without knowing
 who has them. The lobby host may hide it (`compositionVisible: false` in the lobby settings, visible by
-default): `rolesInPlay` is then `null` while the game runs. This setting belongs to the backend only: the core
-does not know it. Once the game is over, it is always shown.
+default): `rolesInPlay` is then `null` while the game runs, and in the lobby itself only the host gets the
+`roles` (`null` for everybody else, in every lobby answer, list and stream). This setting belongs to the backend
+only: the core does not know it. Once the game is over, `rolesInPlay` is always shown.
 
 **Secret roles**: while a game runs, a player sees their own role and team only (a werewolf also sees the
 other werewolves); the others' `role` and `team` are `null`, `killedBy` is only shown to the killer, and

@@ -38,6 +38,20 @@ public record LobbyView(
         Instant createdAt) {
 
     /**
+     * The lobby as a player sees it: when the composition is hidden, only the host sees the roles ({@code roles}
+     * is {@code null} for the others, members or not).
+     *
+     * @param viewerId id of the player looking at the lobby
+     */
+    public LobbyView visibleTo(String viewerId) {
+        if (compositionVisible || hostId.equals(viewerId) || roles == null) {
+            return this;
+        }
+        return new LobbyView(id, status, hostId, map, null, customRoles, phaseDurationSeconds, compositionVisible,
+                members, problems, gameId, createdAt);
+    }
+
+    /**
      * @param id        Discord id
      * @param name      Discord display name
      * @param avatarUrl Discord avatar, or {@code null}
