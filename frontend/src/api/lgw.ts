@@ -19,6 +19,8 @@ export const api = {
   // Lobbies
   lobbies: () => http.get<Lobby[]>('/api/lobbies'),
   lobby: (lobbyId: string) => http.get<Lobby>(`/api/lobbies/${id(lobbyId)}`),
+  /** Server-Sent Events of a lobby (see useLive). */
+  lobbyEvents: (lobbyId: string) => `/api/lobbies/${id(lobbyId)}/events`,
   createLobby: (map: string, roles: Roles | null = null) => http.post<Lobby>('/api/lobbies', { map, roles }),
   joinLobby: (lobbyId: string) => http.post<Lobby>(`/api/lobbies/${id(lobbyId)}/join`),
   leaveLobby: (lobbyId: string) => http.post<Lobby | null>(`/api/lobbies/${id(lobbyId)}/leave`),
@@ -28,6 +30,8 @@ export const api = {
 
   // Games (killing is an ability: the kills endpoint is for administrators)
   game: (gameId: string) => http.get<Game>(`/api/games/${id(gameId)}`),
+  /** Server-Sent Events of a game, as the player sees it (see useLive). */
+  gameEvents: (gameId: string) => `/api/games/${id(gameId)}/events`,
   gameMap: (gameId: string) => http.get<GameMap>(`/api/games/${id(gameId)}/map`),
   move: (gameId: string, destination: string) => http.post<Game>(`/api/games/${id(gameId)}/moves`, { destination }),
   useAbility: (gameId: string, ability: string, target: string) =>

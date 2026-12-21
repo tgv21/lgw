@@ -1,5 +1,5 @@
-// Refreshes data at a fixed interval while the component is mounted. The backend has no push yet:
-// the lobby and the game are read again every second.
+// Refreshes data at a fixed interval while the component is mounted, for what the backend does not push
+// (the list of lobbies). A lobby and a game are pushed: see useLive.
 
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 

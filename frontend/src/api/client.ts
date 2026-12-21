@@ -38,6 +38,12 @@ export function readCookie(name: string, cookies: string = document.cookie): str
   return null
 }
 
+/** Headers naming the dev player (dev login), if one is chosen in this tab. */
+export function devHeaders(): Record<string, string> {
+  const dev = devUser.get()
+  return dev ? { 'X-Lgw-Dev-User': dev.id, 'X-Lgw-Dev-Name': encodeURIComponent(dev.name) } : {}
+}
+
 const UNSAFE = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 interface ProblemDetail {
@@ -53,7 +59,7 @@ interface ProblemDetail {
  * @returns the JSON answer, or null for an empty one (204)
  */
 export async function request<T = unknown>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const headers: Record<string, string> = { Accept: 'application/json', ...devHeaders() }
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
@@ -62,11 +68,6 @@ export async function request<T = unknown>(method: HttpMethod, path: string, bod
     if (csrf) {
       headers['X-XSRF-TOKEN'] = csrf
     }
-  }
-  const dev = devUser.get()
-  if (dev) {
-    headers['X-Lgw-Dev-User'] = dev.id
-    headers['X-Lgw-Dev-Name'] = encodeURIComponent(dev.name)
   }
 
   let response: Response

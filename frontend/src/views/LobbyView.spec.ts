@@ -5,10 +5,12 @@ import LobbyView from './LobbyView.vue'
 import { api } from '../api/lgw'
 import { session } from '../auth/session'
 import type { Lobby } from '../api/types'
+import { openEventStream, type ServerEvent } from '../api/events'
 
 vi.mock('../api/lgw', () => ({
   api: {
     lobby: vi.fn(),
+    lobbyEvents: (id: string) => `/api/lobbies/${id}/events`,
     maps: vi.fn(),
     roles: vi.fn(),
     joinLobby: vi.fn(),
@@ -17,6 +19,11 @@ vi.mock('../api/lgw', () => ({
     updateLobby: vi.fn(),
   },
 }))
+
+// The lobby arrives through its stream: at once (what api.lobby answers), then with pushLobby.
+vi.mock('../api/events', () => ({ openEventStream: vi.fn() }))
+let pushToStream: ((event: ServerEvent) => void) | null = null
+const pushLobby = (value: Lobby) => pushToStream!({ event: 'update', data: JSON.stringify(value) })
 
 const lobby = (overrides: Partial<Lobby> = {}): Lobby => ({
   id: 'l1',
@@ -55,6 +62,11 @@ async function mountAs(userId: string) {
 
 describe('LobbyView', () => {
   beforeEach(() => {
+    vi.mocked(openEventStream).mockImplementation(async (_path, onEvent, signal) => {
+      pushToStream = onEvent
+      onEvent({ event: 'update', data: JSON.stringify(await api.lobby('l1')) })
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()))
+    })
     vi.mocked(api.maps).mockResolvedValue([{ name: 'hamlet', description: 'A few houses', playerCounts: [2, 3, 4] }])
     vi.mocked(api.roles).mockResolvedValue([
       { name: 'villager', baseTeam: 'VILLAGER', abilities: [] },
@@ -138,8 +150,19 @@ describe('LobbyView', () => {
     expect(view.find('[data-test="phase-duration"]').text()).toContain('1 min 30 s')
   })
 
+  it('follows the lobby as it is pushed', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    const { view } = await mountAs('alice')
+
+    pushLobby(lobby({ members: [...lobby().members, { id: 'carol', name: 'Carol' }] }))
+    await flushPromises()
+
+    expect(view.text()).toContain('Carol')
+    expect(openEventStream).toHaveBeenCalledWith('/api/lobbies/l1/events', expect.any(Function), expect.any(AbortSignal))
+  })
+
   it('keeps the duration being typed while the lobby refreshes', async () => {
-    vi.mocked(api.lobby).mockImplementation(async () => lobby())
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
     const { view } = await mountAs('alice')
     const input = view.find('#lobby-phase')
     const field = input.element as HTMLInputElement
@@ -147,11 +170,10 @@ describe('LobbyView', () => {
     await input.trigger('focus')
     field.value = '4'
     await input.trigger('input')
-    const polls = vi.mocked(api.lobby).mock.calls.length
-    await new Promise((resolve) => setTimeout(resolve, 1100)) // one polling round
+    pushLobby(lobby({ members: [...lobby().members, { id: 'carol', name: 'Carol' }] }))
     await flushPromises()
 
-    expect(vi.mocked(api.lobby).mock.calls.length).toBeGreaterThan(polls)
+    expect(view.text()).toContain('Carol') // the view did refresh
     expect(field.value).toBe('4')
     expect(api.updateLobby).not.toHaveBeenCalled()
   })

@@ -24,6 +24,22 @@ server {
     server_name _;
     root /usr/share/nginx/html;
 
+    # Live updates of a lobby or a game (Server-Sent Events): sent on as they come, without buffering, and kept
+    # open (the backend sends a comment every 20 s and ends a stream after 30 min). Before the location below:
+    # nginx uses the first regular expression that matches.
+    location ~ ^/api/(lobbies|games)/[^/]+/events$ {
+        proxy_pass ${BACKEND_URL};
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $browser_scheme;
+        proxy_set_header X-Forwarded-Port $browser_port;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+    }
+
     # Backend: REST API, Discord login and its callback. The Host header the browser sent is kept
     # ($http_host, e.g. localhost:5173), so the backend builds the Discord redirect URI on this origin:
     # http://localhost:5173/login/oauth2/code/discord, or https://your.domain/… behind HTTPS.
