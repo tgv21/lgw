@@ -132,6 +132,7 @@ class CoreServerIntegrationTest {
         assertEquals("NIGHT_KILL can only be used during the night", rejected.get("reason").asText());
 
         scheduler.fire();
+        assertTrue(backend.receive("VOTE_RESULT").get("eliminatedId").isNull(), "nobody voted");
         JsonNode night = backend.receive("PHASE_CHANGED");
         assertEquals("g1", night.get("gameId").asText());
         assertEquals("NIGHT", night.get("phase").asText());
@@ -152,6 +153,7 @@ class CoreServerIntegrationTest {
         scheduler.fire();
         assertEquals("DAY", backend.receive("PHASE_CHANGED").get("phase").asText());
         scheduler.fire();
+        backend.receive("VOTE_RESULT");
         JsonNode secondNight = backend.receive("PHASE_CHANGED");
         assertEquals("NIGHT", secondNight.get("phase").asText());
         assertEquals(2, secondNight.get("day").asInt());
@@ -167,6 +169,48 @@ class CoreServerIntegrationTest {
     }
 
     @Test
+    void theVillageEliminatesTheWerewolfByVote() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "village", List.of("p1", "p2", "p3", "p4"),
+                Map.of("villager", 2, "idiot", 1, "werewolf", 1));
+        JsonNode created = backend.receive("GAME_CREATED");
+        String werewolf = playersWithRole(created, "werewolf").getFirst();
+        String idiot = playersWithRole(created, "idiot").getFirst();
+        List<String> villagers = playersWithRole(created, "villager");
+        assertEquals("VILLAGER", created.get("teams").get(idiot).asText());
+        scheduler.awaitScheduled(1);
+
+        backend.useAbility("g1", idiot, "VOTE", werewolf);
+        assertEquals("role idiot cannot use VOTE", backend.receive("EVENT_REJECTED").get("reason").asText());
+
+        // Votes are secret: VOTE_CAST only names the voter.
+        for (String villager : villagers) {
+            backend.useAbility("g1", villager, "VOTE", werewolf);
+            JsonNode cast = backend.receive("VOTE_CAST");
+            assertEquals(villager, cast.get("playerId").asText());
+            assertFalse(cast.has("target"));
+        }
+        backend.useAbility("g1", werewolf, "VOTE", villagers.getFirst());
+        assertEquals(werewolf, backend.receive("VOTE_CAST").get("playerId").asText());
+
+        scheduler.fire();
+        JsonNode result = backend.receive("VOTE_RESULT");
+        assertEquals(1, result.get("day").asInt());
+        assertEquals(2, result.get("votes").get(werewolf).asInt());
+        assertEquals(1, result.get("votes").get(villagers.getFirst()).asInt());
+        assertEquals(werewolf, result.get("eliminatedId").asText());
+        JsonNode killed = backend.receive("PLAYER_KILLED");
+        assertEquals(werewolf, killed.get("playerId").asText());
+        assertTrue(killed.get("killerId").isNull());
+        assertEquals("VOTE", killed.get("cause").asText());
+
+        JsonNode ended = backend.receive("GAME_ENDED");
+        assertEquals("VILLAGER", ended.get("winningTeam").asText());
+        assertEquals(3, ended.get("winners").size(), "the idiot wins with the village");
+        Await.until("phase cycle cancelled", () -> scheduler.activeCount() == 0);
+    }
+
+    @Test
     void anAdministrativeKillHasNoKiller() throws Exception {
         TestBackendClient backend = connectBackend();
         backend.createGame("g1", "village", PLAYERS, ROLES);
@@ -174,7 +218,9 @@ class CoreServerIntegrationTest {
 
         backend.killPlayer("g1", "p1");
 
-        assertTrue(backend.receive("PLAYER_KILLED").get("killerId").isNull());
+        JsonNode killed = backend.receive("PLAYER_KILLED");
+        assertTrue(killed.get("killerId").isNull());
+        assertEquals("ADMIN", killed.get("cause").asText());
     }
 
     @Test
@@ -195,14 +241,18 @@ class CoreServerIntegrationTest {
         backend.listRoles();
 
         JsonNode roles = backend.receive("ROLE_LIST").get("roles");
-        assertEquals(2, roles.size());
-        assertEquals("villager", roles.get(0).get("name").asText());
+        assertEquals(3, roles.size());
+        assertEquals("idiot", roles.get(0).get("name").asText());
         assertEquals("VILLAGER", roles.get(0).get("baseTeam").asText());
         assertEquals(0, roles.get(0).get("abilities").size());
-        assertEquals("werewolf", roles.get(1).get("name").asText());
-        assertEquals("WEREWOLF", roles.get(1).get("baseTeam").asText());
-        assertEquals("NIGHT_KILL", roles.get(1).get("abilities").get(0).get("name").asText());
-        assertFalse(roles.get(1).get("abilities").get(0).get("description").asText().isBlank());
+        assertEquals("villager", roles.get(1).get("name").asText());
+        assertEquals("VILLAGER", roles.get(1).get("baseTeam").asText());
+        assertEquals("VOTE", roles.get(1).get("abilities").get(0).get("name").asText());
+        assertEquals("werewolf", roles.get(2).get("name").asText());
+        assertEquals("WEREWOLF", roles.get(2).get("baseTeam").asText());
+        assertEquals("NIGHT_KILL", roles.get(2).get("abilities").get(0).get("name").asText());
+        assertFalse(roles.get(2).get("abilities").get(0).get("description").asText().isBlank());
+        assertEquals("VOTE", roles.get(2).get("abilities").get(1).get("name").asText());
     }
 
     @Test

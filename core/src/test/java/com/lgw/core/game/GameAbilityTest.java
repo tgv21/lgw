@@ -5,6 +5,7 @@ import com.lgw.core.domain.GameTime;
 import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
+import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
@@ -73,7 +74,7 @@ class GameAbilityTest {
 
         EventOutcome outcome = nightKill(W1, V1);
 
-        assertEquals(EventOutcome.applied(new GameUpdate.PlayerKilled(V1, W1)), outcome);
+        assertEquals(EventOutcome.applied(new GameUpdate.PlayerKilled(V1, W1, DeathCause.NIGHT_KILL)), outcome);
         assertFalse(game.player(V1).orElseThrow().isAlive());
         assertEquals(Optional.empty(), game.positionOf(V1));
     }

@@ -20,11 +20,13 @@ class RoleViewsTest {
     void describesEveryRoleWithItsBaseTeamAndAbilities() {
         RoleListMessage list = RoleViews.list(RoleCatalog.standard());
 
+        AbilitySummary vote = new AbilitySummary("VOTE", Ability.VOTE.description(), "unlimited");
         assertEquals(new RoleListMessage(List.of(
-                new RoleSummary("villager", "VILLAGER", List.of()),
+                new RoleSummary("idiot", "VILLAGER", List.of()),
+                new RoleSummary("villager", "VILLAGER", List.of(vote)),
                 new RoleSummary("werewolf", "WEREWOLF",
                         List.of(new AbilitySummary("NIGHT_KILL", Ability.NIGHT_KILL.description(),
-                                "1 per phase"))))), list);
+                                "1 per phase"), vote)))), list);
     }
 
     @Test

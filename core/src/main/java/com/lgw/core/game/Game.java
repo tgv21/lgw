@@ -5,6 +5,7 @@ import com.lgw.core.domain.GameTime;
 import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
+import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
@@ -20,6 +21,7 @@ import com.lgw.core.role.Role;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -39,7 +41,8 @@ import java.util.Set;
  * before and after every event and every phase change, so a change of team made outside an event is
  * taken into account at the next one. Every living player stands on a place of the map; dead
  * players leave the map. Abilities are limited by the {@link com.lgw.core.role.UsageLimit} their role
- * grants them with.
+ * grants them with. During each day the players able to {@link Ability#VOTE} vote in secret; when
+ * the day ends, the votes are revealed and the most voted player is eliminated.
  */
 public final class Game {
 
@@ -48,6 +51,7 @@ public final class Game {
     private final InstantSource clock;
     private final Map<PlayerId, Player> players = new LinkedHashMap<>();
     private final Map<PlayerId, Instant> lastMoves = new HashMap<>();
+    private final DayVote dayVote = new DayVote();
     private Phase phase = Phase.DAY;
     private int day = 1;
     private Team winningTeam;
@@ -120,6 +124,13 @@ public final class Game {
     }
 
     /**
+     * @return the player a voter votes against today (empty if they have not voted, or once the day is over)
+     */
+    public Optional<PlayerId> voteOf(PlayerId voter) {
+        return dayVote.ballotOf(voter);
+    }
+
+    /**
      * @return the current place of a living player (empty for a dead or unknown player)
      */
     public Optional<String> positionOf(PlayerId playerId) {
@@ -152,21 +163,48 @@ public final class Game {
     }
 
     /**
-     * Switches day to night or night to day (a new day starts after each night).
+     * Switches day to night or night to day (a new day starts after each night). When a day ends, its
+     * vote is counted first: the result is revealed and the most voted player is eliminated; if that
+     * ends the game, the night does not start.
      *
-     * @return the phase change, or nothing if the game is over
+     * @return what changed (vote result, elimination, phase change), or nothing if the game is over
      */
     public List<GameUpdate> advancePhase() {
         evaluateEnd();
         if (isOver()) {
             return List.of();
         }
+        List<GameUpdate> updates = new ArrayList<>();
+        if (phase == Phase.DAY) {
+            updates.addAll(closeVote());
+            evaluateEnd();
+            if (isOver()) {
+                return List.copyOf(updates);
+            }
+        }
         phase = phase.next();
         if (phase == Phase.DAY) {
             day++;
         }
         evaluateEnd();
-        return List.of(new GameUpdate.PhaseChanged(phase, day));
+        updates.add(new GameUpdate.PhaseChanged(phase, day));
+        return List.copyOf(updates);
+    }
+
+    /** Only the ballots of living voters against living players count. */
+    private List<GameUpdate> closeVote() {
+        Map<PlayerId, Integer> votes = dayVote.count(this::isAlive, List.copyOf(players.keySet()));
+        dayVote.clear();
+        Optional<PlayerId> eliminated = DayVote.mostVoted(votes);
+        List<GameUpdate> updates = new ArrayList<>();
+        updates.add(new GameUpdate.VoteResult(day, votes, eliminated.orElse(null)));
+        eliminated.ifPresent(player -> updates.add(die(players.get(player), null, DeathCause.VOTE)));
+        return updates;
+    }
+
+    private boolean isAlive(PlayerId playerId) {
+        Player player = players.get(playerId);
+        return player != null && player.isAlive();
     }
 
     /**
@@ -195,7 +233,7 @@ public final class Game {
         if (!target.isAlive()) {
             return EventOutcome.rejected("player " + kill.target() + " is already dead");
         }
-        return EventOutcome.applied(die(target, null));
+        return EventOutcome.applied(die(target, null, DeathCause.ADMIN));
     }
 
     private EventOutcome applyMove(MovePlayerEvent move) {
@@ -250,6 +288,7 @@ public final class Game {
         }
         EventOutcome outcome = switch (use.ability()) {
             case NIGHT_KILL -> nightKill(user, use.target());
+            case VOTE -> vote(user, use.target());
         };
         if (outcome.accepted()) {
             user.recordUse(use.ability(), now);
@@ -281,13 +320,38 @@ public final class Game {
         if (!place.equals(mapState.positionOf(targetId).orElseThrow())) {
             return EventOutcome.rejected("player " + targetId + " is not on the same place");
         }
-        return EventOutcome.applied(die(target, killer.id()));
+        return EventOutcome.applied(die(target, killer.id(), DeathCause.NIGHT_KILL));
     }
 
-    private GameUpdate die(Player victim, PlayerId killer) {
+    /**
+     * {@link Ability#VOTE}: during the day, against another living player, wherever they stand. The
+     * ballot stays secret until the end of the day; voting again replaces it.
+     */
+    private EventOutcome vote(Player voter, PlayerId targetId) {
+        if (phase != Phase.DAY) {
+            return EventOutcome.rejected(Ability.VOTE + " can only be used during the day");
+        }
+        if (targetId == null) {
+            return EventOutcome.rejected(Ability.VOTE + " needs a target");
+        }
+        Player target = players.get(targetId);
+        if (target == null) {
+            return EventOutcome.rejected("unknown player: " + targetId);
+        }
+        if (target == voter) {
+            return EventOutcome.rejected("a player cannot target themselves");
+        }
+        if (!target.isAlive()) {
+            return EventOutcome.rejected("player " + targetId + " is already dead");
+        }
+        dayVote.cast(voter.id(), targetId);
+        return EventOutcome.applied(new GameUpdate.VoteCast(voter.id()));
+    }
+
+    private GameUpdate die(Player victim, PlayerId killer, DeathCause cause) {
         victim.kill();
         mapState.remove(victim.id());
-        return new GameUpdate.PlayerKilled(victim.id(), killer);
+        return new GameUpdate.PlayerKilled(victim.id(), killer, cause);
     }
 
     /** Once over, the game stays over: the winner never changes. */

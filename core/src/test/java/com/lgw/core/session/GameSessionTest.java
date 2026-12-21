@@ -7,6 +7,7 @@ import com.lgw.core.domain.Team;
 import com.lgw.core.game.Game;
 import com.lgw.core.game.GameResult;
 import com.lgw.core.game.GameStart;
+import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
@@ -94,7 +95,7 @@ class GameSessionTest {
     }
 
     private static Accepted killed(PlayerId target) {
-        return new Accepted(GAME_ID, kill(target), List.of(new GameUpdate.PlayerKilled(target, null)));
+        return new Accepted(GAME_ID, kill(target), List.of(new GameUpdate.PlayerKilled(target, null, DeathCause.ADMIN)));
     }
 
     private static GameEvent kill(PlayerId target) {
@@ -166,7 +167,8 @@ class GameSessionTest {
         scheduler.fire();
 
         List<Notification> notifications = listener.awaitCount(GAME_ID, 3);
-        assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1))), notifications.get(1));
+        assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.VoteResult(1, Map.of(), null),
+                new GameUpdate.PhaseChanged(Phase.NIGHT, 1))), notifications.get(1));
         assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.PhaseChanged(Phase.DAY, 2))), notifications.get(2));
     }
 
@@ -184,7 +186,7 @@ class GameSessionTest {
         assertEquals(new Rejected(GAME_ID, nightKill, "NIGHT_KILL can only be used during the night"),
                 notifications.get(1));
         assertInstanceOf(Updated.class, notifications.get(2));
-        assertEquals(new Accepted(GAME_ID, nightKill, List.of(new GameUpdate.PlayerKilled(V1, W1))),
+        assertEquals(new Accepted(GAME_ID, nightKill, List.of(new GameUpdate.PlayerKilled(V1, W1, DeathCause.NIGHT_KILL))),
                 notifications.get(3));
     }
 

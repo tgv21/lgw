@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -227,19 +228,57 @@ class MessageCodecTest {
 
     @Test
     void encodesPlayerKilled() throws Exception {
-        JsonNode json = encode(new PlayerKilledMessage("g1", "p2", "p1"));
+        JsonNode json = encode(new PlayerKilledMessage("g1", "p2", "p1", "NIGHT_KILL"));
 
         assertEquals("PLAYER_KILLED", json.get("type").asText());
         assertEquals("g1", json.get("gameId").asText());
         assertEquals("p2", json.get("playerId").asText());
         assertEquals("p1", json.get("killerId").asText());
+        assertEquals("NIGHT_KILL", json.get("cause").asText());
     }
 
     @Test
     void encodesAnAdministrativeKillWithoutKiller() throws Exception {
-        JsonNode json = encode(new PlayerKilledMessage("g1", "p2", null));
+        JsonNode json = encode(new PlayerKilledMessage("g1", "p2", null, "ADMIN"));
 
         assertTrue(json.get("killerId").isNull());
+        assertEquals("ADMIN", json.get("cause").asText());
+    }
+
+    @Test
+    void encodesVoteCastWithoutItsTarget() throws Exception {
+        JsonNode json = encode(new VoteCastMessage("g1", "p1"));
+
+        assertEquals("VOTE_CAST", json.get("type").asText());
+        assertEquals("g1", json.get("gameId").asText());
+        assertEquals("p1", json.get("playerId").asText());
+        assertEquals(3, json.size());
+    }
+
+    @Test
+    void encodesVoteResult() throws Exception {
+        Map<String, Integer> votes = new LinkedHashMap<>();
+        votes.put("p2", 2);
+        votes.put("p1", 1);
+        JsonNode json = encode(new VoteResultMessage("g1", 3, votes, "p2"));
+
+        assertEquals("VOTE_RESULT", json.get("type").asText());
+        assertEquals("g1", json.get("gameId").asText());
+        assertEquals(3, json.get("day").asInt());
+        assertEquals(2, json.get("votes").get("p2").asInt());
+        assertEquals(1, json.get("votes").get("p1").asInt());
+        List<String> order = new ArrayList<>();
+        json.get("votes").fieldNames().forEachRemaining(order::add);
+        assertEquals(List.of("p2", "p1"), order, "players in the order of the result");
+        assertEquals("p2", json.get("eliminatedId").asText());
+    }
+
+    @Test
+    void encodesAVoteResultWithoutElimination() throws Exception {
+        JsonNode json = encode(new VoteResultMessage("g1", 1, Map.of(), null));
+
+        assertEquals(0, json.get("votes").size());
+        assertTrue(json.get("eliminatedId").isNull());
     }
 
     @Test

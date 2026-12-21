@@ -49,6 +49,7 @@ class RoleCatalogTest {
     void theStandardCatalogHoldsTheStandardRoles() {
         RoleCatalog catalog = RoleCatalog.standard();
 
-        assertEquals(List.of(StandardRoles.VILLAGER, StandardRoles.WEREWOLF), List.copyOf(catalog.all()));
+        assertEquals(List.of(StandardRoles.IDIOT, StandardRoles.VILLAGER, StandardRoles.WEREWOLF),
+                List.copyOf(catalog.all()));
     }
 }

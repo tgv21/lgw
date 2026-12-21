@@ -1,6 +1,7 @@
 package com.lgw.core.game;
 
 import com.lgw.core.domain.PlayerId;
+import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
@@ -29,7 +30,7 @@ class EventOutcomeTest {
     @Test
     void appliedKeepsItsUpdatesInOrder() {
         GameUpdate moved = new GameUpdate.PlayerMoved(PlayerId.of("p1"), "a", "b");
-        GameUpdate killed = new GameUpdate.PlayerKilled(PlayerId.of("p1"), null);
+        GameUpdate killed = new GameUpdate.PlayerKilled(PlayerId.of("p1"), null, DeathCause.ADMIN);
 
         assertEquals(List.of(moved, killed), EventOutcome.applied(moved, killed).updates());
     }
