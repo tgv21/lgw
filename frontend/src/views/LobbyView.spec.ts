@@ -137,4 +137,22 @@ describe('LobbyView', () => {
     expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 90 })
     expect(view.find('[data-test="phase-duration"]').text()).toContain('1 min 30 s')
   })
+
+  it('keeps the duration being typed while the lobby refreshes', async () => {
+    vi.mocked(api.lobby).mockImplementation(async () => lobby())
+    const { view } = await mountAs('alice')
+    const input = view.find('#lobby-phase')
+    const field = input.element as HTMLInputElement
+
+    await input.trigger('focus')
+    field.value = '4'
+    await input.trigger('input')
+    const polls = vi.mocked(api.lobby).mock.calls.length
+    await new Promise((resolve) => setTimeout(resolve, 1100)) // one polling round
+    await flushPromises()
+
+    expect(vi.mocked(api.lobby).mock.calls.length).toBeGreaterThan(polls)
+    expect(field.value).toBe('4')
+    expect(api.updateLobby).not.toHaveBeenCalled()
+  })
 })
