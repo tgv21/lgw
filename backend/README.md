@@ -154,11 +154,11 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 |----------------------------------|------------------------------------------------------|----------------------------------------------------------|
 | `POST /api/games`                | `{"map":"village","players":["a","b",…],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}` (`phaseDurationSeconds` optional) | 201 + game: the core validated the configuration, started the game by day, gave the roles and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
-| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`), winners. 404 if unknown |
+| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`), `voteResults`, winners. 404 if unknown |
 | `GET /api/games/{id}/events`     |                                                      | the game live, as this player sees it (Server-Sent Events, see below). 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
 | `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, or the player moved less than 5 s ago |
-| `POST /api/games/{id}/abilities` | `{"ability":"NIGHT_KILL","target":"a"}`              | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, wrong phase, target elsewhere or dead, limit reached |
+| `POST /api/games/{id}/abilities` | `{"ability":"NIGHT_KILL","target":"a"}`, `{"ability":"VOTE","target":"a"}` | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, wrong phase, target elsewhere or dead, limit reached |
 | `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game: **administration**, kills `target` whatever the phase (`killedBy` stays null). Administrators only (`LGW_ADMINS`), 403 for the other players. 409 if the referee refuses (unknown or dead target, game over) |
 
 Games are normally started from a lobby; `POST /api/games` is for tools and tests.
@@ -168,9 +168,18 @@ Games are normally started from a lobby; `POST /api/games` is for tools and test
 backend. A werewolf kills with `NIGHT_KILL`: at night only, a living player on the same place, once per
 night.
 
+**Vote**: by day, every living player whose role has `VOTE` (villager, werewolf; not the `idiot`) votes against
+another living player, wherever they stand (`{"ability":"VOTE","target":"a"}`); voting again the same day
+replaces the vote. The answer comes once the core accepted it (`VOTE_CAST`): `voted` is `true` for the voter,
+seen by everybody, and `votedFor` (the target) is only shown to the voter. When the day ends, the core reveals
+the votes: `voteResults` gets `{"day":1,"votes":{"a":2,"b":1},"eliminatedId":"a"}` (`votes`: only the players
+who got some; `eliminatedId`: the only most voted player, `null` on a tie or without votes), the eliminated
+player dies (`deathCause` `VOTE`, no `killedBy`), and the votes of the day are cleared. `deathCause` (`ADMIN`,
+`NIGHT_KILL`, `VOTE`) is public.
+
 **Secret roles**: while a game runs, a player sees their own role and team only (a werewolf also sees the
-other werewolves); the others' `role` and `team` are `null`, and `killedBy` is only shown to the killer.
-Every role, team and killer is shown once the game is over.
+other werewolves); the others' `role` and `team` are `null`, `killedBy` is only shown to the killer, and
+`votedFor` only to the voter. Every role, team and killer is shown once the game is over.
 
 **Limited sight**: while a game runs, a living player only sees the players on the same place as them: the
 others' `position` is `null` (check `alive` to tell a hidden player from a dead one). A dead player, or a
@@ -266,11 +275,11 @@ turn its buffering off for these routes (nginx: `proxy_buffering off`), or the e
 
 Protocol: see `core/README.md` ("Socket protocol"). Newline-delimited JSON in UTF-8, one JSON object
 per line, serialized with Jackson. It is asynchronous: the core sends messages on its own
-(`PHASE_CHANGED`, `GAME_ENDED`, `CORE_SHUTDOWN`) and the messages of different games interleave. So the client does not
+(`PHASE_CHANGED`, `VOTE_RESULT` and the elimination that follows it, `GAME_ENDED`, `CORE_SHUTDOWN`) and the messages of different games interleave. So the client does not
 pair requests with responses: `CoreSocketClient` sends, and hands every received message to its
 listeners (`CoreEventDispatcher` decodes it once for `MapService`, `RoleService` and `GameService`). `GameService`
 matches each answer with the operation waiting for it (by game id, then within the game by target for
-admin kills, by killer for abilities, by player for moves, by event type for rejections); `MapService` matches `MAP_LIST` in order and
+admin kills, by killer for abilities, by voter for votes (`VOTE_CAST`), by player for moves, by event type for rejections); `MapService` matches `MAP_LIST` in order and
 `MAP_DETAILS` / `MAP_NOT_FOUND` by map name.
 
 ### Connection loss and reconnection
@@ -306,7 +315,7 @@ The console shows only the test results; what each test class prints (Spring and
 `target/surefire-reports/<test class>-output.txt`, next to the reports of the failures.
 
 The end-to-end test (`e2e/GameEndToEndTest`) is skipped without `-Dlgw.core.jar`. It checks the map sets
-the backend stored, plays whole games (villagers win, werewolves win, moves on the map), checks the
+the backend stored, plays whole games (villagers win, werewolves win, the village eliminates the werewolf by vote, moves on the map), checks the
 configurations and moves the core rejects, runs games at the same time, and kills the core to check the
 stored maps are still served and the backend reconnects to it once restarted.
 

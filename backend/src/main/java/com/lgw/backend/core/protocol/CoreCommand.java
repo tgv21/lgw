@@ -43,9 +43,9 @@ public sealed interface CoreCommand {
     }
 
     /**
-     * {@code USE_ABILITY}: a player uses an ability of their role, e.g. {@code NIGHT_KILL}. Answered by the
-     * outcome ({@link CoreEvent.PlayerKilled} with the player as killer for {@code NIGHT_KILL}) or
-     * {@link CoreEvent.EventRejected}.
+     * {@code USE_ABILITY}: a player uses an ability of their role, e.g. {@code NIGHT_KILL} or {@code VOTE}.
+     * Answered by the outcome ({@link CoreEvent.PlayerKilled} with the player as killer for {@code NIGHT_KILL},
+     * {@link CoreEvent.VoteCast} for {@code VOTE}) or {@link CoreEvent.EventRejected}.
      *
      * @param target targeted player, if the ability needs one
      */

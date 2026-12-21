@@ -291,6 +291,97 @@ class GameServiceTest {
         }
     }
 
+    // --- Vote ---
+
+    /** Core accepting every vote with {@code VOTE_CAST}. */
+    private void coreAcceptsVotes() {
+        core.script = command -> command instanceof CoreCommand.UseAbility use && "VOTE".equals(use.ability())
+                ? List.of(new CoreEvent.VoteCast(use.gameId(), use.playerId()))
+                : List.of();
+    }
+
+    @Test
+    void aVoteIsAnsweredByVoteCastAndOnlyTheVoterSeesTheTarget() {
+        GameView game = startGame();
+        coreAcceptsVotes();
+
+        GameView afterVote = service.useAbility(game.id(), "alice", "VOTE", "carol");
+
+        assertThat(core.commands).last().isEqualTo(new CoreCommand.UseAbility("g1", "alice", "VOTE", "carol"));
+        assertThat(afterVote.players().getFirst().voted()).isTrue();
+        assertThat(afterVote.players().getFirst().votedFor()).isEqualTo("carol");
+        assertThat(afterVote.visibleTo("alice").players().getFirst().votedFor()).isEqualTo("carol");
+        assertThat(afterVote.visibleTo("bob").players().getFirst().votedFor()).isNull();
+        assertThat(afterVote.visibleTo("bob").players().getFirst().voted()).isTrue();
+        // Nobody died: a vote is not a kill.
+        assertThat(afterVote.players()).allMatch(GameView.PlayerView::alive);
+    }
+
+    @Test
+    void aNewVoteReplacesThePreviousOne() {
+        GameView game = startGame();
+        coreAcceptsVotes();
+
+        service.useAbility(game.id(), "alice", "VOTE", "carol");
+        GameView afterSecondVote = service.useAbility(game.id(), "alice", "VOTE", "bob");
+
+        assertThat(afterSecondVote.players().getFirst().votedFor()).isEqualTo("bob");
+    }
+
+    @Test
+    void theEndOfTheDayRevealsTheVotesEliminatesThePlayerAndClearsTheBallots() throws Exception {
+        GameView game = startGame();
+        coreAcceptsVotes();
+        service.useAbility(game.id(), "alice", "VOTE", "carol");
+        service.useAbility(game.id(), "bob", "VOTE", "carol");
+
+        core.push(new CoreEvent.VoteResult(game.id(), 1, Map.of("carol", 2), "carol"),
+                new CoreEvent.PlayerKilled(game.id(), "carol", null, "VOTE"),
+                new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1));
+
+        GameView night = service.getGame(game.id());
+        assertThat(night.voteResults()).containsExactly(new GameView.VoteResultView(1, Map.of("carol", 2), "carol"));
+        GameView.PlayerView carol = night.players().get(2);
+        assertThat(carol.alive()).isFalse();
+        assertThat(carol.deathCause()).isEqualTo("VOTE");
+        assertThat(carol.killedBy()).isNull();
+        assertThat(night.players()).noneMatch(GameView.PlayerView::voted);
+    }
+
+    @Test
+    void anEliminationByVoteDoesNotAnswerAWaitingAdminKill() throws Exception {
+        GameView game = startGame();
+        core.script = command -> List.of();
+        try (ExecutorService http = Executors.newSingleThreadExecutor()) {
+            Future<GameView> admin = http.submit(() -> service.killPlayer(game.id(), "carol"));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (core.commandsOf(CoreCommand.KillPlayer.class).isEmpty()) {
+                assertThat(System.nanoTime()).as("kill sent").isLessThan(deadline);
+                Thread.sleep(5);
+            }
+
+            core.push(new CoreEvent.VoteResult(game.id(), 1, Map.of("carol", 2), "carol"),
+                    new CoreEvent.PlayerKilled(game.id(), "carol", null, "VOTE"));
+            assertThat(admin.isDone()).isFalse();
+
+            core.push(new CoreEvent.EventRejected(game.id(), "KILL_PLAYER", "player is already dead"));
+            assertThatThrownBy(() -> admin.get(1, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(EventRejectedException.class);
+        }
+    }
+
+    @Test
+    void aVoteRejectedByTheRefereeThrowsWithTheCoreReason() {
+        GameView game = startGame();
+        core.script = command -> List.of(new CoreEvent.EventRejected("g1", "USE_ABILITY",
+                "VOTE can only be used during the day"));
+
+        assertThatThrownBy(() -> service.useAbility(game.id(), "alice", "VOTE", "carol"))
+                .isInstanceOf(EventRejectedException.class)
+                .hasMessage("VOTE can only be used during the day");
+        assertThat(service.getGame(game.id()).players()).noneMatch(GameView.PlayerView::voted);
+    }
+
     // --- Day and night ---
 
     @Test

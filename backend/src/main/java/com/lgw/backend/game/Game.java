@@ -4,6 +4,7 @@ import com.lgw.backend.map.GameMap;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,12 @@ final class Game {
     private final Map<String, String> positions = new LinkedHashMap<>();
     /** Who killed each player killed by an ability (admin kills have no killer). */
     private final Map<String, String> killers = new LinkedHashMap<>();
+    /** Why each dead player died ({@code ADMIN}, {@code NIGHT_KILL}, {@code VOTE}), when the core said it. */
+    private final Map<String, String> deathCauses = new LinkedHashMap<>();
+    /** Who voted during the current day, and against whom ({@code null} if the backend does not know). */
+    private final Map<String, String> votes = new LinkedHashMap<>();
+    /** The vote of each day that ended, oldest first. */
+    private final List<GameView.VoteResultView> voteResults = new ArrayList<>();
     private final Duration phaseDuration;
 
     private GameMap map;
@@ -136,14 +143,36 @@ final class Game {
     /**
      * The player dies and leaves the map.
      *
-     * @param killer the player whose ability killed them, {@code null} for an administration kill
+     * @param killer the player whose ability killed them, {@code null} for an administration kill or a vote
+     * @param cause  why the player died ({@code ADMIN}, {@code NIGHT_KILL}, {@code VOTE}), {@code null} if unknown
      */
-    synchronized void kill(String player, String killer) {
+    synchronized void kill(String player, String killer, String cause) {
         alive.replace(player, false);
         positions.remove(player);
         if (killer != null) {
             killers.put(player, killer);
         }
+        if (cause != null) {
+            deathCauses.put(player, cause);
+        }
+        // The core drops the vote of a player who dies during the day.
+        votes.remove(player);
+    }
+
+    /**
+     * The player voted during the current day; a new vote replaces the previous one.
+     *
+     * @param target against whom, {@code null} if unknown (the core does not say it)
+     */
+    synchronized void vote(String voter, String target) {
+        votes.put(voter, target);
+    }
+
+    /** The day is over: its votes are revealed, and the next day starts without votes. */
+    synchronized void endVote(int day, Map<String, Integer> counts, String eliminated) {
+        voteResults.add(new GameView.VoteResultView(day,
+                Collections.unmodifiableMap(new LinkedHashMap<>(counts)), eliminated));
+        votes.clear();
     }
 
     synchronized void move(String player, String to) {
@@ -157,6 +186,8 @@ final class Game {
         this.phase = phase;
         this.day = day;
         this.phaseStartedAt = at;
+        // Votes only last a day (VOTE_RESULT already cleared them, unless it was lost).
+        votes.clear();
     }
 
     synchronized void end(String winningTeam, List<String> winners) {
@@ -177,12 +208,14 @@ final class Game {
         roles.forEach((player, role) -> {
             PlayerProfile profile = profiles.get(player);
             players.add(new GameView.PlayerView(player, profile.name(), profile.avatarUrl(), role, teams.get(player),
-                    alive.get(player), positions.get(player), killers.get(player)));
+                    alive.get(player), positions.get(player), killers.get(player), deathCauses.get(player),
+                    votes.containsKey(player), votes.get(player)));
         });
         Instant phaseEndsAt = status == GameStatus.RUNNING && phaseDuration != null && phaseStartedAt != null
                 ? phaseStartedAt.plus(phaseDuration) : null;
         return new GameView(id, status, mapName, phase, day,
                 phaseDuration == null ? 0 : phaseDuration.toSeconds(), phaseEndsAt,
-                List.copyOf(players), winningTeam, winners, interruptionReason, createdBy, createdAt);
+                List.copyOf(players), List.copyOf(voteResults), winningTeam, winners, interruptionReason, createdBy,
+                createdAt);
     }
 }

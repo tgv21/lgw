@@ -30,6 +30,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,12 +44,12 @@ import org.slf4j.LoggerFactory;
  * <ul>
  *   <li>a creation waits for {@code GAME_CREATED} / {@code GAME_REJECTED} with its game id;</li>
  *   <li>an event waits for its outcome ({@code PLAYER_KILLED} of its target without killer for an admin kill,
- *       {@code PLAYER_KILLED} with its player as killer for an ability, {@code PLAYER_MOVED} of its player), or
- *       the next {@code EVENT_REJECTED} of its type in its game: the core answers the events of a game in the
- *       order it received them.</li>
+ *       {@code PLAYER_KILLED} with its player as killer for an ability, {@code VOTE_CAST} of its player for a
+ *       vote, {@code PLAYER_MOVED} of its player), or the next {@code EVENT_REJECTED} of its type in its game: the
+ *       core answers the events of a game in the order it received them.</li>
  * </ul>
- * Messages nobody waits for ({@code PHASE_CHANGED}, {@code GAME_ENDED}, {@code CORE_SHUTDOWN}) update the games
- * as they come.
+ * Messages nobody waits for ({@code PHASE_CHANGED}, {@code VOTE_RESULT}, the {@code PLAYER_KILLED} of a player
+ * eliminated by the vote, {@code GAME_ENDED}, {@code CORE_SHUTDOWN}) update the games as they come.
  *
  * <p>Every change of a game (creation, move, kill, phase, end, interruption) is announced to the change listeners
  * ({@link #addChangeListener}), e.g. to push it to the players.
@@ -67,11 +68,21 @@ public class GameService implements CoreEventListener {
     /**
      * An event sent to the core and not answered yet.
      *
-     * @param type   {@link CoreEvent#KILL_PLAYER}, {@link CoreEvent#MOVE_PLAYER} or {@link CoreEvent#USE_ABILITY}
-     * @param player the target of an admin kill, the player who moves, or the player who uses an ability
+     * @param type    {@link CoreEvent#KILL_PLAYER}, {@link CoreEvent#MOVE_PLAYER} or {@link CoreEvent#USE_ABILITY}
+     * @param player  the target of an admin kill, the player who moves, or the player who uses an ability
+     * @param ability the ability used, for {@link CoreEvent#USE_ABILITY} ({@code null} otherwise)
+     * @param target  the target of the ability, if any
      */
-    private record PendingEvent(String type, String player, CompletableFuture<GameView> result) {
+    private record PendingEvent(String type, String player, String ability, String target,
+                                CompletableFuture<GameView> result) {
+
+        PendingEvent(String type, String player) {
+            this(type, player, null, null, new CompletableFuture<>());
+        }
     }
+
+    /** The ability whose acceptance is answered by {@code VOTE_CAST} instead of a death. */
+    static final String VOTE = "VOTE";
 
     private final CoreCommandSender sender;
     private final MapService maps;
@@ -149,12 +160,15 @@ public class GameService implements CoreEventListener {
      * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
      */
     public GameView killPlayer(String gameId, String target) {
-        return submitEvent(gameId, CoreEvent.KILL_PLAYER, target, new CoreCommand.KillPlayer(gameId, target));
+        return submitEvent(gameId, new PendingEvent(CoreEvent.KILL_PLAYER, target),
+                new CoreCommand.KillPlayer(gameId, target));
     }
 
     /**
      * A player uses an ability of their role, e.g. a werewolf's {@code NIGHT_KILL} on a player of their place,
-     * at night. The core checks the role, the phase, the target and the usage limit.
+     * at night, or {@code VOTE} against a living player, by day. The core checks the role, the phase, the target
+     * and the usage limit. A vote is answered by {@code VOTE_CAST}; its target stays secret (only the voter sees
+     * it) until the end of the day.
      *
      * @param target targeted player, may be {@code null} for an ability without target
      * @return the game once the core accepted it. If it ends the game, the end ({@code GAME_ENDED}) follows
@@ -172,7 +186,8 @@ public class GameService implements CoreEventListener {
         if (!game.isAlive(playerId)) {
             throw new NotAllowedException("dead players cannot use abilities");
         }
-        return submitEvent(gameId, CoreEvent.USE_ABILITY, playerId,
+        return submitEvent(gameId,
+                new PendingEvent(CoreEvent.USE_ABILITY, playerId, ability, target, new CompletableFuture<>()),
                 new CoreCommand.UseAbility(gameId, playerId, ability, target));
     }
 
@@ -186,7 +201,7 @@ public class GameService implements CoreEventListener {
      * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
      */
     public GameView movePlayer(String gameId, String playerId, String destination) {
-        return submitEvent(gameId, CoreEvent.MOVE_PLAYER, playerId,
+        return submitEvent(gameId, new PendingEvent(CoreEvent.MOVE_PLAYER, playerId),
                 new CoreCommand.MovePlayer(gameId, playerId, destination));
     }
 
@@ -231,12 +246,11 @@ public class GameService implements CoreEventListener {
                 .toList();
     }
 
-    private GameView submitEvent(String gameId, String type, String player, CoreCommand command) {
+    private GameView submitEvent(String gameId, PendingEvent pending, CoreCommand command) {
         Game game = find(gameId);
         if (game.status() != GameStatus.RUNNING) {
             throw new EventRejectedException("game is over");
         }
-        PendingEvent pending = new PendingEvent(type, player, new CompletableFuture<>());
         Deque<PendingEvent> queue = pendingEvents.computeIfAbsent(gameId, id -> new ArrayDeque<>());
         try {
             // Queue and send together, so the queue order is the order the core receives the events.
@@ -264,6 +278,8 @@ public class GameService implements CoreEventListener {
             case CoreEvent.PlayerKilled killed -> onPlayerKilled(killed);
             case CoreEvent.PlayerMoved moved -> onPlayerMoved(moved);
             case CoreEvent.PhaseChanged changed -> onPhaseChanged(changed);
+            case CoreEvent.VoteCast cast -> onVoteCast(cast);
+            case CoreEvent.VoteResult result -> onVoteResult(result);
             case CoreEvent.EventRejected rejected -> onEventRejected(rejected);
             case CoreEvent.GameEnded ended -> onGameEnded(ended);
             case CoreEvent.Error error -> log.warn("Core reported an error: {}", error.reason());
@@ -313,15 +329,50 @@ public class GameService implements CoreEventListener {
             log.warn("Player killed in unknown game {}", event.gameId());
             return;
         }
-        game.kill(event.playerId(), event.killerId());
+        game.kill(event.playerId(), event.killerId(), event.cause());
         changed(event.gameId());
-        if (event.killerId() == null) {
+        if (event.byVote()) {
+            // The end of the day eliminates them: no event waits for it.
+            log.info("Game {}: player {} eliminated by the vote", event.gameId(), event.playerId());
+        } else if (event.killerId() == null) {
             log.info("Game {}: player {} killed by an administrator", event.gameId(), event.playerId());
-            completeEvent(event.gameId(), CoreEvent.KILL_PLAYER, event.playerId(), game);
+            completeEvent(event.gameId(), game, pending ->
+                    pending.type().equals(CoreEvent.KILL_PLAYER) && pending.player().equals(event.playerId()));
         } else {
             log.info("Game {}: player {} killed by {}", event.gameId(), event.playerId(), event.killerId());
-            completeEvent(event.gameId(), CoreEvent.USE_ABILITY, event.killerId(), game);
+            completeEvent(event.gameId(), game, pending -> pending.type().equals(CoreEvent.USE_ABILITY)
+                    && pending.player().equals(event.killerId()) && !VOTE.equals(pending.ability()));
         }
+    }
+
+    private void onVoteCast(CoreEvent.VoteCast event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Vote cast in unknown game {}", event.gameId());
+            return;
+        }
+        PendingEvent pending = takePendingEvent(event.gameId(), candidate ->
+                candidate.type().equals(CoreEvent.USE_ABILITY) && candidate.player().equals(event.playerId())
+                        && VOTE.equals(candidate.ability()));
+        // The core keeps the target secret; the backend knows it from the request, if it is still waiting.
+        game.vote(event.playerId(), pending == null ? null : pending.target());
+        changed(event.gameId());
+        log.info("Game {}: player {} voted", event.gameId(), event.playerId());
+        if (pending != null) {
+            pending.result().complete(game.view());
+        }
+    }
+
+    private void onVoteResult(CoreEvent.VoteResult event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Vote result in unknown game {}", event.gameId());
+            return;
+        }
+        game.endVote(event.day(), event.votes(), event.eliminatedId());
+        changed(event.gameId());
+        log.info("Game {}: vote of day {}: {}, eliminated: {}", event.gameId(), event.day(), event.votes(),
+                event.eliminatedId());
     }
 
     private void onPhaseChanged(CoreEvent.PhaseChanged event) {
@@ -349,7 +400,8 @@ public class GameService implements CoreEventListener {
         game.move(event.playerId(), event.to());
         changed(event.gameId());
         log.info("Game {}: player {} moved from {} to {}", event.gameId(), event.playerId(), event.from(), event.to());
-        completeEvent(event.gameId(), CoreEvent.MOVE_PLAYER, event.playerId(), game);
+        completeEvent(event.gameId(), game, pending ->
+                pending.type().equals(CoreEvent.MOVE_PLAYER) && pending.player().equals(event.playerId()));
     }
 
     private void onEventRejected(CoreEvent.EventRejected event) {
@@ -357,7 +409,7 @@ public class GameService implements CoreEventListener {
         if (event.gameId() == null || event.eventType() == null) {
             return;
         }
-        PendingEvent pending = takePendingEvent(event.gameId(), event.eventType(), null);
+        PendingEvent pending = takePendingEvent(event.gameId(), candidate -> candidate.type().equals(event.eventType()));
         if (pending != null) {
             pending.result().completeExceptionally(new EventRejectedException(event.reason()));
         }
@@ -399,17 +451,15 @@ public class GameService implements CoreEventListener {
         }
     }
 
-    private void completeEvent(String gameId, String type, String player, Game game) {
-        PendingEvent pending = takePendingEvent(gameId, type, player);
+    private void completeEvent(String gameId, Game game, Predicate<PendingEvent> answered) {
+        PendingEvent pending = takePendingEvent(gameId, answered);
         if (pending != null) {
             pending.result().complete(game.view());
         }
     }
 
-    /**
-     * Removes the event answered by a message: the oldest one of {@code type}, and of {@code player} if given.
-     */
-    private PendingEvent takePendingEvent(String gameId, String type, String player) {
+    /** Removes the event answered by a message: the oldest one that matches. */
+    private PendingEvent takePendingEvent(String gameId, Predicate<PendingEvent> answered) {
         Deque<PendingEvent> queue = pendingEvents.get(gameId);
         if (queue == null) {
             return null;
@@ -418,7 +468,7 @@ public class GameService implements CoreEventListener {
             Iterator<PendingEvent> it = queue.iterator();
             while (it.hasNext()) {
                 PendingEvent pending = it.next();
-                if (pending.type().equals(type) && (player == null || pending.player().equals(player))) {
+                if (answered.test(pending)) {
                     it.remove();
                     return pending;
                 }

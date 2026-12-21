@@ -2,6 +2,8 @@ package com.lgw.backend.core.protocol;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -19,6 +21,8 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreEvent.PlayerKilled.class, name = "PLAYER_KILLED"),
         @JsonSubTypes.Type(value = CoreEvent.PlayerMoved.class, name = "PLAYER_MOVED"),
         @JsonSubTypes.Type(value = CoreEvent.PhaseChanged.class, name = "PHASE_CHANGED"),
+        @JsonSubTypes.Type(value = CoreEvent.VoteCast.class, name = "VOTE_CAST"),
+        @JsonSubTypes.Type(value = CoreEvent.VoteResult.class, name = "VOTE_RESULT"),
         @JsonSubTypes.Type(value = CoreEvent.EventRejected.class, name = "EVENT_REJECTED"),
         @JsonSubTypes.Type(value = CoreEvent.GameEnded.class, name = "GAME_ENDED"),
         @JsonSubTypes.Type(value = CoreEvent.Error.class, name = "ERROR"),
@@ -36,6 +40,13 @@ public sealed interface CoreEvent {
     String MOVE_PLAYER = "MOVE_PLAYER";
     /** Protocol name of the {@code USE_ABILITY} event, as found in {@link EventRejected#eventType()}. */
     String USE_ABILITY = "USE_ABILITY";
+
+    /** {@link PlayerKilled#cause()} of an administration kill ({@code KILL_PLAYER}). */
+    String CAUSE_ADMIN = "ADMIN";
+    /** {@link PlayerKilled#cause()} of a werewolf's {@code NIGHT_KILL}. */
+    String CAUSE_NIGHT_KILL = "NIGHT_KILL";
+    /** {@link PlayerKilled#cause()} of the elimination by the vote at the end of a day. */
+    String CAUSE_VOTE = "VOTE";
 
     /**
      * {@code GAME_CREATED}: the game is running.
@@ -62,11 +73,50 @@ public sealed interface CoreEvent {
     }
 
     /**
-     * {@code PLAYER_KILLED}: the referee accepted a kill; the player is dead and leaves the map.
+     * {@code PLAYER_KILLED}: a player died (administration kill, ability of another player, or vote); they leave
+     * the map.
      *
-     * @param killerId the player whose ability killed them, {@code null} for an administration kill
+     * @param killerId the player whose ability killed them, {@code null} for an administration kill or a vote
+     * @param cause    why the player died: {@link #CAUSE_ADMIN}, {@link #CAUSE_NIGHT_KILL} or {@link #CAUSE_VOTE};
+     *                 {@code null} from an older core (then: admin kill without killer, ability with one)
      */
-    record PlayerKilled(String gameId, String playerId, String killerId) implements CoreEvent {
+    record PlayerKilled(String gameId, String playerId, String killerId, String cause) implements CoreEvent {
+
+        /** Without cause, as an older core sends it. */
+        public PlayerKilled(String gameId, String playerId, String killerId) {
+            this(gameId, playerId, killerId, null);
+        }
+
+        /** Whether this death is the elimination by the vote of a day, which answers no event. */
+        public boolean byVote() {
+            return CAUSE_VOTE.equals(cause);
+        }
+    }
+
+    /**
+     * {@code VOTE_CAST}: the referee accepted a vote ({@code USE_ABILITY} with {@code VOTE}). It does not say
+     * against whom: votes stay secret until {@link VoteResult} at the end of the day.
+     *
+     * @param playerId the player who voted
+     */
+    record VoteCast(String gameId, String playerId) implements CoreEvent {
+    }
+
+    /**
+     * {@code VOTE_RESULT}: the day is over, its votes are revealed. Comes before the {@link PlayerKilled} of the
+     * eliminated player (cause {@link #CAUSE_VOTE}) and the {@link PhaseChanged} to the night; sent every day, even
+     * without votes.
+     *
+     * @param day          number of the day that ends
+     * @param votes        number of votes against each player who got at least one (player id → count)
+     * @param eliminatedId the only most voted player, {@code null} if nobody voted or on a tie
+     */
+    record VoteResult(String gameId, int day, Map<String, Integer> votes, String eliminatedId) implements CoreEvent {
+
+        public VoteResult {
+            // Keeps the order of the core (Map.copyOf would not).
+            votes = votes == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(votes));
+        }
     }
 
     /**

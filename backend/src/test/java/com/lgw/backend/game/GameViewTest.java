@@ -21,7 +21,7 @@ class GameViewTest {
     }
 
     private static GameView view(GameStatus status, GameView.PlayerView... players) {
-        return new GameView("g1", status, "village", Phase.NIGHT, 1, 60, null, List.of(players),
+        return new GameView("g1", status, "village", Phase.NIGHT, 1, 60, null, List.of(players), List.of(),
                 null, null, null, "alice", Instant.parse("2026-12-20T12:00:00Z"));
     }
 
@@ -116,5 +116,25 @@ class GameViewTest {
                 .containsExactly("well", "barn", "mill", null);
         assertThat(seenBy(null, game(GameStatus.RUNNING), GameView.PlayerView::position))
                 .containsExactly("well", "barn", "mill", null);
+    }
+
+    @Test
+    void everybodySeesWhoVotedButOnlyTheVoterSeesAgainstWhom() {
+        GameView game = view(GameStatus.RUNNING,
+                new GameView.PlayerView("alice", "Alice", null, "villager", "VILLAGER", true, "well", null,
+                        null, true, "carol"),
+                new GameView.PlayerView("bob", "Bob", null, "villager", "VILLAGER", true, "barn", null,
+                        null, false, null),
+                new GameView.PlayerView("carol", "Carol", null, "werewolf", "WEREWOLF", true, "mill", null,
+                        null, true, "alice"),
+                new GameView.PlayerView("dave", "Dave", null, "villager", "VILLAGER", false, null, null,
+                        "VOTE", false, null));
+
+        assertThat(seenBy("bob", game, GameView.PlayerView::voted)).containsExactly(true, false, true, false);
+        assertThat(seenBy("bob", game, GameView.PlayerView::votedFor)).containsOnlyNulls();
+        assertThat(seenBy("alice", game, GameView.PlayerView::votedFor)).containsExactly("carol", null, null, null);
+        assertThat(seenBy("carol", game, GameView.PlayerView::votedFor)).containsExactly(null, null, "alice", null);
+        // The cause of a death is public.
+        assertThat(seenBy("bob", game, GameView.PlayerView::deathCause)).containsExactly(null, null, null, "VOTE");
     }
 }

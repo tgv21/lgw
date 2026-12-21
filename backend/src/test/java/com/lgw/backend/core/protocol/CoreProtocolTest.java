@@ -153,6 +153,38 @@ class CoreProtocolTest {
     }
 
     @Test
+    void decodesTheCauseOfADeath() {
+        assertThat(protocol.decode(json("""
+                {"type":"PLAYER_KILLED","gameId":"g1","playerId":"p3","killerId":"p4","cause":"NIGHT_KILL"}
+                """))).contains(new CoreEvent.PlayerKilled("g1", "p3", "p4", "NIGHT_KILL"));
+        CoreEvent byVote = protocol.decode(json("""
+                {"type":"PLAYER_KILLED","gameId":"g1","playerId":"p3","killerId":null,"cause":"VOTE"}
+                """)).orElseThrow();
+        assertThat(byVote).isEqualTo(new CoreEvent.PlayerKilled("g1", "p3", null, "VOTE"));
+        assertThat(((CoreEvent.PlayerKilled) byVote).byVote()).isTrue();
+    }
+
+    @Test
+    void decodesVoteCast() {
+        assertThat(protocol.decode(json("""
+                {"type":"VOTE_CAST","gameId":"g1","playerId":"p2"}
+                """))).contains(new CoreEvent.VoteCast("g1", "p2"));
+    }
+
+    @Test
+    void decodesVoteResult() {
+        Map<String, Integer> votes = new LinkedHashMap<>();
+        votes.put("p4", 3);
+        votes.put("p1", 1);
+        assertThat(protocol.decode(json("""
+                {"type":"VOTE_RESULT","gameId":"g1","day":2,"votes":{"p4":3,"p1":1},"eliminatedId":"p4"}
+                """))).contains(new CoreEvent.VoteResult("g1", 2, votes, "p4"));
+        assertThat(protocol.decode(json("""
+                {"type":"VOTE_RESULT","gameId":"g1","day":1,"votes":{},"eliminatedId":null}
+                """))).contains(new CoreEvent.VoteResult("g1", 1, Map.of(), null));
+    }
+
+    @Test
     void decodesPhaseChanged() {
         assertThat(protocol.decode(json("""
                 {"type":"PHASE_CHANGED","gameId":"g1","phase":"NIGHT","day":1}
@@ -202,7 +234,7 @@ class CoreProtocolTest {
     @Test
     void unknownFieldsAreIgnored() {
         assertThat(protocol.decode(json("""
-                {"type":"PLAYER_KILLED","gameId":"g1","playerId":"p3","cause":"vote"}
+                {"type":"PLAYER_KILLED","gameId":"g1","playerId":"p3","weapon":"claws"}
                 """))).contains(new CoreEvent.PlayerKilled("g1", "p3", null));
     }
 

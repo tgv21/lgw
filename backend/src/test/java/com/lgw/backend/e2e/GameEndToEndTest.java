@@ -118,10 +118,12 @@ class GameEndToEndTest {
     void theRolesOfTheCoreAreServed() throws Exception {
         mvc.perform(get("/api/roles"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].name", Matchers.contains("villager", "werewolf")))
-                .andExpect(jsonPath("$[1].baseTeam").value("WEREWOLF"))
-                .andExpect(jsonPath("$[1].abilities[0].name").value("NIGHT_KILL"))
-                .andExpect(jsonPath("$[1].abilities[0].limit").value("1 per phase"));
+                .andExpect(jsonPath("$[*].name", Matchers.contains("idiot", "villager", "werewolf")))
+                .andExpect(jsonPath("$[0].abilities").isEmpty())
+                .andExpect(jsonPath("$[1].abilities[0].name").value("VOTE"))
+                .andExpect(jsonPath("$[2].baseTeam").value("WEREWOLF"))
+                .andExpect(jsonPath("$[2].abilities[0].name").value("NIGHT_KILL"))
+                .andExpect(jsonPath("$[2].abilities[0].limit").value("1 per phase"));
     }
 
     @Test
@@ -363,6 +365,41 @@ class GameEndToEndTest {
         List<String> lobbyIds = new ArrayList<>();
         listed.forEach(l -> lobbyIds.add(l.get("id").asString()));
         assertThat(lobbyIds).doesNotContain(lobbyId);
+    }
+
+    @Test
+    @Order(6)
+    void theVillageEliminatesTheWerewolfByVoteAtTheEndOfTheDay() throws Exception {
+        JsonNode game = createGame("""
+                {"map":"hamlet","players":["vic","val","wes"],"roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":3}
+                """);
+        String gameId = game.get("id").asString();
+        String werewolf = playersOfTeam(game, "WEREWOLF").getFirst();
+        List<String> villagers = playersOfTeam(game, "VILLAGER");
+
+        // Against oneself: refused by the referee.
+        abilityAs(gameId, villagers.get(0), "VOTE", villagers.get(0)).andReturnJson(status().isConflict());
+        // Votes are secret: the voter sees their target, the others only see that they voted.
+        JsonNode voted = abilityAs(gameId, villagers.get(0), "VOTE", werewolf).andReturnJson(status().isOk());
+        assertThat(player(voted, villagers.get(0)).get("votedFor").asString()).isEqualTo(werewolf);
+        JsonNode seenByOther = asUser(get("/api/games/{id}", gameId), villagers.get(1), null)
+                .andReturnJson(status().isOk());
+        assertThat(player(seenByOther, villagers.get(0)).get("voted").asBoolean()).isTrue();
+        assertThat(player(seenByOther, villagers.get(0)).get("votedFor").isNull()).isTrue();
+        abilityAs(gameId, villagers.get(1), "VOTE", werewolf).andReturnJson(status().isOk());
+        abilityAs(gameId, werewolf, "VOTE", villagers.get(0)).andReturnJson(status().isOk());
+
+        // The day ends: the votes are revealed and the werewolf, most voted, is eliminated; the village wins.
+        JsonNode ended = waitForStatus(gameId, "ENDED");
+        assertThat(ended.get("winningTeam").asString()).isEqualTo("VILLAGER");
+        JsonNode result = ended.get("voteResults").get(0);
+        assertThat(result.get("day").asInt()).isEqualTo(1);
+        assertThat(result.get("votes").get(werewolf).asInt()).isEqualTo(2);
+        assertThat(result.get("votes").get(villagers.get(0)).asInt()).isEqualTo(1);
+        assertThat(result.get("eliminatedId").asString()).isEqualTo(werewolf);
+        assertThat(player(ended, werewolf).get("alive").asBoolean()).isFalse();
+        assertThat(player(ended, werewolf).get("deathCause").asString()).isEqualTo("VOTE");
+        assertThat(player(ended, werewolf).get("killedBy").isNull()).isTrue();
     }
 
     @Test
