@@ -12,6 +12,7 @@ import com.lgw.core.map.MapCatalog;
 import com.lgw.core.protocol.CreateGameMessage;
 import com.lgw.core.protocol.EventRejectedMessage;
 import com.lgw.core.protocol.GameRejectedMessage;
+import com.lgw.core.protocol.GetMarksMessage;
 import com.lgw.core.protocol.GetMapMessage;
 import com.lgw.core.protocol.IncomingMessage;
 import com.lgw.core.protocol.KillPlayerMessage;
@@ -20,6 +21,7 @@ import com.lgw.core.protocol.ListRolesMessage;
 import com.lgw.core.protocol.MapNotFoundMessage;
 import com.lgw.core.protocol.MovePlayerMessage;
 import com.lgw.core.protocol.OutgoingMessage;
+import com.lgw.core.protocol.QueryRejectedMessage;
 import com.lgw.core.protocol.UseAbilityMessage;
 import com.lgw.core.role.Ability;
 import com.lgw.core.role.RoleCatalog;
@@ -39,6 +41,8 @@ import java.util.Optional;
  * the {@link com.lgw.core.session.GameListener}.
  */
 public final class CommandHandler {
+
+    static final String GET_MARKS = "GET_MARKS";
 
     private final GameManager gameManager;
     private final MapCatalog maps;
@@ -63,6 +67,7 @@ public final class CommandHandler {
             case GetMapMessage get -> getMap(get);
             case UseAbilityMessage use -> useAbility(use);
             case ListRolesMessage ignored -> Optional.of(RoleViews.list(roles));
+            case GetMarksMessage get -> getMarks(get);
         };
     }
 
@@ -83,6 +88,18 @@ public final class CommandHandler {
         }
         PlayerId target = isBlank(message.target()) ? null : PlayerId.of(message.target());
         return submit(message.gameId(), type, new UseAbilityEvent(PlayerId.of(message.playerId()), ability.get(), target));
+    }
+
+    private Optional<OutgoingMessage> getMarks(GetMarksMessage message) {
+        if (isBlank(message.gameId())) {
+            return Optional.of(new QueryRejectedMessage(message.gameId(), GET_MARKS, "game id is missing"));
+        }
+        try {
+            gameManager.requestMarks(GameId.of(message.gameId()));
+            return Optional.empty();
+        } catch (UnknownGameException e) {
+            return Optional.of(new QueryRejectedMessage(message.gameId(), GET_MARKS, e.getMessage()));
+        }
     }
 
     private Optional<OutgoingMessage> getMap(GetMapMessage message) {

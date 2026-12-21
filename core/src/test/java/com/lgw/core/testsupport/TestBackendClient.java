@@ -77,6 +77,10 @@ public final class TestBackendClient implements Closeable {
                 .put("playerId", playerId).put("ability", ability).put("target", target).toString());
     }
 
+    public void getMarks(String gameId) throws IOException {
+        sendLine(MAPPER.createObjectNode().put("type", "GET_MARKS").put("gameId", gameId).toString());
+    }
+
     public void listRoles() throws IOException {
         sendLine("{\"type\":\"LIST_ROLES\"}");
     }

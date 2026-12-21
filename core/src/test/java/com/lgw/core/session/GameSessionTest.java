@@ -1,12 +1,14 @@
 package com.lgw.core.session;
 
 import com.lgw.core.domain.GameId;
+import com.lgw.core.domain.GameTime;
 import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.game.Game;
 import com.lgw.core.game.GameResult;
 import com.lgw.core.game.GameStart;
+import com.lgw.core.game.MarksReport;
 import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
@@ -21,6 +23,7 @@ import com.lgw.core.testsupport.ManualPhaseScheduler;
 import com.lgw.core.testsupport.MutableClock;
 import com.lgw.core.testsupport.RecordingGameListener.Accepted;
 import com.lgw.core.testsupport.RecordingGameListener.Ended;
+import com.lgw.core.testsupport.RecordingGameListener.Marks;
 import com.lgw.core.testsupport.RecordingGameListener.Notification;
 import com.lgw.core.testsupport.RecordingGameListener.Rejected;
 import com.lgw.core.testsupport.RecordingGameListener.Started;
@@ -176,18 +179,56 @@ class GameSessionTest {
     void appliesAbilitiesAccordingToThePhase() {
         session.start();
         scheduler.awaitScheduled(1);
-        UseAbilityEvent nightKill = new UseAbilityEvent(W1, Ability.NIGHT_KILL, V1);
+        UseAbilityEvent mark = new UseAbilityEvent(W1, Ability.MARK, V1);
 
-        session.submit(nightKill);
+        session.submit(mark);
         scheduler.fire();
-        session.submit(nightKill);
+        session.submit(mark);
 
         List<Notification> notifications = listener.awaitCount(GAME_ID, 4);
-        assertEquals(new Rejected(GAME_ID, nightKill, "NIGHT_KILL can only be used during the night"),
+        assertEquals(new Rejected(GAME_ID, mark, "MARK can only be used during the night"),
                 notifications.get(1));
         assertInstanceOf(Updated.class, notifications.get(2));
-        assertEquals(new Accepted(GAME_ID, nightKill, List.of(new GameUpdate.PlayerKilled(V1, W1, DeathCause.NIGHT_KILL))),
-                notifications.get(3));
+        assertEquals(new Accepted(GAME_ID, mark, List.of(new GameUpdate.PlayerMarked(W1, V1))), notifications.get(3));
+    }
+
+    @Test
+    void theMarkedPlayerDiesWhenTheNightEnds() {
+        session.start();
+        scheduler.awaitScheduled(1);
+        scheduler.fire();
+        session.submit(new UseAbilityEvent(W1, Ability.MARK, V1));
+        listener.awaitCount(GAME_ID, 3);
+
+        scheduler.fire();
+
+        List<Notification> notifications = listener.awaitCount(GAME_ID, 4);
+        assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.PlayerKilled(V1, null, DeathCause.WEREWOLVES),
+                new GameUpdate.PhaseChanged(Phase.DAY, 2))), notifications.get(3));
+    }
+
+    @Test
+    void reportsTheMarksAfterTheEventsSubmittedBefore() {
+        session.start();
+        scheduler.awaitScheduled(1);
+        scheduler.fire();
+
+        session.submit(new UseAbilityEvent(W1, Ability.MARK, V1));
+        assertTrue(session.requestMarks());
+
+        Marks marks = listener.await(Marks.class, m -> m.gameId().equals(GAME_ID));
+        assertEquals(new MarksReport(GAME_ID, new GameTime(1, Phase.NIGHT), Map.of(V1, List.of(W1))), marks.report());
+    }
+
+    @Test
+    void answersAPendingMarksRequestEvenOnceOver() throws InterruptedException {
+        session.start();
+        session.submit(kill(W1));
+        session.requestMarks();
+
+        assertEquals(Map.of(), listener.await(Marks.class, m -> m.gameId().equals(GAME_ID)).report().marks());
+        session.awaitTermination(TIMEOUT);
+        assertFalse(session.requestMarks(), "no request once over");
     }
 
     @Test
@@ -352,6 +393,11 @@ class GameSessionTest {
 
             @Override
             public void onGameUpdated(GameId gameId, List<GameUpdate> updates) {
+                throw new IllegalStateException("boom");
+            }
+
+            @Override
+            public void onMarksReported(MarksReport report) {
                 throw new IllegalStateException("boom");
             }
 

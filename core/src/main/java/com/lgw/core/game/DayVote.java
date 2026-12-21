@@ -59,11 +59,7 @@ final class DayVote {
      * @return the only player with the most votes, empty if nobody got a vote or if several are tied
      */
     static Optional<PlayerId> mostVoted(Map<PlayerId, Integer> votes) {
-        int max = votes.values().stream().mapToInt(Integer::intValue).max().orElse(0);
-        List<PlayerId> leaders = votes.entrySet().stream()
-                .filter(entry -> entry.getValue() == max)
-                .map(Map.Entry::getKey)
-                .toList();
+        List<PlayerId> leaders = Tally.leaders(votes);
         return leaders.size() == 1 ? Optional.of(leaders.getFirst()) : Optional.empty();
     }
 }

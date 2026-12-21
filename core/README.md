@@ -39,7 +39,7 @@ com.lgw.core
 ├── domain/              # value objects: PlayerId, GameId, Team, Phase (DAY / NIGHT), GameTime (day + phase)
 ├── config/              # GameConfiguration + ConfigurationValidator (legality rules)
 ├── role/                # roles: pure data, no threads, no I/O
-│   ├── Ability          # what a role may do (NIGHT_KILL, VOTE)
+│   ├── Ability          # what a role may do (MARK, VOTE)
 │   ├── Role             # name + base team + abilities (AbilityGrant: ability + usage limit)
 │   ├── UsageLimit       # how often an ability may be used (polymorphic, see below)
 │   ├── StandardRoles    # villager, werewolf, idiot
@@ -58,6 +58,7 @@ com.lgw.core
 │   │                    #   + when each ability was used
 │   ├── RoleAssigner     # random role distribution following the composition
 │   ├── DayVote          # secret ballots of the current day, counted when the day ends
+│   ├── NightMarks       # marks of the werewolves during the current night (MarksReport for GET_MARKS)
 │   ├── MovementRules    # movement constants (5 s cooldown)
 │   ├── GameStart        # roles, teams, starting places, phase
 │   ├── GameResult       # winning team + winners
@@ -96,10 +97,11 @@ reads the map files).
    day number grows when `DAY` comes back). The first switch happens one period after the start.
    When a `DAY` ends, its vote is counted first: `VOTE_RESULT`, then the `PLAYER_KILLED` of the
    eliminated player (if any), then `PHASE_CHANGED` to the `NIGHT` (unless the elimination ended
-   the game).
+   the game). When a `NIGHT` ends, the most marked player dies first (`PLAYER_KILLED`), then
+   `PHASE_CHANGED` to the `DAY` (unless that death ended the game).
 6. Events (`MOVE_PLAYER`, `USE_ABILITY`, and the admin command `KILL_PLAYER`) are queued and
    applied one by one by the game thread, interleaved with the phase changes. The game, as
-   referee, accepts them (`PLAYER_MOVED`, `PLAYER_KILLED`, `VOTE_CAST`) or rejects them
+   referee, accepts them (`PLAYER_MOVED`, `PLAYER_KILLED`, `PLAYER_MARKED`, `VOTE_CAST`) or rejects them
    (`EVENT_REJECTED`).
 7. As soon as a single team has living players, the game is over. The game checks this before
    and after every event (accepted or rejected) and every phase change, so a change of team is
@@ -123,7 +125,7 @@ reads the map files).
 | role       | base team  | abilities                                    |
 |------------|------------|----------------------------------------------|
 | `villager` | `VILLAGER` | `VOTE` (unlimited)                           |
-| `werewolf` | `WEREWOLF` | `NIGHT_KILL` (1 per phase), `VOTE` (unlimited) |
+| `werewolf` | `WEREWOLF` | `MARK` (unlimited), `VOTE` (unlimited)         |
 | `idiot`    | `VILLAGER` | — (plays for the village, cannot vote)       |
 
 Voting is an ability like any other, so each role decides whether (and how often) it votes.
@@ -148,6 +150,7 @@ ability, the game asks the limit how many uses remain at the current moment, giv
 `perPhase` and `perGame` extend `CountingLimit` ("at most n uses per window"): a new kind of count
 (per day, every other night...) only defines which past uses fall in the current window. Any other
 rule implements `UsageLimit` directly. A night-only ability with `perPhase(1)` is once per night.
+A limit counts the accepted uses of an ability: for `MARK`, each mark is one use.
 
 ### Event rules
 
@@ -158,11 +161,11 @@ rule implements `UsageLimit` directly. A night-only ability with `perPhase(1)` i
 - `USE_ABILITY` is how players act in the game. Rejected if the game is unknown/over, the ability
   is unknown, the player is unknown or dead, their role does not have the ability, or its usage
   limit is reached (`<ABILITY> already used (limit: <description>)`).
-  - `NIGHT_KILL` (werewolf): only during the `NIGHT`; needs a target that exists, is not the
-    player themselves, is alive and stands on the **same place**. The `PLAYER_KILLED` message
-    carries the werewolf as `killerId`. **Once per night** for each werewolf (several werewolves
-    may each kill the same night); a werewolf may target any living player, another werewolf
-    included. `cause` is `NIGHT_KILL`.
+  - `MARK` (werewolf): only during the `NIGHT`; needs a target that exists, is not the player
+    themselves, is alive and stands on the **same place** at the time of the mark (the mark stays
+    if the target moves away afterwards). A werewolf may mark **as many players as it likes**, but
+    each player only once (`player <id> is already marked by <werewolf>`); another werewolf
+    included. The answer is `PLAYER_MARKED`; nobody dies right away.
   - `VOTE` (every role but the idiot): only during the `DAY`; needs a target that exists, is not
     the player themselves and is alive, **wherever** they stand. Voting again the same day
     replaces the previous vote. The answer is `VOTE_CAST`, which names the voter only: votes stay
@@ -172,6 +175,10 @@ rule implements `UsageLimit` directly. A night-only ability with `perPhase(1)` i
   the number of votes against each player who got at least one. The only most voted player is
   eliminated (`PLAYER_KILLED` with `cause` `VOTE`, `killerId` `null`); nobody is eliminated on a tie
   or without votes. The ballots are then cleared for the next day.
+- **Kill of the werewolves**, when the `NIGHT` ends: only the marks of living werewolves on living
+  players count. The player marked by the most werewolves dies (`PLAYER_KILLED` with `cause`
+  `WEREWOLVES`, `killerId` `null`); on a tie, the victim is **drawn at random** among the tied
+  players; nobody dies if nobody is marked. The marks are then cleared for the next night.
 - `MOVE_PLAYER` is rejected if the game is unknown/over, the player is unknown or dead, the
   destination is unknown, not adjacent to the current place (staying is not a move), full, or if
   the player moved less than **5 s** ago (`MovementRules.MOVE_COOLDOWN`). The first move of a
@@ -218,6 +225,7 @@ are dropped).
 | `LIST_MAPS`   | —                                                             |
 | `GET_MAP`     | `map`                                                         |
 | `LIST_ROLES`  | —                                                             |
+| `GET_MARKS`   | `gameId` — answered once every message sent before it for this game is handled |
 
 ```json
 {"type":"LIST_MAPS"}
@@ -225,13 +233,14 @@ are dropped).
 {"type":"LIST_ROLES"}
 {"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3","p4","p5"],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}
 {"type":"MOVE_PLAYER","gameId":"g1","playerId":"p1","destination":"square"}
-{"type":"USE_ABILITY","gameId":"g1","playerId":"p4","ability":"NIGHT_KILL","target":"p1"}
+{"type":"USE_ABILITY","gameId":"g1","playerId":"p4","ability":"MARK","target":"p1"}
+{"type":"GET_MARKS","gameId":"g1"}
 {"type":"USE_ABILITY","gameId":"g1","playerId":"p2","ability":"VOTE","target":"p4"}
 {"type":"KILL_PLAYER","gameId":"g1","target":"p3"}
 ```
 
 Role names: `villager`, `werewolf`, `idiot`. Team names: `VILLAGER`, `WEREWOLF`. Ability names:
-`NIGHT_KILL`, `VOTE`.
+`MARK`, `VOTE`.
 
 ### Core → backend
 
@@ -239,7 +248,10 @@ Role names: `villager`, `werewolf`, `idiot`. Team names: `VILLAGER`, `WEREWOLF`.
 |------------------|-----------------------------------------------------|----------------------------------------|
 | `GAME_CREATED`   | `gameId`, `map`, `roles` (player id → role name), `teams` (player id → team name), `positions` (player id → place), `phase`, `day`, `phaseDurationSeconds` | game thread started |
 | `GAME_REJECTED`  | `gameId`, `reason`                                  | illegal configuration                  |
-| `PLAYER_KILLED`  | `gameId`, `playerId`, `killerId` (`null` for an admin kill or a vote), `cause` (`ADMIN`/`NIGHT_KILL`/`VOTE`) | a player died |
+| `PLAYER_KILLED`  | `gameId`, `playerId`, `killerId` (always `null` for now: admin kill, werewolves, vote), `cause` (`ADMIN`/`WEREWOLVES`/`VOTE`) | a player died |
+| `PLAYER_MARKED`  | `gameId`, `playerId` (the werewolf), `target`       | mark accepted                          |
+| `MARKS`          | `gameId`, `phase`, `day`, `marks` (marked player id → werewolf ids, only marked players) | answer to `GET_MARKS` |
+| `QUERY_REJECTED` | `gameId`, `query` (e.g. `GET_MARKS`), `reason`      | query on an unknown/finished game      |
 | `VOTE_CAST`      | `gameId`, `playerId` (the voter; no target)         | vote accepted                          |
 | `VOTE_RESULT`    | `gameId`, `day`, `votes` (player id → count, only players with votes), `eliminatedId` (`null` on a tie / no vote) | end of each day, before `PHASE_CHANGED` |
 | `PHASE_CHANGED`  | `gameId`, `phase` (`DAY`/`NIGHT`), `day`            | every `phaseDurationSeconds`           |

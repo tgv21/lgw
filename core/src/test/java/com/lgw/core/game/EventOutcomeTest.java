@@ -43,9 +43,9 @@ class EventOutcomeTest {
 
     @Test
     void abilityEventRequiresAUserAndAnAbilityButNotATarget() {
-        assertThrows(NullPointerException.class, () -> new UseAbilityEvent(null, Ability.NIGHT_KILL, null));
+        assertThrows(NullPointerException.class, () -> new UseAbilityEvent(null, Ability.MARK, null));
         assertThrows(NullPointerException.class, () -> new UseAbilityEvent(PlayerId.of("p1"), null, null));
-        assertEquals(null, new UseAbilityEvent(PlayerId.of("p1"), Ability.NIGHT_KILL, null).target());
+        assertEquals(null, new UseAbilityEvent(PlayerId.of("p1"), Ability.MARK, null).target());
     }
 
     @Test

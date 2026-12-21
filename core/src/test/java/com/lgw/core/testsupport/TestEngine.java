@@ -32,7 +32,8 @@ public final class TestEngine {
                                           PhaseScheduler scheduler) {
         Random random = new Random(seed);
         RoleCatalog roles = RoleCatalog.standard();
-        GameFactory factory = new GameFactory(new RoleAssigner(random), new SpawnAssigner(random), maps, roles, clock);
+        GameFactory factory = new GameFactory(new RoleAssigner(random), new SpawnAssigner(random), maps, roles, clock,
+                random);
         return new GameManager(new ConfigurationValidator(maps, roles), factory, listener, scheduler);
     }
 }

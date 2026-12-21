@@ -21,6 +21,6 @@ class EventTypesTest {
     @Test
     void namesTheAbilityEvent() {
         assertEquals("USE_ABILITY", EventTypes.of(new com.lgw.core.game.event.UseAbilityEvent(PlayerId.of("p1"),
-                com.lgw.core.role.Ability.NIGHT_KILL, PlayerId.of("p2"))));
+                com.lgw.core.role.Ability.MARK, PlayerId.of("p2"))));
     }
 }

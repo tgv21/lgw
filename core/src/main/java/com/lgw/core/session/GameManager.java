@@ -74,6 +74,19 @@ public final class GameManager {
         }
     }
 
+    /**
+     * Asks a running game for the marks of its werewolves, reported to the listener
+     * ({@link GameListener#onMarksReported}) after every event submitted before.
+     *
+     * @throws UnknownGameException if no running game has this id
+     */
+    public void requestMarks(GameId gameId) throws UnknownGameException {
+        GameSession session = sessions.get(gameId);
+        if (session == null || !session.requestMarks()) {
+            throw new UnknownGameException(gameId);
+        }
+    }
+
     public boolean isRunning(GameId gameId) {
         return sessions.containsKey(gameId);
     }

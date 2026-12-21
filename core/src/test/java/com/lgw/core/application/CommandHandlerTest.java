@@ -12,6 +12,7 @@ import com.lgw.core.role.StandardRoles;
 import com.lgw.core.protocol.CreateGameMessage;
 import com.lgw.core.protocol.EventRejectedMessage;
 import com.lgw.core.protocol.GameRejectedMessage;
+import com.lgw.core.protocol.GetMarksMessage;
 import com.lgw.core.protocol.GetMapMessage;
 import com.lgw.core.protocol.KillPlayerMessage;
 import com.lgw.core.protocol.ListMapsMessage;
@@ -20,6 +21,7 @@ import com.lgw.core.protocol.MapListMessage;
 import com.lgw.core.protocol.MapNotFoundMessage;
 import com.lgw.core.protocol.MovePlayerMessage;
 import com.lgw.core.protocol.OutgoingMessage;
+import com.lgw.core.protocol.QueryRejectedMessage;
 import com.lgw.core.protocol.UseAbilityMessage;
 import com.lgw.core.session.GameManager;
 import com.lgw.core.testsupport.ManualPhaseScheduler;
@@ -28,6 +30,7 @@ import com.lgw.core.testsupport.RecordingGameListener;
 import com.lgw.core.testsupport.TestEngine;
 import com.lgw.core.testsupport.TestMaps;
 import com.lgw.core.testsupport.RecordingGameListener.Accepted;
+import com.lgw.core.testsupport.RecordingGameListener.Marks;
 import com.lgw.core.testsupport.RecordingGameListener.Rejected;
 import com.lgw.core.testsupport.RecordingGameListener.Started;
 import org.junit.jupiter.api.AfterEach;
@@ -212,16 +215,37 @@ class CommandHandlerTest {
     }
 
     @Test
+    void forwardsAMarksRequestToTheGame() {
+        create("g1", PLAYERS, ROLES);
+        listener.awaitStarted(GameId.of("g1"));
+
+        assertEquals(Optional.empty(), handler.handle(new GetMarksMessage("g1")));
+
+        Marks marks = listener.await(Marks.class, m -> m.gameId().equals(GameId.of("g1")));
+        assertEquals(Map.of(), marks.report().marks());
+    }
+
+    @Test
+    void rejectsAMarksRequestWithoutGame() {
+        assertEquals(Optional.of(new QueryRejectedMessage(null, "GET_MARKS", "game id is missing")),
+                handler.handle(new GetMarksMessage(null)));
+        assertEquals(Optional.of(new QueryRejectedMessage(" ", "GET_MARKS", "game id is missing")),
+                handler.handle(new GetMarksMessage(" ")));
+        assertEquals(Optional.of(new QueryRejectedMessage("nope", "GET_MARKS", "unknown game: nope")),
+                handler.handle(new GetMarksMessage("nope")));
+    }
+
+    @Test
     void forwardsAnAbilityToTheGame() {
         create("g1", PLAYERS, ROLES);
         Started started = listener.awaitStarted(GameId.of("g1"));
         String werewolf = started.roles().entrySet().stream()
                 .filter(e -> e.getValue() == StandardRoles.WEREWOLF).findFirst().orElseThrow().getKey().value();
 
-        assertEquals(Optional.empty(), handler.handle(new UseAbilityMessage("g1", werewolf, "NIGHT_KILL", "p9")));
+        assertEquals(Optional.empty(), handler.handle(new UseAbilityMessage("g1", werewolf, "MARK", "p9")));
 
         Rejected rejected = listener.await(Rejected.class, r -> r.gameId().equals(GameId.of("g1")));
-        assertEquals(new UseAbilityEvent(PlayerId.of(werewolf), Ability.NIGHT_KILL, PlayerId.of("p9")), rejected.event());
+        assertEquals(new UseAbilityEvent(PlayerId.of(werewolf), Ability.MARK, PlayerId.of("p9")), rejected.event());
     }
 
     @Test
@@ -229,23 +253,23 @@ class CommandHandlerTest {
         create("g1", PLAYERS, ROLES);
         listener.awaitStarted(GameId.of("g1"));
 
-        handler.handle(new UseAbilityMessage("g1", "p1", "NIGHT_KILL", " "));
+        handler.handle(new UseAbilityMessage("g1", "p1", "MARK", " "));
 
         Rejected rejected = listener.await(Rejected.class, r -> r.gameId().equals(GameId.of("g1")));
-        assertEquals(new UseAbilityEvent(PlayerId.of("p1"), Ability.NIGHT_KILL, null), rejected.event());
+        assertEquals(new UseAbilityEvent(PlayerId.of("p1"), Ability.MARK, null), rejected.event());
     }
 
     @Test
     void rejectsIncompleteOrUnknownAbilities() {
-        assertAbilityRejected(handler.handle(new UseAbilityMessage(null, "p1", "NIGHT_KILL", "p2")), null,
+        assertAbilityRejected(handler.handle(new UseAbilityMessage(null, "p1", "MARK", "p2")), null,
                 "game id is missing");
-        assertAbilityRejected(handler.handle(new UseAbilityMessage("g1", "", "NIGHT_KILL", "p2")), "g1",
+        assertAbilityRejected(handler.handle(new UseAbilityMessage("g1", "", "MARK", "p2")), "g1",
                 "player id is missing");
         assertAbilityRejected(handler.handle(new UseAbilityMessage("g1", "p1", null, "p2")), "g1",
                 "ability is missing");
         assertAbilityRejected(handler.handle(new UseAbilityMessage("g1", "p1", "FLY", "p2")), "g1",
                 "unknown ability: FLY");
-        assertAbilityRejected(handler.handle(new UseAbilityMessage("nope", "p1", "NIGHT_KILL", "p2")), "nope",
+        assertAbilityRejected(handler.handle(new UseAbilityMessage("nope", "p1", "MARK", "p2")), "nope",
                 "unknown game: nope");
     }
 

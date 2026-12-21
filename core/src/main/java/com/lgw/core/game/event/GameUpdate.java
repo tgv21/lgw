@@ -17,7 +17,7 @@ public sealed interface GameUpdate {
      * The player died and left the map.
      *
      * @param player the dead player
-     * @param killer the player whose ability killed them, {@code null} for an administration kill or a vote
+     * @param killer the player whose ability killed them, {@code null} when no single player killed them (administration kill, werewolves, vote)
      * @param cause  why the player died
      */
     record PlayerKilled(PlayerId player, PlayerId killer, DeathCause cause) implements GameUpdate {
@@ -39,6 +39,15 @@ public sealed interface GameUpdate {
      * @param day   number of the current day (1 for the first day and the night after it)
      */
     record PhaseChanged(Phase phase, int day) implements GameUpdate {
+    }
+
+    /**
+     * A werewolf marked a player for the night.
+     *
+     * @param marker the werewolf
+     * @param target the marked player
+     */
+    record PlayerMarked(PlayerId marker, PlayerId target) implements GameUpdate {
     }
 
     /**

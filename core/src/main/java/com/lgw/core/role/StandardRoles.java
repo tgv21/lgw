@@ -15,12 +15,9 @@ public final class StandardRoles {
     /** No power, but votes. */
     public static final Role VILLAGER = new Role("villager", Team.VILLAGER, List.of(VOTE));
 
-    /**
-     * May kill a player on the same place during the night, once per night ({@link Ability#NIGHT_KILL}
-     * is a night-only ability, so one use per phase is one use per night).
-     */
+    /** Marks players on their place during the night: the most marked one dies at its end. */
     public static final Role WEREWOLF = new Role("werewolf", Team.WEREWOLF,
-            List.of(new AbilityGrant(Ability.NIGHT_KILL, UsageLimit.perPhase(1)), VOTE));
+            List.of(AbilityGrant.unlimited(Ability.MARK), VOTE));
 
     /** Plays for the village, but cannot vote. */
     public static final Role IDIOT = new Role("idiot", Team.VILLAGER, List.of());

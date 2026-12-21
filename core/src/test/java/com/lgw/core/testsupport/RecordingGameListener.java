@@ -5,6 +5,7 @@ import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.game.GameResult;
 import com.lgw.core.game.GameStart;
+import com.lgw.core.game.MarksReport;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.role.Role;
@@ -54,6 +55,13 @@ public final class RecordingGameListener implements GameListener {
     public record Rejected(GameId gameId, GameEvent event, String reason) implements Notification {
     }
 
+    public record Marks(MarksReport report) implements Notification {
+        @Override
+        public GameId gameId() {
+            return report.gameId();
+        }
+    }
+
     public record Ended(GameResult result) implements Notification {
         @Override
         public GameId gameId() {
@@ -76,6 +84,11 @@ public final class RecordingGameListener implements GameListener {
     @Override
     public void onEventRejected(GameId gameId, GameEvent event, String reason) {
         record(new Rejected(gameId, event, reason));
+    }
+
+    @Override
+    public void onMarksReported(MarksReport report) {
+        record(new Marks(report));
     }
 
     @Override

@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RoleTest {
 
-    private static final AbilityGrant KILL_ONCE = new AbilityGrant(Ability.NIGHT_KILL, UsageLimit.perGame(1));
+    private static final AbilityGrant KILL_ONCE = new AbilityGrant(Ability.MARK, UsageLimit.perGame(1));
 
     @Test
     void keepsItsNameBaseTeamAndAbilities() {
@@ -25,16 +25,16 @@ class RoleTest {
         assertEquals("hunter", role.name());
         assertEquals(Team.VILLAGER, role.baseTeam());
         assertEquals(List.of(KILL_ONCE), role.abilities());
-        assertTrue(role.has(Ability.NIGHT_KILL));
-        assertEquals(Optional.of(KILL_ONCE), role.grant(Ability.NIGHT_KILL));
+        assertTrue(role.has(Ability.MARK));
+        assertEquals(Optional.of(KILL_ONCE), role.grant(Ability.MARK));
     }
 
     @Test
     void mayHaveNoAbility() {
         Role role = new Role("peasant", Team.VILLAGER, List.of());
 
-        assertFalse(role.has(Ability.NIGHT_KILL));
-        assertEquals(Optional.empty(), role.grant(Ability.NIGHT_KILL));
+        assertFalse(role.has(Ability.MARK));
+        assertEquals(Optional.empty(), role.grant(Ability.MARK));
     }
 
     @Test
@@ -69,6 +69,6 @@ class RoleTest {
     @Test
     void rejectsTheSameAbilityGrantedTwiceWithDifferentLimits() {
         assertThrows(IllegalArgumentException.class, () -> new Role("x", Team.WEREWOLF,
-                List.of(KILL_ONCE, AbilityGrant.unlimited(Ability.NIGHT_KILL))));
+                List.of(KILL_ONCE, AbilityGrant.unlimited(Ability.MARK))));
     }
 }

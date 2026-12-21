@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -198,15 +199,16 @@ class GameTest {
     void validatesItsArguments() {
         GameSetup setup = new GameSetup(GAME_ID, Map.of(V1, StandardRoles.VILLAGER, W1, StandardRoles.WEREWOLF),
                 TestMaps.line(), Map.of(V1, "a", W1, "a"), TestGames.PHASE);
-        assertThrows(NullPointerException.class, () -> new Game(null, new MutableClock()));
-        assertThrows(NullPointerException.class, () -> new Game(setup, null));
+        assertThrows(NullPointerException.class, () -> new Game(null, new MutableClock(), new Random(0)));
+        assertThrows(NullPointerException.class, () -> new Game(setup, null, new Random(0)));
+        assertThrows(NullPointerException.class, () -> new Game(setup, new MutableClock(), null));
         assertThrows(NullPointerException.class, () -> game.apply(null));
         assertThrows(IllegalArgumentException.class, () -> new Game(new GameSetup(GAME_ID,
                 Map.of(V1, StandardRoles.VILLAGER, W1, StandardRoles.WEREWOLF), TestMaps.line(),
-                Map.of(V1, "a", W1, "nowhere"), TestGames.PHASE), new MutableClock()), "unknown place");
+                Map.of(V1, "a", W1, "nowhere"), TestGames.PHASE), new MutableClock(), new Random(0)), "unknown place");
         assertThrows(IllegalArgumentException.class, () -> new Game(new GameSetup(GAME_ID,
                 Map.of(V1, StandardRoles.VILLAGER, W1, StandardRoles.WEREWOLF), TestMaps.line(),
-                Map.of(V1, "b", W1, "b"), TestGames.PHASE), new MutableClock()), "over capacity");
+                Map.of(V1, "b", W1, "b"), TestGames.PHASE), new MutableClock(), new Random(0)), "over capacity");
     }
 
     @Test

@@ -5,8 +5,8 @@ package com.lgw.core.protocol;
  *
  * @param gameId   the game
  * @param playerId the dead player
- * @param killerId the player whose ability killed them, {@code null} for an administration kill or a vote
- * @param cause    why the player died: {@code ADMIN}, {@code NIGHT_KILL} or {@code VOTE}
+ * @param killerId the player whose ability killed them, {@code null} when no single player killed them (administration kill, werewolves, vote)
+ * @param cause    why the player died: {@code ADMIN}, {@code WEREWOLVES} or {@code VOTE}
  */
 public record PlayerKilledMessage(String gameId, String playerId, String killerId, String cause)
         implements OutgoingMessage {

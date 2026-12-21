@@ -3,6 +3,7 @@ package com.lgw.core.session;
 import com.lgw.core.domain.GameId;
 import com.lgw.core.game.GameResult;
 import com.lgw.core.game.GameStart;
+import com.lgw.core.game.MarksReport;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
 
@@ -25,6 +26,9 @@ public interface GameListener {
 
     /** The game changed on its own, without event (e.g. day became night). */
     void onGameUpdated(GameId gameId, List<GameUpdate> updates);
+
+    /** Answer to {@link GameManager#requestMarks}: the marks after every event submitted before the request. */
+    void onMarksReported(MarksReport report);
 
     /** Only one team is left: the game is over. Always the last notification of a finished game. */
     void onGameEnded(GameResult result);
