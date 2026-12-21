@@ -231,7 +231,10 @@ const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.bas
 
       <div class="card">
         <h2 class="label">Rôles</h2>
-        <div class="mt-3 flex flex-wrap gap-3">
+        <p v-if="!lobby.roles" class="mt-3 text-sm italic text-slate-400" data-test="composition-hidden">
+          La composition est cachée : seul l'hôte la connaît.
+        </p>
+        <div v-else class="mt-3 flex flex-wrap gap-3">
           <div v-for="role in roleNames" :key="role" class="flex items-center gap-3 rounded-xl bg-night-800/70 px-4 py-2">
             <span :class="roleColor(role, baseTeam(role))" class="font-semibold">{{ roleLabel(role, true) }}</span>
             <button v-if="isHost && waiting && lobby.customRoles" class="btn-ghost h-7 w-7 p-0" :disabled="busy" :aria-label="`Un ${roleLabel(role)} de moins`" @click="changeRole(role, -1)">−</button>
@@ -239,7 +242,7 @@ const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.bas
             <button v-if="isHost && waiting && lobby.customRoles" class="btn-ghost h-7 w-7 p-0" :disabled="busy" :aria-label="`Un ${roleLabel(role)} de plus`" @click="changeRole(role, 1)">+</button>
           </div>
         </div>
-        <p v-if="!lobby.customRoles" class="mt-3 text-xs text-slate-400">
+        <p v-if="lobby.roles && !lobby.customRoles" class="mt-3 text-xs text-slate-400">
           Répartition automatique : un loup-garou pour 4 joueurs, au moins un.
         </p>
         <p class="mt-3 text-sm text-slate-300" data-test="phase-duration">
@@ -247,7 +250,9 @@ const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.bas
           Le village vote le jour pour éliminer un suspect, les loups-garous dévorent la nuit.
         </p>
         <p class="mt-2 text-sm text-slate-400" data-test="composition">
-          {{ lobby.compositionVisible ? 'Pendant la partie, chacun voit combien de joueurs vivants ont chaque rôle.' : 'Pendant la partie, les rôles encore en jeu restent cachés.' }}
+          <template v-if="lobby.compositionVisible">Pendant la partie, chacun voit combien de joueurs vivants ont chaque rôle.</template>
+          <template v-else-if="isHost">Composition cachée : les autres joueurs ne la voient pas, ni ici ni pendant la partie.</template>
+          <template v-else>Les rôles encore en jeu resteront cachés pendant la partie.</template>
         </p>
       </div>
     </section>
@@ -266,8 +271,8 @@ const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.bas
           Choisir les rôles moi-même
         </label>
         <label class="flex items-center gap-2 text-sm">
-          <input id="lobby-composition" type="checkbox" class="h-4 w-4 accent-moon-400" :checked="lobby.compositionVisible" :disabled="busy" @change="update({ compositionVisible: ($event.target as HTMLInputElement).checked })" />
-          Montrer les rôles encore en jeu pendant la partie
+          <input id="lobby-composition" type="checkbox" class="h-4 w-4 accent-moon-400" :checked="!lobby.compositionVisible" :disabled="busy" @change="update({ compositionVisible: !($event.target as HTMLInputElement).checked })" />
+          Cacher la composition
         </label>
         <div>
           <label class="label" for="lobby-phase">Durée d'un jour et d'une nuit (secondes)</label>

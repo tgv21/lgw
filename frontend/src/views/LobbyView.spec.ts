@@ -155,17 +155,29 @@ describe('LobbyView', () => {
     expect(view.find('[data-test="phase-duration"]').text()).toContain('1 min 30 s')
   })
 
-  it('lets the host hide the roles still in play during the game', async () => {
+  it('lets the host hide the composition', async () => {
     vi.mocked(api.lobby).mockResolvedValue(lobby())
     vi.mocked(api.updateLobby).mockResolvedValue(lobby({ compositionVisible: false }))
     const { view } = await mountAs('alice')
     expect(view.find('[data-test="composition"]').text()).toContain('chacun voit')
 
-    await view.find('#lobby-composition').setValue(false)
+    expect(view.text()).toContain('Cacher la composition')
+    await view.find('#lobby-composition').setValue(true)
     await flushPromises()
 
     expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 120, compositionVisible: false })
-    expect(view.find('[data-test="composition"]').text()).toContain('restent cachés')
+    expect(view.find('[data-test="composition"]').text()).toContain('les autres joueurs ne la voient pas')
+    expect(view.find('[data-role="werewolf"]').exists()).toBe(true) // the host still sees it
+  })
+
+  it('does not show a hidden composition to the other members', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby({ compositionVisible: false, roles: null }))
+    const { view } = await mountAs('bob')
+
+    expect(view.find('[data-test="composition-hidden"]').exists()).toBe(true)
+    expect(view.find('[data-role]').exists()).toBe(false)
+    expect(view.text()).not.toContain('Répartition automatique')
+    expect(view.find('[data-test="composition"]').text()).toContain('resteront cachés')
   })
 
   it('follows the lobby as it is pushed', async () => {
