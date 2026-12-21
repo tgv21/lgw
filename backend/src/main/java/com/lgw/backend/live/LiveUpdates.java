@@ -20,7 +20,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 /**
  * Pushes the state of lobbies and games to the browsers with Server-Sent Events, instead of letting them poll.
  *
- * <p>A browser subscribes to a topic (a lobby or a game) and gets a stream of events:
+ * <p>A browser subscribes to a topic (the list of lobbies, a lobby or a game) and gets a stream of events:
  * <ul>
  *   <li>{@value #UPDATE}: the whole state as JSON, as the REST API answers it to this viewer. Sent at once on
  *       subscription, then after each change of the topic ({@link #publish});</li>
@@ -41,6 +41,9 @@ public class LiveUpdates implements AutoCloseable {
     public static final String UPDATE = "update";
     /** Event telling that the topic no longer exists; the stream ends after it. */
     public static final String GONE = "gone";
+
+    /** The list of the open lobbies: changes with any lobby. */
+    public static final String LOBBIES_TOPIC = "lobbies";
 
     public static String lobbyTopic(String lobbyId) {
         return "lobby:" + lobbyId;

@@ -8,7 +8,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** Server-Sent Events: every change of a game or a lobby is pushed to the browsers that follow it. */
+/**
+ * Server-Sent Events: every change of a game or a lobby is pushed to the browsers that follow it, and to those
+ * that follow the list of lobbies.
+ */
 @Configuration(proxyBeanMethods = false)
 public class LiveConfig {
 
@@ -18,7 +21,10 @@ public class LiveConfig {
                             @Value("${lgw.live.heartbeat:20s}") Duration heartbeat) {
         LiveUpdates live = new LiveUpdates(timeout, heartbeat);
         games.addChangeListener(gameId -> live.publish(LiveUpdates.gameTopic(gameId)));
-        lobbies.addChangeListener(lobbyId -> live.publish(LiveUpdates.lobbyTopic(lobbyId)));
+        lobbies.addChangeListener(lobbyId -> {
+            live.publish(LiveUpdates.lobbyTopic(lobbyId));
+            live.publish(LiveUpdates.LOBBIES_TOPIC);
+        });
         return live;
     }
 }

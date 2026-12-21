@@ -94,6 +94,7 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 |-----------------------------------|-----------------------------------------------|----------------------------------------------|
 | `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90}` (`roles` and `phaseDurationSeconds` optional) | 201 + lobby; the player is its host and first member |
 | `GET /api/lobbies`                |                                               | the open lobbies (waiting, or game running), most recent first |
+| `GET /api/lobbies/events`         |                                               | the open lobbies live (Server-Sent Events, see below) |
 | `GET /api/lobbies/{id}`           |                                               | the lobby. 404 if unknown                    |
 | `GET /api/lobbies/{id}/events`    |                                               | the lobby live (Server-Sent Events, see below). 404 if unknown |
 | `POST /api/lobbies/{id}/join`     |                                               | 200 + lobby. 409 once the game has started   |
@@ -236,8 +237,8 @@ curl -s localhost:8080/api/games/<id>
 
 ## Live updates
 
-Instead of polling, the frontend follows a lobby or a game with **Server-Sent Events**
-(`GET /api/lobbies/{id}/events`, `GET /api/games/{id}/events`, `Accept: text/event-stream`), with the session
+Instead of polling, the frontend follows the list of lobbies, a lobby or a game with **Server-Sent Events**
+(`GET /api/lobbies/events`, `GET /api/lobbies/{id}/events`, `GET /api/games/{id}/events`, `Accept: text/event-stream`), with the session
 cookie (or the dev login headers) like any other request:
 
 ```
@@ -250,8 +251,8 @@ event:gone
 data:lobby:…
 ```
 
-- `update`: the whole lobby or game, exactly as `GET` answers it to this player (secret roles and limited
-  sight included). Sent at once, then after each change: member joining or leaving, settings, start, end of the
+- `update`: the whole list, lobby or game, exactly as `GET` answers it to this player (secret roles and limited
+  sight included). Sent at once, then after each change: any lobby created, changed or deleted for the list; member joining or leaving, settings, start, end of the
   game for a lobby; move, kill, phase, end, interruption for a game. Changes coming together are sent as one.
 - `gone`: the lobby was deleted (last member left) or the game is unknown; the stream ends.
 - `:ping` comments every `lgw.live.heartbeat` (20s) keep the connection open through proxies. A stream ends

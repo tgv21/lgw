@@ -105,6 +105,26 @@ class LobbyControllerTest {
     }
 
     @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void listEventsStreamTheOpenLobbies() throws Exception {
+        when(lobbies.list()).thenReturn(List.of(WAITING));
+        when(live.subscribe(eq("lobbies"), any())).thenReturn(new SseEmitter());
+
+        mvc.perform(get("/api/lobbies/events").with(alice()).accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(request().asyncStarted());
+
+        ArgumentCaptor<Supplier> snapshot = ArgumentCaptor.forClass(Supplier.class);
+        verify(live).subscribe(eq("lobbies"), snapshot.capture());
+        assertThat(snapshot.getValue().get()).isEqualTo(Optional.of(List.of(WAITING)));
+    }
+
+    @Test
+    void listEventsRequireLogin() throws Exception {
+        mvc.perform(get("/api/lobbies/events").accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void eventsOfAnUnknownLobbyAnswer404() throws Exception {
         when(lobbies.get("nope")).thenThrow(new LobbyNotFoundException("nope"));
 
