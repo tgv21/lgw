@@ -25,14 +25,14 @@ class RoleViewsTest {
                 new RoleSummary("idiot", "VILLAGER", List.of()),
                 new RoleSummary("villager", "VILLAGER", List.of(vote)),
                 new RoleSummary("werewolf", "WEREWOLF",
-                        List.of(new AbilitySummary("NIGHT_KILL", Ability.NIGHT_KILL.description(),
-                                "1 per phase"), vote)))), list);
+                        List.of(new AbilitySummary("MARK", Ability.MARK.description(),
+                                "unlimited"), vote)))), list);
     }
 
     @Test
     void describesTheUsageLimitOfEachAbility() {
         RoleCatalog catalog = RoleCatalog.of(List.of(new Role("hunter", Team.VILLAGER,
-                List.of(AbilityGrant.unlimited(Ability.NIGHT_KILL)))));
+                List.of(AbilityGrant.unlimited(Ability.MARK)))));
 
         assertEquals("unlimited", RoleViews.list(catalog).roles().getFirst().abilities().getFirst().limit());
     }

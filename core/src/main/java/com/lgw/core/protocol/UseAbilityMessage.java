@@ -1,7 +1,7 @@
 package com.lgw.core.protocol;
 
 /**
- * {@code USE_ABILITY}: a player uses an ability of their role (e.g. {@code NIGHT_KILL}).
+ * {@code USE_ABILITY}: a player uses an ability of their role (e.g. {@code MARK}).
  *
  * @param gameId   the game
  * @param playerId the player using the ability

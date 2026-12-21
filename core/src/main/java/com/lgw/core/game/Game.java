@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.random.RandomGenerator;
 
 /**
  * State and rules of a single game: the referee.
@@ -42,7 +43,9 @@ import java.util.Set;
  * taken into account at the next one. Every living player stands on a place of the map; dead
  * players leave the map. Abilities are limited by the {@link com.lgw.core.role.UsageLimit} their role
  * grants them with. During each day the players able to {@link Ability#VOTE} vote in secret; when
- * the day ends, the votes are revealed and the most voted player is eliminated.
+ * the day ends, the votes are revealed and the most voted player is eliminated. During each night the
+ * werewolves {@link Ability#MARK} players on their place; when the night ends, the most marked player
+ * dies (drawn at random on a tie).
  */
 public final class Game {
 
@@ -51,18 +54,22 @@ public final class Game {
     private final InstantSource clock;
     private final Map<PlayerId, Player> players = new LinkedHashMap<>();
     private final Map<PlayerId, Instant> lastMoves = new HashMap<>();
+    private final RandomGenerator random;
     private final DayVote dayVote = new DayVote();
+    private final NightMarks nightMarks = new NightMarks();
     private Phase phase = Phase.DAY;
     private int day = 1;
     private Team winningTeam;
 
     /**
      * @param setup roles, map, starting places and phase duration
-     * @param clock time source of the movement cooldown
+     * @param clock  time source of the movement cooldown
+     * @param random draws the victim of the werewolves among the most marked players on a tie
      */
-    public Game(GameSetup setup, InstantSource clock) {
+    public Game(GameSetup setup, InstantSource clock, RandomGenerator random) {
         this.setup = Objects.requireNonNull(setup, "setup");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.random = Objects.requireNonNull(random, "random");
         setup.roles().forEach((playerId, role) -> players.put(playerId, new Player(playerId, role)));
         this.mapState = new MapState(setup.map().graph(), setup.positions());
         evaluateEnd();
@@ -131,6 +138,14 @@ public final class Game {
     }
 
     /**
+     * @return the current marks of the night: the markers of each marked player, in player order (only
+     *         living markers and living targets; empty during the day)
+     */
+    public Map<PlayerId, List<PlayerId>> marks() {
+        return Collections.unmodifiableMap(nightMarks.byTarget(this::isAlive, List.copyOf(players.keySet())));
+    }
+
+    /**
      * @return the current place of a living player (empty for a dead or unknown player)
      */
     public Optional<String> positionOf(PlayerId playerId) {
@@ -164,10 +179,10 @@ public final class Game {
 
     /**
      * Switches day to night or night to day (a new day starts after each night). When a day ends, its
-     * vote is counted first: the result is revealed and the most voted player is eliminated; if that
-     * ends the game, the night does not start.
+     * vote is counted first: the result is revealed and the most voted player is eliminated. When a
+     * night ends, the most marked player dies. If a death ends the game, the next phase does not start.
      *
-     * @return what changed (vote result, elimination, phase change), or nothing if the game is over
+     * @return what changed (vote result, deaths, phase change), or nothing if the game is over
      */
     public List<GameUpdate> advancePhase() {
         evaluateEnd();
@@ -175,12 +190,10 @@ public final class Game {
             return List.of();
         }
         List<GameUpdate> updates = new ArrayList<>();
-        if (phase == Phase.DAY) {
-            updates.addAll(closeVote());
-            evaluateEnd();
-            if (isOver()) {
-                return List.copyOf(updates);
-            }
+        updates.addAll(phase == Phase.DAY ? closeVote() : closeMarks());
+        evaluateEnd();
+        if (isOver()) {
+            return List.copyOf(updates);
         }
         phase = phase.next();
         if (phase == Phase.DAY) {
@@ -200,6 +213,15 @@ public final class Game {
         updates.add(new GameUpdate.VoteResult(day, votes, eliminated.orElse(null)));
         eliminated.ifPresent(player -> updates.add(die(players.get(player), null, DeathCause.VOTE)));
         return updates;
+    }
+
+    /** Only the marks of living markers on living players count. */
+    private List<GameUpdate> closeMarks() {
+        Map<PlayerId, List<PlayerId>> marks = marks();
+        nightMarks.clear();
+        return NightMarks.mostMarked(marks, random)
+                .<List<GameUpdate>>map(victim -> List.of(die(players.get(victim), null, DeathCause.WEREWOLVES)))
+                .orElse(List.of());
     }
 
     private boolean isAlive(PlayerId playerId) {
@@ -287,7 +309,7 @@ public final class Game {
                     + grant.get().limit().description() + ")");
         }
         EventOutcome outcome = switch (use.ability()) {
-            case NIGHT_KILL -> nightKill(user, use.target());
+            case MARK -> mark(user, use.target());
             case VOTE -> vote(user, use.target());
         };
         if (outcome.accepted()) {
@@ -297,30 +319,34 @@ public final class Game {
     }
 
     /**
-     * {@link Ability#NIGHT_KILL}: during the night, a living player on the same place.
+     * {@link Ability#MARK}: during the night, a living player on the same place, at most once by each
+     * marker. The mark stays if the target moves away afterwards.
      */
-    private EventOutcome nightKill(Player killer, PlayerId targetId) {
+    private EventOutcome mark(Player marker, PlayerId targetId) {
         if (phase != Phase.NIGHT) {
-            return EventOutcome.rejected(Ability.NIGHT_KILL + " can only be used during the night");
+            return EventOutcome.rejected(Ability.MARK + " can only be used during the night");
         }
         if (targetId == null) {
-            return EventOutcome.rejected(Ability.NIGHT_KILL + " needs a target");
+            return EventOutcome.rejected(Ability.MARK + " needs a target");
         }
         Player target = players.get(targetId);
         if (target == null) {
             return EventOutcome.rejected("unknown player: " + targetId);
         }
-        if (target == killer) {
+        if (target == marker) {
             return EventOutcome.rejected("a player cannot target themselves");
         }
         if (!target.isAlive()) {
             return EventOutcome.rejected("player " + targetId + " is already dead");
         }
-        String place = mapState.positionOf(killer.id()).orElseThrow();
+        String place = mapState.positionOf(marker.id()).orElseThrow();
         if (!place.equals(mapState.positionOf(targetId).orElseThrow())) {
             return EventOutcome.rejected("player " + targetId + " is not on the same place");
         }
-        return EventOutcome.applied(die(target, killer.id(), DeathCause.NIGHT_KILL));
+        if (!nightMarks.mark(marker.id(), targetId)) {
+            return EventOutcome.rejected("player " + targetId + " is already marked by " + marker.id());
+        }
+        return EventOutcome.applied(new GameUpdate.PlayerMarked(marker.id(), targetId));
     }
 
     /**

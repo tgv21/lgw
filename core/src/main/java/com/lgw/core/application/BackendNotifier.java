@@ -4,13 +4,16 @@ import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.game.GameResult;
 import com.lgw.core.game.GameStart;
+import com.lgw.core.game.MarksReport;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.protocol.EventRejectedMessage;
 import com.lgw.core.protocol.GameCreatedMessage;
 import com.lgw.core.protocol.GameEndedMessage;
+import com.lgw.core.protocol.MarksMessage;
 import com.lgw.core.protocol.PhaseChangedMessage;
 import com.lgw.core.protocol.PlayerKilledMessage;
+import com.lgw.core.protocol.PlayerMarkedMessage;
 import com.lgw.core.protocol.PlayerMovedMessage;
 import com.lgw.core.protocol.VoteCastMessage;
 import com.lgw.core.protocol.VoteResultMessage;
@@ -64,6 +67,8 @@ public final class BackendNotifier implements GameListener {
                         new PlayerMovedMessage(gameId.value(), moved.player().value(), moved.from(), moved.to());
                 case GameUpdate.PhaseChanged changed ->
                         new PhaseChangedMessage(gameId.value(), changed.phase().name(), changed.day());
+                case GameUpdate.PlayerMarked marked ->
+                        new PlayerMarkedMessage(gameId.value(), marked.marker().value(), marked.target().value());
                 case GameUpdate.VoteCast cast -> new VoteCastMessage(gameId.value(), cast.voter().value());
                 case GameUpdate.VoteResult result -> voteResult(gameId, result);
             });
@@ -75,6 +80,15 @@ public final class BackendNotifier implements GameListener {
         result.votes().forEach((player, count) -> votes.put(player.value(), count));
         return new VoteResultMessage(gameId.value(), result.day(), votes,
                 result.eliminated() == null ? null : result.eliminated().value());
+    }
+
+    @Override
+    public void onMarksReported(MarksReport report) {
+        Map<String, List<String>> marks = new LinkedHashMap<>();
+        report.marks().forEach((target, markers) ->
+                marks.put(target.value(), markers.stream().map(PlayerId::value).toList()));
+        sender.send(new MarksMessage(report.gameId().value(), report.time().phase().name(), report.time().day(),
+                marks));
     }
 
     @Override

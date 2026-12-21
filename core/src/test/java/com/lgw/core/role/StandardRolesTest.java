@@ -31,10 +31,10 @@ class StandardRolesTest {
     }
 
     @Test
-    void theWerewolfKillsOncePerNight() {
+    void theWerewolfMarksAndVotes() {
         assertEquals("werewolf", StandardRoles.WEREWOLF.name());
         assertEquals(Team.WEREWOLF, StandardRoles.WEREWOLF.baseTeam());
-        assertEquals(List.of(new AbilityGrant(Ability.NIGHT_KILL, UsageLimit.perPhase(1)),
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK),
                         AbilityGrant.unlimited(Ability.VOTE)),
                 StandardRoles.WEREWOLF.abilities());
     }

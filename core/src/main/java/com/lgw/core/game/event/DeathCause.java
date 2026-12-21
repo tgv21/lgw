@@ -8,8 +8,8 @@ public enum DeathCause {
     /** Administration command ({@code KILL_PLAYER}). */
     ADMIN,
 
-    /** {@link com.lgw.core.role.Ability#NIGHT_KILL} of another player. */
-    NIGHT_KILL,
+    /** The most marked player at the end of a night ({@link com.lgw.core.role.Ability#MARK}). */
+    WEREWOLVES,
 
     /** Eliminated by the vote of the village at the end of a day. */
     VOTE

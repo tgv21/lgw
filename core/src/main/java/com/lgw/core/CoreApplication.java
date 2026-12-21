@@ -54,7 +54,8 @@ public final class CoreApplication implements AutoCloseable {
      */
     public CoreApplication(int port, RandomGenerator random, MapCatalog maps, RoleCatalog roles, InstantSource clock) {
         BackendLink link = new BackendLink();
-        GameFactory factory = new GameFactory(new RoleAssigner(random), new SpawnAssigner(random), maps, roles, clock);
+        GameFactory factory = new GameFactory(new RoleAssigner(random), new SpawnAssigner(random), maps, roles, clock,
+                random);
         this.gameManager = new GameManager(new ConfigurationValidator(maps, roles), factory,
                 new BackendNotifier(link), phaseScheduler);
         this.server = new CoreServer(port, new MessageCodec(), new CommandHandler(gameManager, maps, roles), link);

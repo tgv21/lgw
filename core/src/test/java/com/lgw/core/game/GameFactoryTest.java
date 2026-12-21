@@ -30,7 +30,7 @@ class GameFactoryTest {
             IntStream.rangeClosed(1, 5).mapToObj(i -> PlayerId.of("p" + i)).toList();
 
     private final GameFactory factory = new GameFactory(new RoleAssigner(new Random(1)),
-            new SpawnAssigner(new Random(1)), MAPS, ROLES, new MutableClock());
+            new SpawnAssigner(new Random(1)), MAPS, ROLES, new MutableClock(), new Random(1));
 
     private static GameConfiguration configuration(String map, Map<String, Integer> roles) {
         return new GameConfiguration(GameId.of("g1"), map, PLAYERS, roles, 45);
@@ -78,10 +78,12 @@ class GameFactoryTest {
         RoleAssigner roles = new RoleAssigner(new Random());
         SpawnAssigner spawns = new SpawnAssigner(new Random());
         MutableClock clock = new MutableClock();
-        assertThrows(NullPointerException.class, () -> new GameFactory(null, spawns, MAPS, ROLES, clock));
-        assertThrows(NullPointerException.class, () -> new GameFactory(roles, null, MAPS, ROLES, clock));
-        assertThrows(NullPointerException.class, () -> new GameFactory(roles, spawns, null, ROLES, clock));
-        assertThrows(NullPointerException.class, () -> new GameFactory(roles, spawns, MAPS, null, clock));
-        assertThrows(NullPointerException.class, () -> new GameFactory(roles, spawns, MAPS, ROLES, null));
+        Random random = new Random();
+        assertThrows(NullPointerException.class, () -> new GameFactory(null, spawns, MAPS, ROLES, clock, random));
+        assertThrows(NullPointerException.class, () -> new GameFactory(roles, null, MAPS, ROLES, clock, random));
+        assertThrows(NullPointerException.class, () -> new GameFactory(roles, spawns, null, ROLES, clock, random));
+        assertThrows(NullPointerException.class, () -> new GameFactory(roles, spawns, MAPS, null, clock, random));
+        assertThrows(NullPointerException.class, () -> new GameFactory(roles, spawns, MAPS, ROLES, null, random));
+        assertThrows(NullPointerException.class, () -> new GameFactory(roles, spawns, MAPS, ROLES, clock, null));
     }
 }

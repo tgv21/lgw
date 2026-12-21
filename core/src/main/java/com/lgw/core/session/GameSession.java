@@ -2,6 +2,7 @@ package com.lgw.core.session;
 
 import com.lgw.core.domain.GameId;
 import com.lgw.core.game.Game;
+import com.lgw.core.game.MarksReport;
 import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
@@ -25,7 +26,10 @@ public final class GameSession implements Runnable {
 
     private static final System.Logger LOG = System.getLogger(GameSession.class.getName());
 
-    private sealed interface Task permits Process, Stop, PhaseTick {
+    private sealed interface Task permits Process, Stop, PhaseTick, ReportMarks {
+    }
+
+    private record ReportMarks() implements Task {
     }
 
     private record PhaseTick() implements Task {
@@ -87,6 +91,22 @@ public final class GameSession implements Runnable {
                 return false;
             }
             tasks.add(new Process(event));
+            return true;
+        }
+    }
+
+    /**
+     * Queues a request for the marks of the werewolves: they are reported to the listener after every
+     * event submitted before.
+     *
+     * @return {@code false} if the game no longer accepts requests (over or stopped)
+     */
+    public boolean requestMarks() {
+        synchronized (submissionLock) {
+            if (!acceptingEvents) {
+                return false;
+            }
+            tasks.add(new ReportMarks());
             return true;
         }
     }
@@ -166,11 +186,16 @@ public final class GameSession implements Runnable {
             switch (tasks.take()) {
                 case Process(GameEvent event) -> process(event);
                 case PhaseTick ignored -> advancePhase();
+                case ReportMarks ignored -> reportMarks();
                 case Stop ignored -> {
                     return;
                 }
             }
         }
+    }
+
+    private void reportMarks() {
+        notifySafely(() -> listener.onMarksReported(new MarksReport(game.id(), game.time(), game.marks())));
     }
 
     private void advancePhase() {
@@ -195,12 +220,18 @@ public final class GameSession implements Runnable {
         }
     }
 
-    /** Events queued after the end were never applied: tell the listener. */
+    /** Events queued after the end were never applied: tell the listener. Requests are still answered. */
     private void rejectPendingEvents() {
         Task task;
         while ((task = tasks.poll()) != null) {
-            if (task instanceof Process(GameEvent event)) {
-                notifySafely(() -> listener.onEventRejected(game.id(), event, "game is over"));
+            switch (task) {
+                case Process(GameEvent event) ->
+                        notifySafely(() -> listener.onEventRejected(game.id(), event, "game is over"));
+                case ReportMarks ignored -> reportMarks();
+                case PhaseTick ignored -> {
+                }
+                case Stop ignored -> {
+                }
             }
         }
     }

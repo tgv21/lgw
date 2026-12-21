@@ -10,6 +10,8 @@ import java.time.Duration;
 import java.time.InstantSource;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Random;
+import java.util.random.RandomGenerator;
 
 /**
  * Builds games for tests, on the {@link TestMaps#line()} map.
@@ -33,6 +35,14 @@ public final class TestGames {
 
     public static Game game(GameId id, Map<PlayerId, Role> roles, Map<PlayerId, String> positions,
                             InstantSource clock) {
-        return new Game(new GameSetup(id, roles, TestMaps.line(), positions, PHASE), clock);
+        return game(id, roles, positions, clock, new Random(0));
+    }
+
+    /**
+     * @param random draws the victim of the werewolves on a tie
+     */
+    public static Game game(GameId id, Map<PlayerId, Role> roles, Map<PlayerId, String> positions,
+                            InstantSource clock, RandomGenerator random) {
+        return new Game(new GameSetup(id, roles, TestMaps.line(), positions, PHASE), clock, random);
     }
 }

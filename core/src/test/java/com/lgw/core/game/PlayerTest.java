@@ -68,15 +68,15 @@ class PlayerTest {
         Player player = new Player(PlayerId.of("p1"), StandardRoles.WEREWOLF);
         GameTime night1 = new GameTime(1, Phase.NIGHT);
         GameTime night2 = new GameTime(2, Phase.NIGHT);
-        assertEquals(List.of(), player.usesOf(Ability.NIGHT_KILL));
+        assertEquals(List.of(), player.usesOf(Ability.MARK));
 
-        player.recordUse(Ability.NIGHT_KILL, night1);
-        player.recordUse(Ability.NIGHT_KILL, night2);
+        player.recordUse(Ability.MARK, night1);
+        player.recordUse(Ability.MARK, night2);
 
-        assertEquals(List.of(night1, night2), player.usesOf(Ability.NIGHT_KILL));
-        assertThrows(UnsupportedOperationException.class, () -> player.usesOf(Ability.NIGHT_KILL).clear());
+        assertEquals(List.of(night1, night2), player.usesOf(Ability.MARK));
+        assertThrows(UnsupportedOperationException.class, () -> player.usesOf(Ability.MARK).clear());
         assertThrows(NullPointerException.class, () -> player.recordUse(null, night1));
-        assertThrows(NullPointerException.class, () -> player.recordUse(Ability.NIGHT_KILL, null));
+        assertThrows(NullPointerException.class, () -> player.recordUse(Ability.MARK, null));
         assertThrows(NullPointerException.class, () -> player.usesOf(null));
     }
 }

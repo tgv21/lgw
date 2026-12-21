@@ -112,7 +112,7 @@ class CoreServerIntegrationTest {
     }
 
     @Test
-    void werewolvesWinByKillingAtNight() throws Exception {
+    void werewolvesWinByMarkingAtNight() throws Exception {
         TestBackendClient backend = connectBackend();
         backend.createGame("g1", "hamlet", List.of("p1", "p2", "p3"), Map.of("villager", 2, "werewolf", 1));
         JsonNode created = backend.receive("GAME_CREATED");
@@ -126,10 +126,10 @@ class CoreServerIntegrationTest {
             assertEquals("well", backend.receive("PLAYER_MOVED").get("to").asText());
         }
 
-        backend.useAbility("g1", werewolf, "NIGHT_KILL", villagers.get(0));
+        backend.useAbility("g1", werewolf, "MARK", villagers.get(0));
         JsonNode rejected = backend.receive("EVENT_REJECTED");
         assertEquals("USE_ABILITY", rejected.get("eventType").asText());
-        assertEquals("NIGHT_KILL can only be used during the night", rejected.get("reason").asText());
+        assertEquals("MARK can only be used during the night", rejected.get("reason").asText());
 
         scheduler.fire();
         assertTrue(backend.receive("VOTE_RESULT").get("eliminatedId").isNull(), "nobody voted");
@@ -138,30 +138,43 @@ class CoreServerIntegrationTest {
         assertEquals("NIGHT", night.get("phase").asText());
         assertEquals(1, night.get("day").asInt());
 
-        backend.useAbility("g1", villagers.get(0), "NIGHT_KILL", werewolf);
-        assertEquals("role villager cannot use NIGHT_KILL", backend.receive("EVENT_REJECTED").get("reason").asText());
+        backend.useAbility("g1", villagers.get(0), "MARK", werewolf);
+        assertEquals("role villager cannot use MARK", backend.receive("EVENT_REJECTED").get("reason").asText());
 
-        backend.useAbility("g1", werewolf, "NIGHT_KILL", villagers.get(0));
-        JsonNode firstKill = backend.receive("PLAYER_KILLED");
-        assertEquals(villagers.get(0), firstKill.get("playerId").asText());
-        assertEquals(werewolf, firstKill.get("killerId").asText());
-
-        backend.useAbility("g1", werewolf, "NIGHT_KILL", villagers.get(1));
-        assertEquals("NIGHT_KILL already used (limit: 1 per phase)",
+        backend.useAbility("g1", werewolf, "MARK", villagers.get(0));
+        JsonNode marked = backend.receive("PLAYER_MARKED");
+        assertEquals(werewolf, marked.get("playerId").asText());
+        assertEquals(villagers.get(0), marked.get("target").asText());
+        backend.useAbility("g1", werewolf, "MARK", villagers.get(0));
+        assertEquals("player " + villagers.get(0) + " is already marked by " + werewolf,
                 backend.receive("EVENT_REJECTED").get("reason").asText());
 
+        backend.getMarks("g1");
+        JsonNode marks = backend.receive("MARKS");
+        assertEquals("NIGHT", marks.get("phase").asText());
+        assertEquals(1, marks.get("day").asInt());
+        assertEquals(1, marks.get("marks").size());
+        assertEquals(werewolf, marks.get("marks").get(villagers.get(0)).get(0).asText());
+
         scheduler.fire();
+        JsonNode firstKill = backend.receive("PLAYER_KILLED");
+        assertEquals(villagers.get(0), firstKill.get("playerId").asText());
+        assertTrue(firstKill.get("killerId").isNull());
+        assertEquals("WEREWOLVES", firstKill.get("cause").asText());
         assertEquals("DAY", backend.receive("PHASE_CHANGED").get("phase").asText());
+        backend.getMarks("g1");
+        assertEquals(0, backend.receive("MARKS").get("marks").size(), "marks are cleared with the night");
+
         scheduler.fire();
         backend.receive("VOTE_RESULT");
         JsonNode secondNight = backend.receive("PHASE_CHANGED");
         assertEquals("NIGHT", secondNight.get("phase").asText());
         assertEquals(2, secondNight.get("day").asInt());
+        backend.useAbility("g1", werewolf, "MARK", villagers.get(1));
+        backend.receive("PLAYER_MARKED");
 
-        backend.useAbility("g1", werewolf, "NIGHT_KILL", villagers.get(1));
-        JsonNode secondKill = backend.receive("PLAYER_KILLED");
-        assertEquals(villagers.get(1), secondKill.get("playerId").asText());
-        assertEquals(werewolf, secondKill.get("killerId").asText());
+        scheduler.fire();
+        assertEquals(villagers.get(1), backend.receive("PLAYER_KILLED").get("playerId").asText());
 
         JsonNode ended = backend.receive("GAME_ENDED");
         assertEquals("WEREWOLF", ended.get("winningTeam").asText());
@@ -211,6 +224,18 @@ class CoreServerIntegrationTest {
     }
 
     @Test
+    void rejectsMarksRequestsForUnknownGames() throws Exception {
+        TestBackendClient backend = connectBackend();
+
+        backend.getMarks("ghost");
+
+        JsonNode rejected = backend.receive("QUERY_REJECTED");
+        assertEquals("ghost", rejected.get("gameId").asText());
+        assertEquals("GET_MARKS", rejected.get("query").asText());
+        assertEquals("unknown game: ghost", rejected.get("reason").asText());
+    }
+
+    @Test
     void anAdministrativeKillHasNoKiller() throws Exception {
         TestBackendClient backend = connectBackend();
         backend.createGame("g1", "village", PLAYERS, ROLES);
@@ -250,7 +275,7 @@ class CoreServerIntegrationTest {
         assertEquals("VOTE", roles.get(1).get("abilities").get(0).get("name").asText());
         assertEquals("werewolf", roles.get(2).get("name").asText());
         assertEquals("WEREWOLF", roles.get(2).get("baseTeam").asText());
-        assertEquals("NIGHT_KILL", roles.get(2).get("abilities").get(0).get("name").asText());
+        assertEquals("MARK", roles.get(2).get("abilities").get(0).get("name").asText());
         assertFalse(roles.get(2).get("abilities").get(0).get("description").asText().isBlank());
         assertEquals("VOTE", roles.get(2).get("abilities").get(1).get("name").asText());
     }

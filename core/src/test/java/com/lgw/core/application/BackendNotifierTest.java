@@ -1,11 +1,13 @@
 package com.lgw.core.application;
 
 import com.lgw.core.domain.GameId;
+import com.lgw.core.domain.GameTime;
 import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.game.GameResult;
 import com.lgw.core.game.GameStart;
+import com.lgw.core.game.MarksReport;
 import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
@@ -15,8 +17,10 @@ import com.lgw.core.protocol.EventRejectedMessage;
 import com.lgw.core.protocol.GameCreatedMessage;
 import com.lgw.core.protocol.GameEndedMessage;
 import com.lgw.core.protocol.OutgoingMessage;
+import com.lgw.core.protocol.MarksMessage;
 import com.lgw.core.protocol.PhaseChangedMessage;
 import com.lgw.core.protocol.PlayerKilledMessage;
+import com.lgw.core.protocol.PlayerMarkedMessage;
 import com.lgw.core.protocol.PlayerMovedMessage;
 import com.lgw.core.protocol.VoteCastMessage;
 import com.lgw.core.protocol.VoteResultMessage;
@@ -74,13 +78,43 @@ class BackendNotifierTest {
     }
 
     @Test
-    void reportsAKillByAbilityWithItsKiller() {
-        PlayerId victim = PlayerId.of("p2");
-        PlayerId killer = PlayerId.of("p1");
-        notifier.onEventAccepted(GAME_ID, new UseAbilityEvent(killer, Ability.NIGHT_KILL, victim),
-                List.of(new GameUpdate.PlayerKilled(victim, killer, DeathCause.NIGHT_KILL)));
+    void reportsAMarkWithItsTarget() {
+        PlayerId marker = PlayerId.of("p1");
+        PlayerId target = PlayerId.of("p2");
+        notifier.onEventAccepted(GAME_ID, new UseAbilityEvent(marker, Ability.MARK, target),
+                List.of(new GameUpdate.PlayerMarked(marker, target)));
 
-        assertEquals(List.of(new PlayerKilledMessage("g1", "p2", "p1", "NIGHT_KILL")), sent);
+        assertEquals(List.of(new PlayerMarkedMessage("g1", "p1", "p2")), sent);
+    }
+
+    @Test
+    void reportsTheKillOfTheWerewolvesWithoutKiller() {
+        notifier.onGameUpdated(GAME_ID, List.of(new GameUpdate.PlayerKilled(PlayerId.of("p2"), null,
+                DeathCause.WEREWOLVES), new GameUpdate.PhaseChanged(Phase.DAY, 2)));
+
+        assertEquals(List.of(new PlayerKilledMessage("g1", "p2", null, "WEREWOLVES"),
+                new PhaseChangedMessage("g1", "DAY", 2)), sent);
+    }
+
+    @Test
+    void reportsTheMarksInPlayerOrder() {
+        Map<PlayerId, List<PlayerId>> marks = new LinkedHashMap<>();
+        marks.put(PlayerId.of("p3"), List.of(PlayerId.of("p1"), PlayerId.of("p2")));
+        marks.put(PlayerId.of("p1"), List.of(PlayerId.of("p2")));
+        notifier.onMarksReported(new MarksReport(GAME_ID, new GameTime(2, Phase.NIGHT), marks));
+
+        Map<String, List<String>> expected = new LinkedHashMap<>();
+        expected.put("p3", List.of("p1", "p2"));
+        expected.put("p1", List.of("p2"));
+        assertEquals(List.of(new MarksMessage("g1", "NIGHT", 2, expected)), sent);
+        assertEquals(List.of("p3", "p1"), List.copyOf(((MarksMessage) sent.getFirst()).marks().keySet()));
+    }
+
+    @Test
+    void reportsNoMarksDuringTheDay() {
+        notifier.onMarksReported(new MarksReport(GAME_ID, new GameTime(1, Phase.DAY), Map.of()));
+
+        assertEquals(List.of(new MarksMessage("g1", "DAY", 1, Map.of())), sent);
     }
 
     @Test
@@ -126,10 +160,10 @@ class BackendNotifierTest {
 
     @Test
     void reportsARejectedAbility() {
-        notifier.onEventRejected(GAME_ID, new UseAbilityEvent(PlayerId.of("p1"), Ability.NIGHT_KILL, null),
-                "NIGHT_KILL needs a target");
+        notifier.onEventRejected(GAME_ID, new UseAbilityEvent(PlayerId.of("p1"), Ability.MARK, null),
+                "MARK needs a target");
 
-        assertEquals(List.of(new EventRejectedMessage("g1", "USE_ABILITY", "NIGHT_KILL needs a target")), sent);
+        assertEquals(List.of(new EventRejectedMessage("g1", "USE_ABILITY", "MARK needs a target")), sent);
     }
 
     @Test

@@ -1,36 +1,9 @@
 package com.lgw.core.session;
 
-import com.lgw.core.config.ConfigurationValidator;
-import com.lgw.core.config.GameConfiguration;
-import com.lgw.core.config.InvalidConfigurationException;
-import com.lgw.core.domain.GameId;
-import com.lgw.core.domain.Phase;
-import com.lgw.core.domain.PlayerId;
-import com.lgw.core.domain.Team;
-import com.lgw.core.game.GameFactory;
-import com.lgw.core.game.RoleAssigner;
-import com.lgw.core.game.event.DeathCause;
-import com.lgw.core.game.event.GameUpdate;
-import com.lgw.core.game.event.KillPlayerEvent;
-import com.lgw.core.game.event.MovePlayerEvent;
-import com.lgw.core.game.event.UseAbilityEvent;
-import com.lgw.core.map.SpawnAssigner;
-import com.lgw.core.role.Ability;
-import com.lgw.core.role.RoleCatalog;
-import com.lgw.core.role.StandardRoles;
-import com.lgw.core.testsupport.Await;
-import com.lgw.core.testsupport.ManualPhaseScheduler;
-import com.lgw.core.testsupport.MutableClock;
-import com.lgw.core.testsupport.RecordingGameListener.Accepted;
-import com.lgw.core.testsupport.RecordingGameListener.Ended;
-import com.lgw.core.testsupport.RecordingGameListener.Started;
-import com.lgw.core.testsupport.RecordingGameListener.Updated;
-import com.lgw.core.testsupport.RecordingGameListener;
-import com.lgw.core.testsupport.TestEngine;
-import com.lgw.core.testsupport.TestMaps;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -43,10 +16,38 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.stream.IntStream;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import com.lgw.core.config.ConfigurationValidator;
+import com.lgw.core.config.GameConfiguration;
+import com.lgw.core.config.InvalidConfigurationException;
+import com.lgw.core.domain.GameId;
+import com.lgw.core.domain.Phase;
+import com.lgw.core.domain.PlayerId;
+import com.lgw.core.domain.Team;
+import com.lgw.core.game.GameFactory;
+import com.lgw.core.game.RoleAssigner;
+import com.lgw.core.game.event.GameUpdate;
+import com.lgw.core.game.event.KillPlayerEvent;
+import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.UseAbilityEvent;
+import com.lgw.core.map.SpawnAssigner;
+import com.lgw.core.role.Ability;
+import com.lgw.core.role.RoleCatalog;
+import com.lgw.core.role.StandardRoles;
+import com.lgw.core.testsupport.Await;
+import com.lgw.core.testsupport.ManualPhaseScheduler;
+import com.lgw.core.testsupport.MutableClock;
+import com.lgw.core.testsupport.RecordingGameListener;
+import com.lgw.core.testsupport.RecordingGameListener.Accepted;
+import com.lgw.core.testsupport.RecordingGameListener.Ended;
+import com.lgw.core.testsupport.RecordingGameListener.Marks;
+import com.lgw.core.testsupport.RecordingGameListener.Started;
+import com.lgw.core.testsupport.RecordingGameListener.Updated;
+import com.lgw.core.testsupport.TestEngine;
+import com.lgw.core.testsupport.TestMaps;
 
 class GameManagerTest {
 
@@ -148,7 +149,7 @@ class GameManagerTest {
     }
 
     @Test
-    void aWerewolfKillsAtNightThroughItsAbility() throws Exception {
+    void aWerewolfKillsByMarkingAtNight() throws Exception {
         GameId gameId = GameId.of("g1");
         manager.createGame(configuration("g1", 1, 1));
         Started started = listener.awaitStarted(gameId);
@@ -158,12 +159,22 @@ class GameManagerTest {
         scheduler.fire();
         listener.await(Updated.class, u -> u.gameId().equals(gameId));
 
-        manager.submitEvent(gameId, new UseAbilityEvent(werewolf, Ability.NIGHT_KILL, villager));
+        manager.submitEvent(gameId, new UseAbilityEvent(werewolf, Ability.MARK, villager));
+        Accepted accepted = listener.await(Accepted.class, a -> a.gameId().equals(gameId));
+        assertEquals(List.of(new GameUpdate.PlayerMarked(werewolf, villager)), accepted.updates());
+        manager.requestMarks(gameId);
+        assertEquals(Map.of(villager, List.of(werewolf)),
+                listener.await(Marks.class, m -> m.gameId().equals(gameId)).report().marks());
+
+        scheduler.fire();
 
         Ended ended = listener.awaitEnded(gameId);
         assertEquals(Team.WEREWOLF, ended.result().winningTeam());
-        Accepted accepted = listener.await(Accepted.class, a -> a.gameId().equals(gameId));
-        assertEquals(List.of(new GameUpdate.PlayerKilled(villager, werewolf, DeathCause.NIGHT_KILL)), accepted.updates());
+    }
+
+    @Test
+    void refusesMarksRequestsForUnknownGames() {
+        assertThrows(UnknownGameException.class, () -> manager.requestMarks(GameId.of("ghost")));
     }
 
     @Test
@@ -362,7 +373,7 @@ class GameManagerTest {
     void validatesItsDependencies() {
         ConfigurationValidator validator = new ConfigurationValidator(TestMaps.catalog(), RoleCatalog.standard());
         GameFactory factory = new GameFactory(new RoleAssigner(new Random()), new SpawnAssigner(new Random()),
-                TestMaps.catalog(), RoleCatalog.standard(), new MutableClock());
+                TestMaps.catalog(), RoleCatalog.standard(), new MutableClock(), new Random());
         assertThrows(NullPointerException.class, () -> new GameManager(null, factory, listener, scheduler));
         assertThrows(NullPointerException.class, () -> new GameManager(validator, null, listener, scheduler));
         assertThrows(NullPointerException.class, () -> new GameManager(validator, factory, null, scheduler));

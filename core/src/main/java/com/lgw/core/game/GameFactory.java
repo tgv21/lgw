@@ -13,6 +13,7 @@ import java.time.InstantSource;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.random.RandomGenerator;
 
 /**
  * Builds a ready-to-run game from a validated configuration: gives the roles and places the players
@@ -25,14 +26,19 @@ public final class GameFactory {
     private final MapCatalog maps;
     private final RoleCatalog roles;
     private final InstantSource clock;
+    private final RandomGenerator random;
 
+    /**
+     * @param random random draws of the games (shared by their threads, so it must be thread-safe)
+     */
     public GameFactory(RoleAssigner roleAssigner, SpawnAssigner spawnAssigner, MapCatalog maps, RoleCatalog roles,
-                       InstantSource clock) {
+                       InstantSource clock, RandomGenerator random) {
         this.roleAssigner = Objects.requireNonNull(roleAssigner, "roleAssigner");
         this.spawnAssigner = Objects.requireNonNull(spawnAssigner, "spawnAssigner");
         this.maps = Objects.requireNonNull(maps, "maps");
         this.roles = Objects.requireNonNull(roles, "roles");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.random = Objects.requireNonNull(random, "random");
     }
 
     /**
@@ -49,6 +55,6 @@ public final class GameFactory {
         Map<PlayerId, Role> playerRoles = roleAssigner.assign(configuration.players(), composition);
         Map<PlayerId, String> positions = spawnAssigner.assign(map, configuration.players());
         Duration phaseDuration = Duration.ofSeconds(configuration.phaseDurationSeconds());
-        return new Game(new GameSetup(configuration.gameId(), playerRoles, map, positions, phaseDuration), clock);
+        return new Game(new GameSetup(configuration.gameId(), playerRoles, map, positions, phaseDuration), clock, random);
     }
 }
