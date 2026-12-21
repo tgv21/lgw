@@ -23,15 +23,15 @@ class CoreProtocolTest {
 
     @Test
     void createGameIsSerializedAsTheCoreExpects() {
-        Map<String, Integer> teams = new LinkedHashMap<>();
-        teams.put("VILLAGER", 3);
-        teams.put("WEREWOLF", 2);
+        Map<String, Integer> roles = new LinkedHashMap<>();
+        roles.put("villager", 3);
+        roles.put("werewolf", 2);
 
         String sent = jsonMapper.writeValueAsString(
-                new CoreCommand.CreateGame("g1", "village", List.of("p1", "p2", "p3", "p4", "p5"), teams));
+                new CoreCommand.CreateGame("g1", "village", List.of("p1", "p2", "p3", "p4", "p5"), roles, 120));
 
         assertThat(json(sent)).isEqualTo(json("""
-                {"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3","p4","p5"],"teams":{"VILLAGER":3,"WEREWOLF":2}}
+                {"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3","p4","p5"],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}
                 """));
     }
 
@@ -41,6 +41,22 @@ class CoreProtocolTest {
 
         assertThat(json(sent)).isEqualTo(json("""
                 {"type":"KILL_PLAYER","gameId":"g1","target":"p3"}
+                """));
+    }
+
+    @Test
+    void useAbilityIsSerializedAsTheCoreExpects() {
+        String sent = jsonMapper.writeValueAsString(new CoreCommand.UseAbility("g1", "p4", "NIGHT_KILL", "p1"));
+
+        assertThat(json(sent)).isEqualTo(json("""
+                {"type":"USE_ABILITY","gameId":"g1","playerId":"p4","ability":"NIGHT_KILL","target":"p1"}
+                """));
+    }
+
+    @Test
+    void listRolesIsSerializedAsTheCoreExpects() {
+        assertThat(json(jsonMapper.writeValueAsString(new CoreCommand.ListRoles()))).isEqualTo(json("""
+                {"type":"LIST_ROLES"}
                 """));
     }
 
@@ -112,9 +128,11 @@ class CoreProtocolTest {
     void decodesGameCreated() {
         assertThat(protocol.decode(json("""
                 {"type":"GAME_CREATED","gameId":"g1","map":"hamlet",
-                 "assignments":{"p1":"VILLAGER","p2":"WEREWOLF"},"positions":{"p1":"barn","p2":"chapel"}}
+                 "roles":{"p1":"villager","p2":"werewolf"},"teams":{"p1":"VILLAGER","p2":"WEREWOLF"},
+                 "positions":{"p1":"barn","p2":"chapel"},"phase":"DAY","day":1,"phaseDurationSeconds":120}
                 """))).contains(new CoreEvent.GameCreated("g1", "hamlet",
-                Map.of("p1", "VILLAGER", "p2", "WEREWOLF"), Map.of("p1", "barn", "p2", "chapel")));
+                Map.of("p1", "villager", "p2", "werewolf"), Map.of("p1", "VILLAGER", "p2", "WEREWOLF"),
+                Map.of("p1", "barn", "p2", "chapel"), "DAY", 1, 120));
     }
 
     @Test
@@ -127,8 +145,30 @@ class CoreProtocolTest {
     @Test
     void decodesPlayerKilled() {
         assertThat(protocol.decode(json("""
-                {"type":"PLAYER_KILLED","gameId":"g1","playerId":"p3"}
-                """))).contains(new CoreEvent.PlayerKilled("g1", "p3"));
+                {"type":"PLAYER_KILLED","gameId":"g1","playerId":"p3","killerId":"p4"}
+                """))).contains(new CoreEvent.PlayerKilled("g1", "p3", "p4"));
+        assertThat(protocol.decode(json("""
+                {"type":"PLAYER_KILLED","gameId":"g1","playerId":"p3","killerId":null}
+                """))).contains(new CoreEvent.PlayerKilled("g1", "p3", null));
+    }
+
+    @Test
+    void decodesPhaseChanged() {
+        assertThat(protocol.decode(json("""
+                {"type":"PHASE_CHANGED","gameId":"g1","phase":"NIGHT","day":1}
+                """))).contains(new CoreEvent.PhaseChanged("g1", "NIGHT", 1));
+    }
+
+    @Test
+    void decodesRoleList() {
+        assertThat(protocol.decode(json("""
+                {"type":"ROLE_LIST","roles":[{"name":"villager","baseTeam":"VILLAGER","abilities":[]},
+                 {"name":"werewolf","baseTeam":"WEREWOLF","abilities":[
+                   {"name":"NIGHT_KILL","description":"kill at night","limit":"1 per phase"}]}]}
+                """))).contains(new CoreEvent.RoleList(List.of(
+                new CoreEvent.RoleList.RoleSummary("villager", "VILLAGER", List.of()),
+                new CoreEvent.RoleList.RoleSummary("werewolf", "WEREWOLF", List.of(
+                        new CoreEvent.RoleList.AbilitySummary("NIGHT_KILL", "kill at night", "1 per phase"))))));
     }
 
     @Test
@@ -163,7 +203,7 @@ class CoreProtocolTest {
     void unknownFieldsAreIgnored() {
         assertThat(protocol.decode(json("""
                 {"type":"PLAYER_KILLED","gameId":"g1","playerId":"p3","cause":"vote"}
-                """))).contains(new CoreEvent.PlayerKilled("g1", "p3"));
+                """))).contains(new CoreEvent.PlayerKilled("g1", "p3", null));
     }
 
     @Test

@@ -8,9 +8,13 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,14 +31,18 @@ import org.springframework.web.server.ResponseStatusException;
  * <ul>
  *   <li>{@code POST /api/games}: sends a configuration to the core, which starts the game → 201. Players
  *       normally start games from a lobby ({@code POST /api/lobbies/{id}/start}); this one is for tools.</li>
- *   <li>{@code GET /api/games}, {@code GET /api/games/{id}}: state of the games (teams, positions, winners)</li>
+ *   <li>{@code GET /api/games}, {@code GET /api/games/{id}}: state of the games (phase, roles, positions,
+ *       winners)</li>
  *   <li>{@code GET /api/games/{id}/map}: the map set of the game (places, links, spawn points)</li>
- *   <li>{@code POST /api/games/{id}/kills}: the logged-in player kills another player → 200</li>
  *   <li>{@code POST /api/games/{id}/moves}: the logged-in player moves to an adjacent place → 200</li>
+ *   <li>{@code POST /api/games/{id}/abilities}: the logged-in player uses an ability of their role, e.g. a
+ *       werewolf's {@code NIGHT_KILL} → 200</li>
+ *   <li>{@code POST /api/games/{id}/kills}: administration command, kills a player whatever the phase → 200.
+ *       Only for the administrators ({@code lgw.admins}: Discord ids), 403 for the other players.</li>
  * </ul>
- * While a game runs, a player only sees their own team (a werewolf also sees the other werewolves) and the
+ * While a game runs, a player only sees their own role (a werewolf also sees the other werewolves) and the
  * players on the same place as them, see {@link GameView#visibleTo(String)}. Without a logged-in user (dev
- * profile, no dev login header), everything is shown and any player can be moved: handy for
+ * profile, no dev login header), everything is shown, any player can act and kill: handy for
  * {@code http/games.http} and the tests.
  * Errors are {@code application/problem+json}, see {@link GameExceptionHandler}.
  */
@@ -43,14 +51,17 @@ import org.springframework.web.server.ResponseStatusException;
 public class GameController {
 
     /**
-     * @param map     name of the map set (see {@code GET /api/maps})
-     * @param players unique ids of the players
-     * @param teams   number of players per team: {@code VILLAGER}, {@code WEREWOLF}
+     * @param map                  name of the map set (see {@code GET /api/maps})
+     * @param players              unique ids of the players
+     * @param roles                number of players per role (see {@code GET /api/roles}): {@code villager},
+     *                             {@code werewolf}
+     * @param phaseDurationSeconds duration of a day and of a night; omitted: {@code lgw.game.phase-duration-seconds}
      */
     public record CreateGameRequest(
             @NotBlank String map,
             @NotEmpty List<@NotBlank String> players,
-            @NotEmpty Map<@NotBlank String, @NotNull Integer> teams) {
+            @NotEmpty Map<@NotBlank String, @NotNull Integer> roles,
+            @Positive Integer phaseDurationSeconds) {
     }
 
     /** @param target id of the player to kill */
@@ -64,16 +75,37 @@ public class GameController {
     public record MoveRequest(String playerId, @NotBlank String destination) {
     }
 
-    private final GameService games;
+    /**
+     * @param playerId the player who acts: optional, the logged-in player (required without one)
+     * @param ability  name of the ability (see {@code GET /api/roles}), e.g. {@code NIGHT_KILL}
+     * @param target   targeted player, if the ability needs one
+     */
+    public record AbilityRequest(String playerId, @NotBlank String ability, String target) {
+    }
 
-    public GameController(GameService games) {
+    private final GameService games;
+    private final int defaultPhaseDurationSeconds;
+    private final Set<String> admins;
+
+    /**
+     * @param defaultPhaseDurationSeconds phase duration of the games created without one
+     * @param admins                      Discord ids allowed to use the administration commands
+     */
+    public GameController(GameService games,
+                          @Value("${lgw.game.phase-duration-seconds:120}") int defaultPhaseDurationSeconds,
+                          @Value("${lgw.admins:}") List<String> admins) {
         this.games = games;
+        this.defaultPhaseDurationSeconds = defaultPhaseDurationSeconds;
+        this.admins = admins.stream().map(String::trim).filter(id -> !id.isEmpty()).collect(Collectors.toSet());
     }
 
     @PostMapping
     public ResponseEntity<GameView> create(@Valid @RequestBody CreateGameRequest request,
                                            @CurrentUser(required = false) DiscordUser user) {
-        GameView game = games.createGame(request.map(), request.players(), request.teams(), idOf(user));
+        int phaseDuration = request.phaseDurationSeconds() != null
+                ? request.phaseDurationSeconds() : defaultPhaseDurationSeconds;
+        GameView game = games.createGame(request.map(), request.players(), request.roles(), phaseDuration,
+                idOf(user));
         return ResponseEntity.created(URI.create("/api/games/" + game.id())).body(game.visibleTo(idOf(user)));
     }
 
@@ -95,24 +127,39 @@ public class GameController {
     @PostMapping("/{gameId}/kills")
     public GameView kill(@PathVariable String gameId, @Valid @RequestBody KillRequest request,
                          @CurrentUser(required = false) DiscordUser user) {
-        return games.killPlayer(gameId, idOf(user), request.target()).visibleTo(idOf(user));
+        if (user != null && !admins.contains(user.id())) {
+            throw new NotAllowedException("only an administrator can kill a player this way;"
+                    + " players use their abilities (POST /api/games/{id}/abilities)");
+        }
+        return games.killPlayer(gameId, request.target()).visibleTo(idOf(user));
     }
 
     @PostMapping("/{gameId}/moves")
     public GameView move(@PathVariable String gameId, @Valid @RequestBody MoveRequest request,
                          @CurrentUser(required = false) DiscordUser user) {
-        String player;
-        if (user != null) {
-            if (request.playerId() != null && !request.playerId().equals(user.id())) {
-                throw new NotAllowedException("you can only move yourself");
-            }
-            player = user.id();
-        } else if (request.playerId() != null && !request.playerId().isBlank()) {
-            player = request.playerId();
-        } else {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "playerId is required");
-        }
+        String player = actingPlayer(request.playerId(), user, "you can only move yourself");
         return games.movePlayer(gameId, player, request.destination()).visibleTo(idOf(user));
+    }
+
+    @PostMapping("/{gameId}/abilities")
+    public GameView useAbility(@PathVariable String gameId, @Valid @RequestBody AbilityRequest request,
+                               @CurrentUser(required = false) DiscordUser user) {
+        String player = actingPlayer(request.playerId(), user, "you can only use your own abilities");
+        return games.useAbility(gameId, player, request.ability(), request.target()).visibleTo(idOf(user));
+    }
+
+    /** The logged-in player, who may only act as themselves; without one, the player named by the request. */
+    private static String actingPlayer(String requested, DiscordUser user, String otherPlayerMessage) {
+        if (user != null) {
+            if (requested != null && !requested.equals(user.id())) {
+                throw new NotAllowedException(otherPlayerMessage);
+            }
+            return user.id();
+        }
+        if (requested != null && !requested.isBlank()) {
+            return requested;
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "playerId is required");
     }
 
     private static String idOf(DiscordUser user) {

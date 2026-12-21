@@ -34,16 +34,18 @@ import org.slf4j.LoggerFactory;
 /**
  * Runs games through the core.
  *
- * <p>The core is the referee: the backend sends it commands ({@code CREATE_GAME}, {@code KILL_PLAYER},
- * {@code MOVE_PLAYER}) and keeps a copy of each game, updated from the core's messages only. The protocol is
- * asynchronous, so each operation waits for the matching message:
+ * <p>The core is the referee: the backend sends it commands ({@code CREATE_GAME}, {@code MOVE_PLAYER},
+ * {@code USE_ABILITY}, and the admin {@code KILL_PLAYER}) and keeps a copy of each game, updated from the core's
+ * messages only. The protocol is asynchronous, so each operation waits for the matching message:
  * <ul>
  *   <li>a creation waits for {@code GAME_CREATED} / {@code GAME_REJECTED} with its game id;</li>
- *   <li>an event waits for its outcome ({@code PLAYER_KILLED} of its target, {@code PLAYER_MOVED} of its
- *       player), or the next {@code EVENT_REJECTED} of its type in its game: the core answers the events of a
- *       game in the order it received them.</li>
+ *   <li>an event waits for its outcome ({@code PLAYER_KILLED} of its target without killer for an admin kill,
+ *       {@code PLAYER_KILLED} with its player as killer for an ability, {@code PLAYER_MOVED} of its player), or
+ *       the next {@code EVENT_REJECTED} of its type in its game: the core answers the events of a game in the
+ *       order it received them.</li>
  * </ul>
- * Messages nobody waits for ({@code GAME_ENDED}, {@code CORE_SHUTDOWN}) update the games as they come.
+ * Messages nobody waits for ({@code PHASE_CHANGED}, {@code GAME_ENDED}, {@code CORE_SHUTDOWN}) update the games
+ * as they come.
  *
  * <p>Each game keeps a copy of its map set, taken from the {@link MapService} when the game starts, so the
  * frontend can draw it even if the core's map sets change later.
@@ -59,8 +61,8 @@ public class GameService implements CoreEventListener {
     /**
      * An event sent to the core and not answered yet.
      *
-     * @param type   {@link CoreEvent#KILL_PLAYER} or {@link CoreEvent#MOVE_PLAYER}
-     * @param player the target of a kill, or the player who moves
+     * @param type   {@link CoreEvent#KILL_PLAYER}, {@link CoreEvent#MOVE_PLAYER} or {@link CoreEvent#USE_ABILITY}
+     * @param player the target of an admin kill, the player who moves, or the player who uses an ability
      */
     private record PendingEvent(String type, String player, CompletableFuture<GameView> result) {
     }
@@ -92,32 +94,36 @@ public class GameService implements CoreEventListener {
     /**
      * Sends a game configuration to the core, which validates it and starts the game.
      *
-     * @param map       name of the map set to play on
-     * @param players   unique ids of the players
-     * @param teams     number of players per team name, e.g. {@code {"VILLAGER": 3, "WEREWOLF": 2}}
-     * @param createdBy id of the player creating the game, may be {@code null}
-     * @return the running game, with the team and the starting place the core gave to each player
-     * @throws GameRejectedException    if the core refused the configuration (unknown map, wrong player count…)
+     * @param map                  name of the map set to play on
+     * @param players              unique ids of the players
+     * @param roles                number of players per role name, e.g. {@code {"villager": 3, "werewolf": 2}}
+     * @param phaseDurationSeconds duration of a day and of a night, in seconds
+     * @param createdBy            id of the player creating the game, may be {@code null}
+     * @return the running game, with the role, the team and the starting place the core gave to each player
+     * @throws GameRejectedException    if the core refused the configuration (unknown map or role, wrong player
+     *                                  count…)
      * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
      */
-    public GameView createGame(String map, List<String> players, Map<String, Integer> teams, String createdBy) {
-        return createGame(map, players, teams, createdBy, null);
+    public GameView createGame(String map, List<String> players, Map<String, Integer> roles,
+                               int phaseDurationSeconds, String createdBy) {
+        return createGame(map, players, roles, phaseDurationSeconds, createdBy, null);
     }
 
     /**
-     * Same as {@link #createGame(String, List, Map, String)}, with how each player is shown.
+     * Same as {@link #createGame(String, List, Map, int, String)}, with how each player is shown.
      *
      * @param profiles name and avatar of each player id (Discord); may be {@code null}: the ids are shown
      */
-    public GameView createGame(String map, List<String> players, Map<String, Integer> teams, String createdBy,
-                               Map<String, PlayerProfile> profiles) {
+    public GameView createGame(String map, List<String> players, Map<String, Integer> roles,
+                               int phaseDurationSeconds, String createdBy, Map<String, PlayerProfile> profiles) {
         String gameId = idGenerator.get();
         CompletableFuture<GameView> result = new CompletableFuture<>();
         pendingCreations.put(gameId, new PendingCreation(List.copyOf(players),
                 profiles == null ? Map.of() : new HashMap<>(profiles), createdBy, result));
         try {
-            sender.send(new CoreCommand.CreateGame(gameId, map, players, teams));
-            log.info("Game {} sent to core: map {}, {} players, teams {}", gameId, map, players.size(), teams);
+            sender.send(new CoreCommand.CreateGame(gameId, map, players, roles, phaseDurationSeconds));
+            log.info("Game {} sent to core: map {}, {} players, roles {}, phases of {} s", gameId, map,
+                    players.size(), roles, phaseDurationSeconds);
             return await(result);
         } catch (IOException e) {
             throw new CoreUnavailableException("Cannot reach the core: " + e.getMessage(), e);
@@ -127,7 +133,7 @@ public class GameService implements CoreEventListener {
     }
 
     /**
-     * Asks the core to kill a player. A dead player leaves the map.
+     * Administration command: the core kills a player whatever the phase. A dead player leaves the map.
      *
      * @return the game once the core accepted the kill. If the kill ends the game, the end
      *         ({@code GAME_ENDED}) follows right after and may not be in this view yet.
@@ -140,27 +146,27 @@ public class GameService implements CoreEventListener {
     }
 
     /**
-     * A player kills another one: any living player of the game may kill any other player; the core then
-     * checks the target (known, alive).
+     * A player uses an ability of their role, e.g. a werewolf's {@code NIGHT_KILL} on a player of their place,
+     * at night. The core checks the role, the phase, the target and the usage limit.
      *
-     * @param killerId the player who kills; {@code null} skips the check (dev tools)
-     * @throws NotAllowedException    if the killer is not a living player of the game
-     * @throws EventRejectedException if the killer targets themselves, or the core refused the kill
+     * @param target targeted player, may be {@code null} for an ability without target
+     * @return the game once the core accepted it. If it ends the game, the end ({@code GAME_ENDED}) follows
+     *         right after and may not be in this view yet.
+     * @throws NotAllowedException      if the player is not a living player of the game
+     * @throws EventRejectedException   if the game is over, or the core refused it (wrong role or phase, target
+     *                                  elsewhere or dead, limit reached…)
+     * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
      */
-    public GameView killPlayer(String gameId, String killerId, String target) {
-        if (killerId != null) {
-            Game game = find(gameId);
-            if (!game.hasPlayer(killerId)) {
-                throw new NotAllowedException("you are not a player of this game");
-            }
-            if (!game.isAlive(killerId)) {
-                throw new NotAllowedException("dead players cannot kill");
-            }
-            if (killerId.equals(target)) {
-                throw new EventRejectedException("a player cannot kill themselves");
-            }
+    public GameView useAbility(String gameId, String playerId, String ability, String target) {
+        Game game = find(gameId);
+        if (!game.hasPlayer(playerId)) {
+            throw new NotAllowedException("you are not a player of this game");
         }
-        return killPlayer(gameId, target);
+        if (!game.isAlive(playerId)) {
+            throw new NotAllowedException("dead players cannot use abilities");
+        }
+        return submitEvent(gameId, CoreEvent.USE_ABILITY, playerId,
+                new CoreCommand.UseAbility(gameId, playerId, ability, target));
     }
 
     /**
@@ -237,12 +243,13 @@ public class GameService implements CoreEventListener {
             case CoreEvent.GameRejected rejected -> onGameRejected(rejected);
             case CoreEvent.PlayerKilled killed -> onPlayerKilled(killed);
             case CoreEvent.PlayerMoved moved -> onPlayerMoved(moved);
+            case CoreEvent.PhaseChanged changed -> onPhaseChanged(changed);
             case CoreEvent.EventRejected rejected -> onEventRejected(rejected);
             case CoreEvent.GameEnded ended -> onGameEnded(ended);
             case CoreEvent.Error error -> log.warn("Core reported an error: {}", error.reason());
             case CoreEvent.CoreShutdown shutdown -> onCoreShutdown(shutdown);
-            case CoreEvent.MapList _, CoreEvent.MapDetails _, CoreEvent.MapNotFound _ -> {
-                // Map answers: handled by MapService.
+            case CoreEvent.MapList _, CoreEvent.MapDetails _, CoreEvent.MapNotFound _, CoreEvent.RoleList _ -> {
+                // Map and role answers: handled by MapService and RoleService.
             }
         }
     }
@@ -254,18 +261,18 @@ public class GameService implements CoreEventListener {
 
     private void onGameCreated(CoreEvent.GameCreated event) {
         PendingCreation pending = pendingCreations.get(event.gameId());
+        Game.Start start = new Game.Start(event.map(), event.roles(), event.teams(), event.positions(),
+                Phase.of(event.phase()), event.day(), Duration.ofSeconds(event.phaseDurationSeconds()));
         Game game = new Game(event.gameId(),
                 pending == null ? null : pending.createdBy(),
                 clock.instant(),
-                event.map(),
                 maps.findStored(event.map()).orElse(null),
                 pending == null ? null : pending.players(),
-                event.assignments() == null ? Map.of() : event.assignments(),
-                event.positions() == null ? Map.of() : event.positions(),
+                start,
                 pending == null ? null : pending.profiles());
         games.put(game.id(), game);
-        log.info("Game {} started on map {}: teams {}, positions {}",
-                event.gameId(), event.map(), event.assignments(), event.positions());
+        log.info("Game {} started on map {}: roles {}, positions {}, {} {}",
+                event.gameId(), event.map(), event.roles(), event.positions(), event.phase(), event.day());
         if (pending != null) {
             pending.result().complete(game.view());
         }
@@ -285,9 +292,29 @@ public class GameService implements CoreEventListener {
             log.warn("Player killed in unknown game {}", event.gameId());
             return;
         }
-        game.kill(event.playerId());
-        log.info("Game {}: player {} killed", event.gameId(), event.playerId());
-        completeEvent(event.gameId(), CoreEvent.KILL_PLAYER, event.playerId(), game);
+        game.kill(event.playerId(), event.killerId());
+        if (event.killerId() == null) {
+            log.info("Game {}: player {} killed by an administrator", event.gameId(), event.playerId());
+            completeEvent(event.gameId(), CoreEvent.KILL_PLAYER, event.playerId(), game);
+        } else {
+            log.info("Game {}: player {} killed by {}", event.gameId(), event.playerId(), event.killerId());
+            completeEvent(event.gameId(), CoreEvent.USE_ABILITY, event.killerId(), game);
+        }
+    }
+
+    private void onPhaseChanged(CoreEvent.PhaseChanged event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Phase changed in unknown game {}", event.gameId());
+            return;
+        }
+        Phase phase = Phase.of(event.phase());
+        if (phase == null) {
+            log.warn("Game {}: unknown phase {}", event.gameId(), event.phase());
+            return;
+        }
+        game.changePhase(phase, event.day(), clock.instant());
+        log.info("Game {}: {} {}", event.gameId(), phase, event.day());
     }
 
     private void onPlayerMoved(CoreEvent.PlayerMoved event) {

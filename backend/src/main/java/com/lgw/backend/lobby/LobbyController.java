@@ -5,6 +5,7 @@ import com.lgw.backend.auth.DiscordUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
@@ -24,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code POST /api/lobbies}: creates a lobby, the player becomes its host → 201</li>
  *   <li>{@code GET /api/lobbies}, {@code GET /api/lobbies/{id}}: the lobbies, with what prevents the start</li>
  *   <li>{@code POST /api/lobbies/{id}/join}, {@code POST /api/lobbies/{id}/leave}</li>
- *   <li>{@code PUT /api/lobbies/{id}/settings}: the host changes the map and the teams</li>
+ *   <li>{@code PUT /api/lobbies/{id}/settings}: the host changes the map, the roles and the phase duration</li>
  *   <li>{@code POST /api/lobbies/{id}/start}: the host starts the game through the core</li>
  * </ul>
  */
@@ -33,10 +34,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class LobbyController {
 
     /**
-     * @param map   name of the map set (see {@code GET /api/maps})
-     * @param teams number of players per team; omitted or {@code null}: one werewolf per 4 players
+     * @param map                  name of the map set (see {@code GET /api/maps})
+     * @param roles                number of players per role (see {@code GET /api/roles}); omitted or
+     *                             {@code null}: one werewolf per 4 players, the others villagers
+     * @param phaseDurationSeconds duration of a day and of a night; omitted or {@code null}: the default one
      */
-    public record SettingsRequest(@NotBlank String map, Map<@NotBlank String, @NotNull Integer> teams) {
+    public record SettingsRequest(@NotBlank String map, Map<@NotBlank String, @NotNull Integer> roles,
+                                  @Positive Integer phaseDurationSeconds) {
+
+        Lobby.Settings toSettings() {
+            return new Lobby.Settings(map, roles, phaseDurationSeconds);
+        }
     }
 
     private final LobbyService lobbies;
@@ -48,7 +56,7 @@ public class LobbyController {
     @PostMapping
     public ResponseEntity<LobbyView> create(@Valid @RequestBody SettingsRequest request,
                                             @CurrentUser DiscordUser user) {
-        LobbyView lobby = lobbies.create(user, request.map(), request.teams());
+        LobbyView lobby = lobbies.create(user, request.toSettings());
         return ResponseEntity.created(URI.create("/api/lobbies/" + lobby.id())).body(lobby);
     }
 
@@ -78,7 +86,7 @@ public class LobbyController {
     @PutMapping("/{lobbyId}/settings")
     public LobbyView settings(@PathVariable String lobbyId, @Valid @RequestBody SettingsRequest request,
                               @CurrentUser DiscordUser user) {
-        return lobbies.updateSettings(lobbyId, user, request.map(), request.teams());
+        return lobbies.updateSettings(lobbyId, user, request.toSettings());
     }
 
     @PostMapping("/{lobbyId}/start")

@@ -31,6 +31,12 @@ server:
 lgw:
   # Where the browser is sent back after a successful Discord login.
   frontend-url: ${FRONTEND_URL:http://localhost:5173}
+  # Discord ids of the administrators, comma-separated: they may kill a player whatever the phase
+  # (POST /api/games/{id}/kills). Players kill with the abilities of their role.
+  admins: ${LGW_ADMINS:}
+  game:
+    # Duration of a day and of a night, when the lobby host does not choose one.
+    phase-duration-seconds: ${LGW_PHASE_DURATION_SECONDS:120}
   core:
     host: ${CORE_SOCKET_HOST:localhost}
     # port: given as program argument (`java -jar lgw-backend.jar 9000` or `--lgw.core.port=9000`)

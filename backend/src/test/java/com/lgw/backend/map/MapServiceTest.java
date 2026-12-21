@@ -169,7 +169,7 @@ class MapServiceTest {
 
     @Test
     void gameMessagesAreIgnored() throws Exception {
-        core.push(new CoreEvent.PlayerKilled("g1", "p1"), new CoreEvent.GameEnded("g1", "VILLAGER", List.of()));
+        core.push(new CoreEvent.PlayerKilled("g1", "p1", null), new CoreEvent.GameEnded("g1", "VILLAGER", List.of()));
 
         assertThat(maps.isLoaded()).isFalse();
     }

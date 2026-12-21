@@ -46,6 +46,8 @@ yet: it keeps retrying in the background.
 | `BACKEND_PORT`          | `8080`                  | HTTP port                                 |
 | `FRONTEND_URL`          | `http://localhost:5173` | Redirect after login, allowed CORS origin |
 | `CORE_SOCKET_HOST`      | `localhost`             | Host of the core                          |
+| `LGW_ADMINS`            | — (nobody)              | Discord ids of the administrators, comma-separated (admin kill) |
+| `LGW_PHASE_DURATION_SECONDS` | `120`              | Duration of a day and of a night when the lobby does not choose one |
 
 In the Discord developer portal (OAuth2 → Redirects), add the redirect URI
 `http://localhost:5173/login/oauth2/code/discord` when logging in through the frontend (Vite proxy),
@@ -90,21 +92,32 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 
 | Endpoint                          | Body                                          | Answer                                       |
 |-----------------------------------|-----------------------------------------------|----------------------------------------------|
-| `POST /api/lobbies`               | `{"map":"hamlet","teams":{"VILLAGER":2,"WEREWOLF":1}}` (`teams` optional) | 201 + lobby; the player is its host and first member |
+| `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90}` (`roles` and `phaseDurationSeconds` optional) | 201 + lobby; the player is its host and first member |
 | `GET /api/lobbies`                |                                               | the open lobbies (waiting, or game running), most recent first |
 | `GET /api/lobbies/{id}`           |                                               | the lobby. 404 if unknown                    |
 | `POST /api/lobbies/{id}/join`     |                                               | 200 + lobby. 409 once the game has started   |
 | `POST /api/lobbies/{id}/leave`    |                                               | 200 + lobby (a new host if the host left), 204 if the last member left: the lobby is deleted |
-| `PUT /api/lobbies/{id}/settings`  | `{"map":"village","teams":null}`              | 200 + lobby. Host only (403)                 |
+| `PUT /api/lobbies/{id}/settings`  | `{"map":"village","roles":null,"phaseDurationSeconds":null}` | 200 + lobby. Host only (403)                 |
 | `POST /api/lobbies/{id}/start`    |                                               | 200 + lobby with `gameId`. Host only (403); 409 if not ready; 422 if the core rejects the configuration |
 
 A lobby is `WAITING`, `STARTING` (with the core), `STARTED`, then `CLOSED` once its game is over (ended or
-interrupted): a closed lobby leaves `GET /api/lobbies` and is forgotten, the game stays readable. Without chosen `teams`, the
+interrupted): a closed lobby leaves `GET /api/lobbies` and is forgotten, the game stays readable. Without chosen `roles`, the
 composition follows the number of players: one werewolf per 4 players (at least one), the others
-villagers (`customTeams: false`). `problems` lists what prevents the start, e.g.
-`"the map hamlet is for 2 to 4 players, there is 1 player"` or `"the teams account for 3 players, there
-are 2"`: the host can start once it is empty. The players of the game are the members (Discord ids),
+villagers (`customRoles: false`); without a chosen `phaseDurationSeconds`, a day and a night last
+`LGW_PHASE_DURATION_SECONDS`. `problems` lists what prevents the start, e.g.
+`"the map hamlet is for 2 to 4 players, there is 1 player"`, `"the roles account for 3 players, there
+are 2"`, `"unknown role seer"` or `"the roles must make at least 2 teams"`: the host can start once it is
+empty. Roles chosen with 0 players are left out of the game. The players of the game are the members (Discord ids),
 shown with their Discord names and avatars.
+
+## Roles
+
+The roles live in the core; the backend downloads them at each connection (`LIST_ROLES`) and serves them
+from that copy.
+
+| Endpoint          | Answer                                                                              |
+|-------------------|-------------------------------------------------------------------------------------|
+| `GET /api/roles`  | every role: `name` (lowercase, e.g. `werewolf`), `baseTeam` (`WEREWOLF`), `abilities` (`name`, `description`, `limit`, e.g. `NIGHT_KILL`, `1 per phase`) |
 
 ## Maps
 
@@ -137,17 +150,24 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 
 | Endpoint                         | Body                                                 | Answer                                                   |
 |----------------------------------|------------------------------------------------------|----------------------------------------------------------|
-| `POST /api/games`                | `{"map":"village","players":["a","b",…],"teams":{"VILLAGER":3,"WEREWOLF":2}}` | 201 + game: the core validated the configuration, started the game, gave the teams and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
+| `POST /api/games`                | `{"map":"village","players":["a","b",…],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}` (`phaseDurationSeconds` optional) | 201 + game: the core validated the configuration, started the game by day, gave the roles and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
-| `GET /api/games/{id}`            |                                                      | the game: status, map, players (`name`, `avatarUrl`, `team`, `alive`, `position`), winners. 404 if unknown |
+| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`), winners. 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
 | `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, or the player moved less than 5 s ago |
-| `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game: the logged-in player kills `target`, who leaves the map (`position` null). 403 if the killer is not a living player of the game, 409 for themselves or if the referee refuses (unknown or dead target, game over) |
+| `POST /api/games/{id}/abilities` | `{"ability":"NIGHT_KILL","target":"a"}`              | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, wrong phase, target elsewhere or dead, limit reached |
+| `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game: **administration**, kills `target` whatever the phase (`killedBy` stays null). Administrators only (`LGW_ADMINS`), 403 for the other players. 409 if the referee refuses (unknown or dead target, game over) |
 
 Games are normally started from a lobby; `POST /api/games` is for tools and tests.
 
-**Secret teams**: while a game runs, a player sees their own team only (a werewolf also sees the other
-werewolves); the others' `team` is `null`. Every team is shown once the game is over.
+**Day and night**: a game starts on day 1, then the core switches between `DAY` and `NIGHT` every
+`phaseDurationSeconds` (`PHASE_CHANGED`); `phaseEndsAt` is when the current phase ends, computed by the
+backend. A werewolf kills with `NIGHT_KILL`: at night only, a living player on the same place, once per
+night.
+
+**Secret roles**: while a game runs, a player sees their own role and team only (a werewolf also sees the
+other werewolves); the others' `role` and `team` are `null`, and `killedBy` is only shown to the killer.
+Every role, team and killer is shown once the game is over.
 
 **Limited sight**: while a game runs, a living player only sees the players on the same place as them: the
 others' `position` is `null` (check `alive` to tell a hidden player from a dead one). A dead player, or a
@@ -189,12 +209,13 @@ Terminal 3, a game. PowerShell:
 ```powershell
 Invoke-RestMethod http://localhost:8080/api/maps                  # the map sets
 $game = Invoke-RestMethod -Method Post http://localhost:8080/api/games -ContentType application/json `
-  -Body '{"map":"hamlet","players":["alice","bob","carol"],"teams":{"VILLAGER":2,"WEREWOLF":1}}'
-$game.players                                   # team and place of each player
+  -Body '{"map":"hamlet","players":["alice","bob","carol"],"roles":{"villager":2,"werewolf":1}}'
+$game.players                                   # role, team and place of each player
 (Invoke-RestMethod "http://localhost:8080/api/games/$($game.id)/map").edges   # where they can go
 Invoke-RestMethod -Method Post "http://localhost:8080/api/games/$($game.id)/moves" -ContentType application/json `
   -Body '{"playerId":"alice","destination":"well"}'
 $wolf = ($game.players | Where-Object team -eq WEREWOLF).id
+# Admin kill (dev profile without a logged-in player: allowed; players use /abilities at night)
 Invoke-RestMethod -Method Post "http://localhost:8080/api/games/$($game.id)/kills" -ContentType application/json `
   -Body "{`"target`":`"$wolf`"}"
 Invoke-RestMethod "http://localhost:8080/api/games/$($game.id)"   # status ENDED, winners
@@ -205,7 +226,7 @@ bash (in Windows PowerShell 5.1, `curl` is an alias of `Invoke-WebRequest`: use 
 ```bash
 curl -s localhost:8080/api/maps
 curl -s -X POST localhost:8080/api/games -H "Content-Type: application/json" \
-  -d '{"map":"hamlet","players":["alice","bob","carol"],"teams":{"VILLAGER":2,"WEREWOLF":1}}'
+  -d '{"map":"hamlet","players":["alice","bob","carol"],"roles":{"villager":2,"werewolf":1}}'
 curl -s -X POST localhost:8080/api/games/<id>/moves -H "Content-Type: application/json" -d '{"playerId":"alice","destination":"well"}'
 curl -s -X POST localhost:8080/api/games/<id>/kills -H "Content-Type: application/json" -d '{"target":"carol"}'
 curl -s localhost:8080/api/games/<id>
@@ -215,11 +236,11 @@ curl -s localhost:8080/api/games/<id>
 
 Protocol: see `core/README.md` ("Socket protocol"). Newline-delimited JSON in UTF-8, one JSON object
 per line, serialized with Jackson. It is asynchronous: the core sends messages on its own
-(`GAME_ENDED`, `CORE_SHUTDOWN`) and the messages of different games interleave. So the client does not
+(`PHASE_CHANGED`, `GAME_ENDED`, `CORE_SHUTDOWN`) and the messages of different games interleave. So the client does not
 pair requests with responses: `CoreSocketClient` sends, and hands every received message to its
-listeners (`CoreEventDispatcher` decodes it once for `MapService` and `GameService`). `GameService`
+listeners (`CoreEventDispatcher` decodes it once for `MapService`, `RoleService` and `GameService`). `GameService`
 matches each answer with the operation waiting for it (by game id, then within the game by target for
-kills, by player for moves, by event type for rejections); `MapService` matches `MAP_LIST` in order and
+admin kills, by killer for abilities, by player for moves, by event type for rejections); `MapService` matches `MAP_LIST` in order and
 `MAP_DETAILS` / `MAP_NOT_FOUND` by map name.
 
 ### Connection loss and reconnection
@@ -271,9 +292,10 @@ backend/
 │   ├── config/    # Spring Security (+ dev profile), core client and game service beans
 │   ├── core/      # socket client to the core, port argument
 │   │   └── protocol/  # core messages (CoreCommand, CoreEvent)
-│   ├── game/      # games: REST API, GameService (state, positions + matching the core's answers)
+│   ├── game/      # games: REST API, GameService (state, phases, positions + matching the core's answers)
 │   ├── lobby/     # lobbies: REST API, LobbyService (members, settings, start)
-│   └── map/       # map sets: REST API, MapService (copy of the core's map sets)
+│   ├── map/       # map sets: REST API, MapService (copy of the core's map sets)
+│   └── role/      # roles: REST API, RoleService (copy of the core's roles)
 ├── src/main/resources/application.yml
 ├── src/test/      # unit, Spring slice and end-to-end tests
 └── http/games.http  # manual test of a game
