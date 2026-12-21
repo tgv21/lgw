@@ -58,22 +58,25 @@ export function roleColor(role: string | null | undefined, team?: string | null)
   return teamColor(team ?? (role ? ROLES[role]?.team : null))
 }
 
-/** The werewolves' ability: at night, kill a living player on the same place, once per night. */
-export const NIGHT_KILL = 'NIGHT_KILL'
+/**
+ * The werewolves' ability: at night, mark living players on the same place, each once. At dawn, the player marked by
+ * the most werewolves is devoured (drawn at random on a tie).
+ */
+export const MARK = 'MARK'
 
 /** By day, vote against a living player, wherever they are; the most voted one is eliminated at dusk. */
 export const VOTE = 'VOTE'
 
 /**
  * Whether `role` has `ability`, according to the roles of the core. Without them (not loaded yet, or unknown
- * role), the known rules: every role but the idiot votes, only the werewolf devours.
+ * role), the known rules: every role but the idiot votes, only the werewolf marks.
  */
 export function roleHasAbility(roles: GameRole[] | null | undefined, role: string | null | undefined, ability: string): boolean {
   if (!role) return false
   const known = roles?.find((r) => r.name === role)
   if (known) return known.abilities.some((a) => a.name === ability)
   if (ability === VOTE) return role !== 'idiot'
-  if (ability === NIGHT_KILL) return role === 'werewolf'
+  if (ability === MARK) return role === 'werewolf'
   return false
 }
 
@@ -122,7 +125,7 @@ export function deathLabel(game: Game | null | undefined, player: Player, viewer
     return `tué par ${killer}`
   }
   if (player.deathCause === 'VOTE') return 'éliminé par le village'
-  if (player.deathCause === 'NIGHT_KILL') return 'dévoré pendant la nuit'
+  if (player.deathCause === 'WEREWOLVES') return 'dévoré pendant la nuit'
   return null
 }
 
@@ -217,28 +220,52 @@ export function canMoveTo(
   return { ok: true }
 }
 
+/** Werewolf ids who marked each player tonight (player id → werewolf ids). */
+export type MarksByTarget = Record<string, string[]>
+
 /**
- * Whether `killerId` can devour `target` now (`NIGHT_KILL`): a living werewolf, at night, a living player on the
- * same place. The core counts the uses (once per night): `usedTonight` says the viewer already did.
+ * Whether `markerId` can mark `target` now (`MARK`): a living werewolf, at night, a living player on the same
+ * place (another werewolf included), not already marked by them tonight (`marks`, when known).
  */
-export function canDevour(
+export function canMark(
   game: Game | null | undefined,
-  killerId: string | null | undefined,
+  markerId: string | null | undefined,
   target: Player | null | undefined,
-  usedTonight = false,
+  marks?: MarksByTarget | null,
+  roles?: GameRole[] | null,
 ): boolean {
-  const killer = findPlayer(game, killerId)
+  const marker = findPlayer(game, markerId)
   return Boolean(
     game?.status === 'RUNNING' &&
       game.phase === 'NIGHT' &&
-      !usedTonight &&
-      killer?.alive &&
-      killer.role === 'werewolf' &&
+      marker?.alive &&
+      roleHasAbility(roles, marker.role, MARK) &&
       target?.alive &&
-      target.id !== killerId &&
+      target.id !== markerId &&
       target.position &&
-      target.position === killer.position,
+      target.position === marker.position &&
+      !(markerId && marks?.[target.id]?.includes(markerId)),
   )
+}
+
+export interface MarkCount {
+  id: string
+  name: string
+  /** Names of the werewolves who marked the player ("toi" for the viewer). */
+  by: string[]
+}
+
+/** The marked players, most marked first (then by name), with who marked them. */
+export function markCounts(
+  game: Game | null | undefined,
+  marks: MarksByTarget | null | undefined,
+  viewerId?: string | null,
+): MarkCount[] {
+  const nameOf = (id: string) => (id === viewerId ? 'toi' : (findPlayer(game, id)?.name ?? id))
+  return Object.entries(marks ?? {})
+    .filter(([, by]) => by.length > 0)
+    .map(([id, by]) => ({ id, name: findPlayer(game, id)?.name ?? id, by: by.map(nameOf) }))
+    .sort((a, b) => b.by.length - a.by.length || a.name.localeCompare(b.name))
 }
 
 /** "2 à 4 joueurs", "2, 4 ou 6 joueurs". */

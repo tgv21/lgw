@@ -10,8 +10,10 @@ import {
   findPlayer,
   formatCountdown,
   lastVoteResult,
+  MARK,
+  markCounts,
+  type MarksByTarget,
   MOVE_COOLDOWN_MS,
-  NIGHT_KILL,
   phaseLabel,
   phaseLeftMs,
   roleColor,
@@ -31,8 +33,8 @@ const game = ref<Game | null>(null)
 const map = ref<GameMap | null>(null)
 const busy = ref(false)
 const lastMoveAt = ref(0)
-/** Day of the night when the viewer last devoured someone (the core allows once per night). */
-const devouredOnNight = ref<number | null>(null)
+/** The marks of the pack tonight, for a werewolf; `null` otherwise, or not loaded yet. */
+const marks = ref<MarksByTarget | null>(null)
 const now = ref(Date.now())
 
 const { error } = useLive<Game>({
@@ -72,7 +74,43 @@ const running = computed(() => game.value?.status === 'RUNNING')
 const cooldownLeft = computed(() => Math.max(0, lastMoveAt.value + MOVE_COOLDOWN_MS - now.value))
 const night = computed(() => game.value?.phase === 'NIGHT')
 const phaseLeft = computed(() => phaseLeftMs(game.value?.phaseEndsAt, now.value))
-const usedTonight = computed(() => night.value && devouredOnNight.value === game.value?.day)
+/** A werewolf (dead or alive) follows the marks of the pack, at night. */
+const seesMarks = computed(() => running.value && night.value && me.value?.team === 'WEREWOLF')
+const markList = computed(() => markCounts(game.value, marks.value, meId.value))
+/** Number of players the viewer marked tonight. */
+const myMarks = computed(() => Object.values(marks.value ?? {}).filter((by) => meId.value && by.includes(meId.value)).length)
+
+// The marks are asked again after each change of the game (a mark of the pack is one), and dropped at dawn.
+let marksRequest = 0
+watch(game, async () => {
+  const request = ++marksRequest
+  if (!seesMarks.value) {
+    marks.value = null
+    return
+  }
+  try {
+    const answer = await api.marks(props.id)
+    if (request === marksRequest) marks.value = answer.phase === 'NIGHT' ? answer.marks : null
+  } catch {
+    // Shown again with the next change; the core still decides.
+  }
+})
+
+// At dawn, the victim of the werewolves is announced (not the deaths already there when the page opens).
+let devoured: Set<string> | null = null
+watch(
+  () => (game.value?.players ?? []).filter((p) => p.deathCause === 'WEREWOLVES').map((p) => p.id),
+  (ids) => {
+    if (!game.value) return
+    if (devoured) {
+      for (const id of ids.filter((id) => !devoured!.has(id))) {
+        const name = id === meId.value ? 'Tu as' : `${findPlayer(game.value, id)?.name ?? id} a`
+        toast(`🌙 ${name} été dévoré par les loups-garous cette nuit.`)
+      }
+    }
+    devoured = new Set(ids)
+  },
+)
 const mayVote = computed(() => Boolean(me.value?.alive && roleHasAbility(roles.value, me.value.role, VOTE)))
 const myVoteName = computed(() => findPlayer(game.value, me.value?.votedFor)?.name ?? null)
 /** Living players, and how many of them voted today. */
@@ -133,10 +171,9 @@ async function move(place: string) {
   }
 }
 
-async function devour(target: string) {
-  const day = game.value?.day ?? null
-  if (await act(() => api.useAbility(props.id, NIGHT_KILL, target))) {
-    devouredOnNight.value = day
+async function mark(target: string) {
+  if (await act(() => api.useAbility(props.id, MARK, target))) {
+    toast(`Tu as marqué ${findPlayer(game.value, target)?.name ?? target}.`)
   }
 }
 
@@ -209,13 +246,31 @@ async function vote(target: string) {
             <template v-if="me.role === 'idiot'">Tu joues pour le village, mais tu ne peux pas voter.</template>
           </p>
           <p v-if="running && me.alive && me.role === 'werewolf'" class="mt-2 text-sm" :class="night ? 'text-indigo-300' : 'text-slate-400'" data-test="ability">
-            <template v-if="!night">La nuit, tu pourras dévorer un joueur qui se trouve sur ton lieu.</template>
-            <template v-else-if="usedTonight">Tu as déjà dévoré cette nuit.</template>
-            <template v-else>C'est la nuit : dévore un joueur sur ton lieu (une fois par nuit).</template>
+            <template v-if="!night">La nuit, tu pourras marquer les joueurs qui se trouvent sur ton lieu.</template>
+            <template v-else>
+              C'est la nuit : marque les joueurs de ton lieu (chacun une fois). À l'aube, le joueur marqué par le plus
+              de loups est dévoré.
+            </template>
           </p>
           <p v-if="me.alive" class="mt-2 text-sm text-slate-400">Tu es sur <span class="text-slate-200">{{ me.position }}</span>.</p>
         </div>
         <div v-else class="card text-sm text-slate-400">Tu regardes cette partie en spectateur.</div>
+
+        <div v-if="seesMarks" class="card space-y-2 border-blood-500/40" data-test="marks-panel">
+          <h2 class="label">Marques de la nuit {{ game.day }}</h2>
+          <p class="text-sm text-slate-300">
+            À l'aube, le joueur marqué par le plus de loups est dévoré ; en cas d'égalité, le sort tranche. Une marque
+            reste même si la cible change de lieu, et ne peut pas être retirée.
+          </p>
+          <ul v-if="markList.length" class="space-y-0.5 text-sm" data-test="marks">
+            <li v-for="entry in markList" :key="entry.id">
+              <span class="text-blood-400">{{ entry.name }}</span>
+              <span class="text-slate-400"> : {{ entry.by.length }} marque{{ entry.by.length > 1 ? 's' : '' }} ({{ entry.by.join(', ') }})</span>
+            </li>
+          </ul>
+          <p v-else class="text-sm text-slate-400">{{ marks ? "Personne n'est marqué pour l'instant." : 'Chargement des marques…' }}</p>
+          <p v-if="me?.alive && myMarks" class="text-xs text-slate-400">Tu as marqué {{ myMarks }} joueur{{ myMarks > 1 ? 's' : '' }}.</p>
+        </div>
 
         <div v-if="(running && !night) || lastVote" class="card space-y-3" data-test="vote-panel">
           <template v-if="running && !night">
@@ -247,7 +302,7 @@ async function vote(target: string) {
 
         <div class="card">
           <h2 class="label">Joueurs</h2>
-          <PlayerList :game="game" :me-id="meId" :busy="busy" :used-tonight="usedTonight" :roles="roles" @devour="devour" @vote="vote" />
+          <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" @mark="mark" @vote="vote" />
         </div>
       </aside>
     </div>

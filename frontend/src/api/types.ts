@@ -35,7 +35,7 @@ export interface GameMap extends MapSummary {
 export type Roles = Record<string, number>
 
 export interface Ability {
-  /** e.g. `NIGHT_KILL`. */
+  /** e.g. `MARK`. */
   name: string
   description: string
   /** Usage limit as described by the core, e.g. `1 per phase`. */
@@ -106,7 +106,7 @@ export interface Player {
    * viewer's place (a player only sees the players on their own place).
    */
   position: string | null
-  /** Who killed the player: only shown to the killer while the game runs; `null` for an admin kill or a vote. */
+  /** Who killed the player: only shown to the killer while the game runs; `null` for an admin kill, the werewolves or a vote. */
   killedBy?: string | null
   /** Why the player died; `null` while alive. */
   deathCause?: DeathCause | null
@@ -116,7 +116,18 @@ export interface Player {
   votedFor?: string | null
 }
 
-export type DeathCause = 'ADMIN' | 'NIGHT_KILL' | 'VOTE'
+/** `WEREWOLVES`: the most marked player, killed at the end of the night. */
+export type DeathCause = 'ADMIN' | 'WEREWOLVES' | 'VOTE'
+
+/** The marks of the werewolves during the current night (`GET /api/games/{id}/marks`, werewolves only). */
+export interface Marks {
+  gameId: string
+  /** `DAY` (no marks) or `NIGHT`. */
+  phase: Phase
+  day: number
+  /** The werewolves who marked each player (player id → werewolf ids), only marked players. */
+  marks: Record<string, string[]>
+}
 
 /** The vote of a day, revealed when the day ends. */
 export interface VoteResult {
