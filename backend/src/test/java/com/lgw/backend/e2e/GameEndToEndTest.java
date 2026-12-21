@@ -122,8 +122,8 @@ class GameEndToEndTest {
                 .andExpect(jsonPath("$[0].abilities").isEmpty())
                 .andExpect(jsonPath("$[1].abilities[0].name").value("VOTE"))
                 .andExpect(jsonPath("$[2].baseTeam").value("WEREWOLF"))
-                .andExpect(jsonPath("$[2].abilities[0].name").value("NIGHT_KILL"))
-                .andExpect(jsonPath("$[2].abilities[0].limit").value("1 per phase"));
+                .andExpect(jsonPath("$[2].abilities[0].name").value("MARK"))
+                .andExpect(jsonPath("$[2].abilities[0].limit").value("unlimited"));
     }
 
     @Test
@@ -342,15 +342,28 @@ class GameEndToEndTest {
                         .andReturnJson(status().isOk());
             }
         }
-        // The game starts by day: no night kill yet, and a villager has no such ability.
+        // The game starts by day: no mark yet, and a villager has no such ability.
         assertThat(getGame(gameId).get("phase").asString()).isEqualTo("DAY");
-        abilityAs(gameId, villagers.get(0), "NIGHT_KILL", werewolf).andReturnJson(status().isConflict());
+        abilityAs(gameId, villagers.get(0), "MARK", werewolf).andReturnJson(status().isConflict());
         waitForPhase(gameId, "NIGHT");
-        JsonNode afterKill = abilityAs(gameId, werewolf, "NIGHT_KILL", villagers.get(0))
-                .andReturnJson(status().isOk());
-        assertThat(player(afterKill, villagers.get(0)).get("alive").asBoolean()).isFalse();
-        assertThat(player(afterKill, villagers.get(0)).get("killedBy").asString()).isEqualTo(werewolf);
-        abilityAs(gameId, villagers.get(0), "NIGHT_KILL", werewolf).andReturnJson(status().isForbidden()); // dead
+        // The werewolf marks their prey: nobody dies right away, and a player is marked once.
+        JsonNode afterMark = abilityAs(gameId, werewolf, "MARK", villagers.get(0)).andReturnJson(status().isOk());
+        assertThat(player(afterMark, villagers.get(0)).get("alive").asBoolean()).isTrue();
+        abilityAs(gameId, werewolf, "MARK", villagers.get(0)).andReturnJson(status().isConflict());
+        // Only the werewolves see the marks (GET_MARKS), the mark just accepted included.
+        JsonNode marks = asUser(get("/api/games/{id}/marks", gameId), werewolf, null).andReturnJson(status().isOk());
+        assertThat(marks.get("phase").asString()).isEqualTo("NIGHT");
+        assertThat(strings(marks.get("marks").get(villagers.get(0)))).containsExactly(werewolf);
+        asUser(get("/api/games/{id}/marks", gameId), villagers.get(1), null).andReturnJson(status().isForbidden());
+        // The night ends: the most marked player dies, killed by the werewolves.
+        waitForPhase(gameId, "DAY");
+        JsonNode morning = getGame(gameId);
+        assertThat(player(morning, villagers.get(0)).get("alive").asBoolean()).isFalse();
+        assertThat(player(morning, villagers.get(0)).get("deathCause").asString()).isEqualTo("WEREWOLVES");
+        assertThat(player(morning, villagers.get(0)).get("killedBy").isNull()).isTrue();
+        assertThat(asUser(get("/api/games/{id}/marks", gameId), werewolf, null).andReturnJson(status().isOk())
+                .get("marks").isEmpty()).as("the marks are cleared").isTrue();
+        abilityAs(gameId, villagers.get(0), "MARK", werewolf).andReturnJson(status().isForbidden()); // dead
         // An administrator (here the dev tools, without logged-in player) kills whatever the phase.
         kill(gameId, werewolf).andExpect(status().isOk());
 

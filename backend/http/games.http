@@ -154,9 +154,14 @@ X-Lgw-Dev-User: bob
 
 { "target": "alice" }
 
-### Bob, if he is the werewolf, devours Alice: at night, on her place → 200 (409 by day or elsewhere)
+### Bob, if he is the werewolf, marks Alice: at night, on her place → 200 (409 by day, elsewhere or twice).
+# Nobody dies right away: the most marked player dies when the night ends.
 POST {{api}}/games/{{gameId}}/abilities
 Content-Type: application/json
 X-Lgw-Dev-User: bob
 
-{ "ability": "NIGHT_KILL", "target": "alice" }
+{ "ability": "MARK", "target": "alice" }
+
+### The marks of the night (GET_MARKS to the core): werewolves only → 200 (403 for the others)
+GET {{api}}/games/{{gameId}}/marks
+X-Lgw-Dev-User: bob

@@ -17,7 +17,8 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreCommand.UseAbility.class, name = "USE_ABILITY"),
         @JsonSubTypes.Type(value = CoreCommand.ListMaps.class, name = "LIST_MAPS"),
         @JsonSubTypes.Type(value = CoreCommand.GetMap.class, name = "GET_MAP"),
-        @JsonSubTypes.Type(value = CoreCommand.ListRoles.class, name = "LIST_ROLES")
+        @JsonSubTypes.Type(value = CoreCommand.ListRoles.class, name = "LIST_ROLES"),
+        @JsonSubTypes.Type(value = CoreCommand.GetMarks.class, name = "GET_MARKS")
 })
 public sealed interface CoreCommand {
 
@@ -43,9 +44,9 @@ public sealed interface CoreCommand {
     }
 
     /**
-     * {@code USE_ABILITY}: a player uses an ability of their role, e.g. {@code NIGHT_KILL} or {@code VOTE}.
-     * Answered by the outcome ({@link CoreEvent.PlayerKilled} with the player as killer for {@code NIGHT_KILL},
-     * {@link CoreEvent.VoteCast} for {@code VOTE}) or {@link CoreEvent.EventRejected}.
+     * {@code USE_ABILITY}: a player uses an ability of their role, e.g. {@code MARK} or {@code VOTE}.
+     * Answered by the outcome ({@link CoreEvent.PlayerMarked} for {@code MARK}, {@link CoreEvent.VoteCast} for
+     * {@code VOTE}) or {@link CoreEvent.EventRejected}.
      *
      * @param target targeted player, if the ability needs one
      */
@@ -72,5 +73,13 @@ public sealed interface CoreCommand {
 
     /** {@code LIST_ROLES}: asks for the roles the core knows. Answered by {@link CoreEvent.RoleList}. */
     record ListRoles() implements CoreCommand {
+    }
+
+    /**
+     * {@code GET_MARKS}: asks for the current marks of the werewolves in a game. The core answers once every
+     * message sent before it for this game is handled, by {@link CoreEvent.Marks} or
+     * {@link CoreEvent.QueryRejected}.
+     */
+    record GetMarks(String gameId) implements CoreCommand {
     }
 }

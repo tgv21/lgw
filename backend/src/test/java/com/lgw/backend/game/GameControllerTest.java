@@ -82,6 +82,56 @@ class GameControllerTest {
         });
     }
 
+    /** Carol, the werewolf of {@link #RUNNING}. */
+    private static RequestPostProcessor werewolf() {
+        return oauth2Login().attributes(attrs -> {
+            attrs.put("sub", "carol");
+            attrs.put("id", "carol");
+        });
+    }
+
+    // --- Marks ---
+
+    @Test
+    void aWerewolfSeesTheMarksOfTheNight() throws Exception {
+        when(games.getGame("g1")).thenReturn(RUNNING);
+        when(games.getMarks("g1")).thenReturn(new GameMarks("g1", Phase.NIGHT, 1, Map.of("alice", List.of("carol"))));
+
+        mvc.perform(get("/api/games/g1/marks").with(werewolf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gameId").value("g1"))
+                .andExpect(jsonPath("$.phase").value("NIGHT"))
+                .andExpect(jsonPath("$.day").value(1))
+                .andExpect(jsonPath("$.marks.alice[0]").value("carol"));
+    }
+
+    @Test
+    void theOtherPlayersDoNotSeeTheMarks() throws Exception {
+        when(games.getGame("g1")).thenReturn(RUNNING);
+
+        mvc.perform(get("/api/games/g1/marks").with(player()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("only the werewolves see the marks"));
+        verify(games, never()).getMarks(any());
+    }
+
+    @Test
+    void theMarksOfAnOverGameAnswer409() throws Exception {
+        when(games.getGame("g1")).thenReturn(RUNNING);
+        when(games.getMarks("g1")).thenThrow(new EventRejectedException("game is over"));
+
+        mvc.perform(get("/api/games/g1/marks").with(werewolf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("game is over"));
+    }
+
+    @Test
+    void theMarksOfAnUnknownGameAnswer404() throws Exception {
+        when(games.getGame("nope")).thenThrow(new GameNotFoundException("nope"));
+
+        mvc.perform(get("/api/games/nope/marks").with(werewolf())).andExpect(status().isNotFound());
+    }
+
     // --- Creation ---
 
     @Test
@@ -175,35 +225,35 @@ class GameControllerTest {
 
     @Test
     void theLoggedInPlayerUsesTheirAbility() throws Exception {
-        when(games.useAbility("g1", "alice", "NIGHT_KILL", "carol")).thenReturn(RUNNING);
+        when(games.useAbility("g1", "alice", "MARK", "carol")).thenReturn(RUNNING);
 
         mvc.perform(post("/api/games/g1/abilities").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"ability":"NIGHT_KILL","target":"carol"}
+                                {"ability":"MARK","target":"carol"}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value("g1"));
-        verify(games).useAbility("g1", "alice", "NIGHT_KILL", "carol");
+        verify(games).useAbility("g1", "alice", "MARK", "carol");
     }
 
     @Test
     void abilityRejectedByTheRefereeAnswers409() throws Exception {
-        when(games.useAbility("g1", "alice", "NIGHT_KILL", "carol"))
-                .thenThrow(new EventRejectedException("NIGHT_KILL can only be used at night"));
+        when(games.useAbility("g1", "alice", "MARK", "carol"))
+                .thenThrow(new EventRejectedException("MARK can only be used at night"));
 
         mvc.perform(post("/api/games/g1/abilities").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"ability":"NIGHT_KILL","target":"carol"}
+                                {"ability":"MARK","target":"carol"}
                                 """))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.detail").value("NIGHT_KILL can only be used at night"));
+                .andExpect(jsonPath("$.detail").value("MARK can only be used at night"));
     }
 
     @Test
     void usingTheAbilityOfAnotherPlayerAnswers403() throws Exception {
         mvc.perform(post("/api/games/g1/abilities").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"playerId":"carol","ability":"NIGHT_KILL","target":"alice"}
+                                {"playerId":"carol","ability":"MARK","target":"alice"}
                                 """))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail").value("you can only use your own abilities"));
@@ -222,12 +272,12 @@ class GameControllerTest {
 
     @Test
     void abilityNotAllowedAnswers403() throws Exception {
-        when(games.useAbility("g1", "alice", "NIGHT_KILL", "carol"))
+        when(games.useAbility("g1", "alice", "MARK", "carol"))
                 .thenThrow(new GameExceptions.NotAllowedException("dead players cannot use abilities"));
 
         mvc.perform(post("/api/games/g1/abilities").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"ability":"NIGHT_KILL","target":"carol"}
+                                {"ability":"MARK","target":"carol"}
                                 """))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.title").value("Not allowed"))

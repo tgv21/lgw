@@ -57,6 +57,17 @@ class GameViewTest {
     }
 
     @Test
+    void onlyTheWerewolvesSeeTheMarks() {
+        GameView game = game(GameStatus.RUNNING);
+
+        assertThat(game.showsMarksTo("carol")).isTrue();
+        assertThat(game.showsMarksTo("dave")).as("a dead werewolf").isTrue();
+        assertThat(game.showsMarksTo("alice")).isFalse();
+        assertThat(game.showsMarksTo("mallory")).as("outside the game").isFalse();
+        assertThat(game.showsMarksTo(null)).as("dev tools").isTrue();
+    }
+
+    @Test
     void someoneOutsideTheGameSeesNoTeam() {
         assertThat(teamsSeenBy("mallory", GameStatus.RUNNING)).containsOnlyNulls();
     }

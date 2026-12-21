@@ -99,6 +99,15 @@ public record GameView(
     }
 
     /**
+     * Whether {@code viewerId} may see the marks of the werewolves ({@link GameMarks}) while the game runs: only
+     * the players of the werewolf team, dead or alive. {@code null} (dev tools, tests) sees them.
+     */
+    public boolean showsMarksTo(String viewerId) {
+        return viewerId == null || players.stream()
+                .anyMatch(player -> player.id().equals(viewerId) && WEREWOLF.equals(player.team()));
+    }
+
+    /**
      * The vote of a day, revealed when the day ends.
      *
      * @param day          number of the day
@@ -117,9 +126,9 @@ public record GameView(
      * @param alive     whether the player is still alive
      * @param position  place of the player on the map; {@code null} once dead (a dead player leaves the map),
      *                  or when hidden from the viewer (not on the same place)
-     * @param killedBy  the player whose ability killed them; {@code null} if alive, killed by an administrator
-     *                  or by the vote, or hidden from the viewer
-     * @param deathCause why the player died ({@code ADMIN}, {@code NIGHT_KILL}, {@code VOTE}); {@code null} while
+     * @param killedBy  the player whose ability killed them; {@code null} if alive, killed by an administrator,
+     *                  by the werewolves or by the vote, or hidden from the viewer
+     * @param deathCause why the player died ({@code ADMIN}, {@code WEREWOLVES}, {@code VOTE}); {@code null} while
      *                  alive, or if the core did not say
      * @param voted     whether the player voted during the current day
      * @param votedFor  against whom the player voted during the current day; {@code null} if they did not vote, or

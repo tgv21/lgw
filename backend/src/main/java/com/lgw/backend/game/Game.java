@@ -31,7 +31,7 @@ final class Game {
     private final Map<String, String> positions = new LinkedHashMap<>();
     /** Who killed each player killed by an ability (admin kills have no killer). */
     private final Map<String, String> killers = new LinkedHashMap<>();
-    /** Why each dead player died ({@code ADMIN}, {@code NIGHT_KILL}, {@code VOTE}), when the core said it. */
+    /** Why each dead player died ({@code ADMIN}, {@code WEREWOLVES}, {@code VOTE}), when the core said it. */
     private final Map<String, String> deathCauses = new LinkedHashMap<>();
     /** Who voted during the current day, and against whom ({@code null} if the backend does not know). */
     private final Map<String, String> votes = new LinkedHashMap<>();
@@ -149,7 +149,7 @@ final class Game {
      * The player dies and leaves the map.
      *
      * @param killer the player whose ability killed them, {@code null} for an administration kill or a vote
-     * @param cause  why the player died ({@code ADMIN}, {@code NIGHT_KILL}, {@code VOTE}), {@code null} if unknown
+     * @param cause  why the player died ({@code ADMIN}, {@code WEREWOLVES}, {@code VOTE}), {@code null} if unknown
      */
     synchronized void kill(String player, String killer, String cause) {
         alive.replace(player, false);

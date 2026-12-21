@@ -74,15 +74,18 @@ class GameServiceTest {
 
     /**
      * Core accepting every configuration (with {@link #ROLE_OF}, {@link #TEAM_OF} and {@link #POSITIONS}),
-     * admin kill, ability (kills its target) and move.
+     * admin kill, ability (a mark, or a vote) and move.
      */
     private void coreAcceptsEverything() {
         core.script = command -> switch (command) {
             case CoreCommand.CreateGame create ->
                     List.of(created(create.gameId(), ROLE_OF, TEAM_OF, POSITIONS));
-            case CoreCommand.KillPlayer kill -> List.of(new CoreEvent.PlayerKilled(kill.gameId(), kill.target(), null));
+            case CoreCommand.KillPlayer kill ->
+                    List.of(new CoreEvent.PlayerKilled(kill.gameId(), kill.target(), null, "ADMIN"));
+            case CoreCommand.UseAbility use when "VOTE".equals(use.ability()) ->
+                    List.of(new CoreEvent.VoteCast(use.gameId(), use.playerId()));
             case CoreCommand.UseAbility use ->
-                    List.of(new CoreEvent.PlayerKilled(use.gameId(), use.target(), use.playerId()));
+                    List.of(new CoreEvent.PlayerMarked(use.gameId(), use.playerId(), use.target()));
             case CoreCommand.MovePlayer move -> List.of(new CoreEvent.PlayerMoved(move.gameId(), move.playerId(),
                     POSITIONS.get(move.playerId()), move.destination()));
             default -> core.answerMapQuery(command);
@@ -231,25 +234,24 @@ class GameServiceTest {
     // --- Abilities ---
 
     @Test
-    void aWerewolfKillsWithTheirAbilityAndIsRecordedAsTheKiller() {
+    void aWerewolfMarksAPlayerWhoStaysAliveUntilTheEndOfTheNight() {
         GameView game = startGame();
 
-        GameView afterKill = service.useAbility(game.id(), "carol", "NIGHT_KILL", "bob");
+        GameView afterMark = service.useAbility(game.id(), "carol", "MARK", "bob");
 
-        assertThat(core.commands).last().isEqualTo(new CoreCommand.UseAbility("g1", "carol", "NIGHT_KILL", "bob"));
-        assertThat(afterKill.players()).contains(
-                new GameView.PlayerView("bob", "bob", null, "villager", "VILLAGER", false, null, "carol"));
+        assertThat(core.commands).last().isEqualTo(new CoreCommand.UseAbility("g1", "carol", "MARK", "bob"));
+        assertThat(afterMark.players()).allMatch(GameView.PlayerView::alive);
     }
 
     @Test
     void onlyLivingPlayersOfTheGameUseAbilities() {
         GameView game = startGame();
-        service.useAbility(game.id(), "carol", "NIGHT_KILL", "bob");
+        service.killPlayer(game.id(), "bob");
         int sent = core.commands.size();
 
-        assertThatThrownBy(() -> service.useAbility(game.id(), "mallory", "NIGHT_KILL", "alice"))
+        assertThatThrownBy(() -> service.useAbility(game.id(), "mallory", "MARK", "alice"))
                 .isInstanceOf(NotAllowedException.class).hasMessage("you are not a player of this game");
-        assertThatThrownBy(() -> service.useAbility(game.id(), "bob", "NIGHT_KILL", "alice"))
+        assertThatThrownBy(() -> service.useAbility(game.id(), "bob", "MARK", "alice"))
                 .isInstanceOf(NotAllowedException.class).hasMessage("dead players cannot use abilities");
         assertThat(core.commands).hasSize(sent);
     }
@@ -258,20 +260,20 @@ class GameServiceTest {
     void abilityRejectedByTheRefereeThrowsWithTheCoreReason() {
         GameView game = startGame();
         core.script = command -> List.of(new CoreEvent.EventRejected("g1", "USE_ABILITY",
-                "NIGHT_KILL can only be used at night"));
+                "player bob is already marked by carol"));
 
-        assertThatThrownBy(() -> service.useAbility(game.id(), "carol", "NIGHT_KILL", "bob"))
+        assertThatThrownBy(() -> service.useAbility(game.id(), "carol", "MARK", "bob"))
                 .isInstanceOf(EventRejectedException.class)
-                .hasMessage("NIGHT_KILL can only be used at night");
+                .hasMessage("player bob is already marked by carol");
         assertThat(service.getGame(game.id()).players()).allMatch(GameView.PlayerView::alive);
     }
 
     @Test
-    void anAbilityAndAnAdminKillOfTheSameTargetGetTheirOwnAnswer() throws Exception {
+    void aMarkAndAnAdminKillOfTheSameTargetGetTheirOwnAnswer() throws Exception {
         GameView game = startGame();
         core.script = command -> List.of();
         try (ExecutorService http = Executors.newFixedThreadPool(2)) {
-            Future<GameView> ability = http.submit(() -> service.useAbility(game.id(), "carol", "NIGHT_KILL", "bob"));
+            Future<GameView> mark = http.submit(() -> service.useAbility(game.id(), "carol", "MARK", "bob"));
             Future<GameView> admin = http.submit(() -> service.killPlayer(game.id(), "bob"));
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
             while (core.commandsOf(CoreCommand.UseAbility.class).isEmpty()
@@ -280,15 +282,105 @@ class GameServiceTest {
                 Thread.sleep(5);
             }
 
-            // The kill with a killer answers the ability; the admin kill (bob is already dead) is rejected.
-            core.push(new CoreEvent.PlayerKilled(game.id(), "bob", "carol"),
-                    new CoreEvent.EventRejected(game.id(), "KILL_PLAYER", "player is already dead"));
+            core.push(new CoreEvent.PlayerKilled(game.id(), "bob", null, "ADMIN"));
+            assertThat(mark.isDone()).as("a death does not answer a mark").isFalse();
+            assertThat(admin.get(1, TimeUnit.SECONDS).players().get(1).deathCause()).isEqualTo("ADMIN");
 
-            assertThat(ability.get(1, TimeUnit.SECONDS).players().get(1).killedBy()).isEqualTo("carol");
-            assertThatThrownBy(() -> admin.get(1, TimeUnit.SECONDS))
-                    .hasCauseInstanceOf(EventRejectedException.class)
-                    .hasMessageContaining("already dead");
+            core.push(new CoreEvent.PlayerMarked(game.id(), "carol", "bob"));
+            assertThat(mark.get(1, TimeUnit.SECONDS).status()).isEqualTo(GameStatus.RUNNING);
         }
+    }
+
+    @Test
+    void theMostMarkedPlayerDiesAtTheEndOfTheNightWithoutAnsweringAWaitingAdminKill() throws Exception {
+        GameView game = startGame();
+        core.script = command -> List.of();
+        try (ExecutorService http = Executors.newSingleThreadExecutor()) {
+            Future<GameView> admin = http.submit(() -> service.killPlayer(game.id(), "bob"));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (core.commandsOf(CoreCommand.KillPlayer.class).isEmpty()) {
+                assertThat(System.nanoTime()).as("kill sent").isLessThan(deadline);
+                Thread.sleep(5);
+            }
+
+            // The kill of the werewolves has no killer either, but it answers no event.
+            core.push(new CoreEvent.PlayerKilled(game.id(), "bob", null, "WEREWOLVES"),
+                    new CoreEvent.PhaseChanged(game.id(), "DAY", 2));
+            assertThat(admin.isDone()).isFalse();
+            GameView.PlayerView bob = service.getGame(game.id()).players().get(1);
+            assertThat(bob.alive()).isFalse();
+            assertThat(bob.position()).isNull();
+            assertThat(bob.deathCause()).isEqualTo("WEREWOLVES");
+            assertThat(bob.killedBy()).isNull();
+
+            core.push(new CoreEvent.EventRejected(game.id(), "KILL_PLAYER", "player is already dead"));
+            assertThatThrownBy(() -> admin.get(1, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(EventRejectedException.class);
+        }
+    }
+
+    // --- Marks ---
+
+    @Test
+    void theMarksAreAskedToTheCore() {
+        GameView game = startGame();
+        core.script = command -> command instanceof CoreCommand.GetMarks get
+                ? List.of(new CoreEvent.Marks(get.gameId(), "NIGHT", 1, Map.of("bob", List.of("carol"))))
+                : List.of();
+
+        GameMarks marks = service.getMarks(game.id());
+
+        assertThat(core.commands).last().isEqualTo(new CoreCommand.GetMarks("g1"));
+        assertThat(marks).isEqualTo(new GameMarks("g1", Phase.NIGHT, 1, Map.of("bob", List.of("carol"))));
+    }
+
+    @Test
+    void marksQueriesAreAnsweredInOrder() throws Exception {
+        GameView game = startGame();
+        core.script = command -> List.of();
+        try (ExecutorService http = Executors.newFixedThreadPool(2)) {
+            Future<GameMarks> first = http.submit(() -> service.getMarks(game.id()));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (core.commandsOf(CoreCommand.GetMarks.class).isEmpty()) {
+                assertThat(System.nanoTime()).as("first query sent").isLessThan(deadline);
+                Thread.sleep(5);
+            }
+            Future<GameMarks> second = http.submit(() -> service.getMarks(game.id()));
+            while (core.commandsOf(CoreCommand.GetMarks.class).size() < 2) {
+                assertThat(System.nanoTime()).as("second query sent").isLessThan(deadline);
+                Thread.sleep(5);
+            }
+
+            core.push(new CoreEvent.Marks(game.id(), "NIGHT", 1, Map.of()),
+                    new CoreEvent.Marks(game.id(), "NIGHT", 1, Map.of("alice", List.of("carol"))));
+
+            assertThat(first.get(1, TimeUnit.SECONDS).marks()).isEmpty();
+            assertThat(second.get(1, TimeUnit.SECONDS).marks()).containsKey("alice");
+        }
+    }
+
+    @Test
+    void aMarksQueryRejectedByTheCoreThrowsWithItsReason() {
+        GameView game = startGame();
+        core.script = command -> command instanceof CoreCommand.GetMarks get
+                ? List.of(new CoreEvent.QueryRejected(get.gameId(), "GET_MARKS", "unknown game: g1"))
+                : List.of();
+
+        assertThatThrownBy(() -> service.getMarks(game.id()))
+                .isInstanceOf(EventRejectedException.class)
+                .hasMessage("unknown game: g1");
+    }
+
+    @Test
+    void theMarksOfAnEndedOrUnknownGameAreNotAsked() throws Exception {
+        GameView game = startGame();
+        core.push(new CoreEvent.GameEnded(game.id(), "WEREWOLF", List.of("carol")));
+        int sent = core.commands.size();
+
+        assertThatThrownBy(() -> service.getMarks(game.id()))
+                .isInstanceOf(EventRejectedException.class).hasMessage("game is over");
+        assertThatThrownBy(() -> service.getMarks("nope")).isInstanceOf(GameNotFoundException.class);
+        assertThat(core.commands).hasSize(sent);
     }
 
     // --- Vote ---
@@ -447,7 +539,8 @@ class GameServiceTest {
         GameView afterKill = service.killPlayer(game.id(), "bob");
 
         assertThat(core.commands).last().isEqualTo(new CoreCommand.KillPlayer("g1", "bob"));
-        assertThat(afterKill.players()).contains(new GameView.PlayerView("bob", "bob", null, "villager", "VILLAGER", false, null, null));
+        assertThat(afterKill.players()).contains(new GameView.PlayerView("bob", "bob", null, "villager", "VILLAGER",
+                false, null, null, "ADMIN", false, null));
         assertThat(afterKill.status()).isEqualTo(GameStatus.RUNNING);
     }
 
@@ -524,9 +617,11 @@ class GameServiceTest {
 
         service.movePlayer(game.id(), "alice", "well");
         core.push(new CoreEvent.PhaseChanged("g1", "NIGHT", 1));
+        // A mark changes nothing the players see, but the werewolves follow the marks on each change.
+        service.useAbility(game.id(), "carol", "MARK", "alice");
         core.push(new CoreEvent.GameEnded("g1", "VILLAGER", List.of("alice")));
 
-        assertThat(changes).containsExactly("g1", "g1", "g1", "g1");
+        assertThat(changes).containsExactly("g1", "g1", "g1", "g1", "g1");
     }
 
     @Test
