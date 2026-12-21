@@ -23,6 +23,7 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
@@ -281,6 +282,39 @@ class LobbyServiceTest {
         assertThatThrownBy(() -> lobbies.leave("l1", BOB)).isInstanceOf(LobbyConflictException.class);
         assertThatThrownBy(() -> lobbies.start("l1", ALICE)).isInstanceOf(LobbyConflictException.class);
         assertThat(lobbies.join("l1", BOB).members()).hasSize(2);
+    }
+
+    // --- Change announcements ---
+
+    @Test
+    void everyChangeOfALobbyIsAnnouncedUntilItsGameIsOver() throws Exception {
+        loadMaps();
+        coreAcceptsGames();
+        List<String> changes = new CopyOnWriteArrayList<>();
+        lobbies.addChangeListener(changes::add);
+        lobbies.create(ALICE, settings("hamlet", null));
+
+        lobbies.join("l1", BOB);
+        lobbies.join("l1", BOB); // already in: nothing changes
+        lobbies.updateSettings("l1", ALICE, settings("hamlet", roles(1, 1)));
+        LobbyView started = lobbies.start("l1", ALICE);
+        assertThat(changes).containsExactly("l1", "l1", "l1", "l1"); // join, settings, starting, started
+
+        core.push(new CoreEvent.GameEnded(started.gameId(), "VILLAGER", List.of("alice")));
+        assertThat(changes).hasSize(5); // its game is over: the lobby closes
+    }
+
+    @Test
+    void theDeletionOfALobbyIsAnnounced() {
+        loadMaps();
+        List<String> changes = new CopyOnWriteArrayList<>();
+        lobbies.addChangeListener(changes::add);
+        lobbies.create(ALICE, settings("hamlet", null));
+
+        lobbies.leave("l1", ALICE);
+
+        assertThat(changes).isNotEmpty().allMatch("l1"::equals);
+        assertThatThrownBy(() -> lobbies.get("l1")).isInstanceOf(LobbyNotFoundException.class);
     }
 
     // --- End of the game ---

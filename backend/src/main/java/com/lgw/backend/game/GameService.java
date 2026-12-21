@@ -21,12 +21,15 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +49,9 @@ import org.slf4j.LoggerFactory;
  * </ul>
  * Messages nobody waits for ({@code PHASE_CHANGED}, {@code GAME_ENDED}, {@code CORE_SHUTDOWN}) update the games
  * as they come.
+ *
+ * <p>Every change of a game (creation, move, kill, phase, end, interruption) is announced to the change listeners
+ * ({@link #addChangeListener}), e.g. to push it to the players.
  *
  * <p>Each game keeps a copy of its map set, taken from the {@link MapService} when the game starts, so the
  * frontend can draw it even if the core's map sets change later.
@@ -77,6 +83,7 @@ public class GameService implements CoreEventListener {
     private final Map<String, PendingCreation> pendingCreations = new ConcurrentHashMap<>();
     /** Events sent and not answered yet, per game, in sending order. Each deque is guarded by itself. */
     private final Map<String, Deque<PendingEvent>> pendingEvents = new ConcurrentHashMap<>();
+    private final List<Consumer<String>> changeListeners = new CopyOnWriteArrayList<>();
 
     public GameService(CoreCommandSender sender, MapService maps, Duration responseTimeout) {
         this(sender, maps, responseTimeout, Clock.systemUTC(), () -> UUID.randomUUID().toString());
@@ -187,6 +194,19 @@ public class GameService implements CoreEventListener {
         return find(gameId).view();
     }
 
+    /** The game, or empty if unknown. */
+    public Optional<GameView> findGame(String gameId) {
+        return Optional.ofNullable(games.get(gameId)).map(Game::view);
+    }
+
+    /**
+     * {@code listener} receives the id of each game that changed. It is called on the thread reading the core's
+     * messages: it must return quickly.
+     */
+    public void addChangeListener(Consumer<String> listener) {
+        changeListeners.add(listener);
+    }
+
     /**
      * The map set of a game, as it was when the game started.
      *
@@ -271,6 +291,7 @@ public class GameService implements CoreEventListener {
                 start,
                 pending == null ? null : pending.profiles());
         games.put(game.id(), game);
+        changed(game.id());
         log.info("Game {} started on map {}: roles {}, positions {}, {} {}",
                 event.gameId(), event.map(), event.roles(), event.positions(), event.phase(), event.day());
         if (pending != null) {
@@ -293,6 +314,7 @@ public class GameService implements CoreEventListener {
             return;
         }
         game.kill(event.playerId(), event.killerId());
+        changed(event.gameId());
         if (event.killerId() == null) {
             log.info("Game {}: player {} killed by an administrator", event.gameId(), event.playerId());
             completeEvent(event.gameId(), CoreEvent.KILL_PLAYER, event.playerId(), game);
@@ -314,6 +336,7 @@ public class GameService implements CoreEventListener {
             return;
         }
         game.changePhase(phase, event.day(), clock.instant());
+        changed(event.gameId());
         log.info("Game {}: {} {}", event.gameId(), phase, event.day());
     }
 
@@ -324,6 +347,7 @@ public class GameService implements CoreEventListener {
             return;
         }
         game.move(event.playerId(), event.to());
+        changed(event.gameId());
         log.info("Game {}: player {} moved from {} to {}", event.gameId(), event.playerId(), event.from(), event.to());
         completeEvent(event.gameId(), CoreEvent.MOVE_PLAYER, event.playerId(), game);
     }
@@ -346,6 +370,7 @@ public class GameService implements CoreEventListener {
             return;
         }
         game.end(event.winningTeam(), event.winners());
+        changed(event.gameId());
         log.info("Game {} ended: {} win ({})", event.gameId(), event.winningTeam(), event.winners());
     }
 
@@ -357,10 +382,21 @@ public class GameService implements CoreEventListener {
                 Game game = games.get(gameId);
                 if (game != null) {
                     game.interrupt(reason);
+                    changed(gameId);
                 }
             }
         }
         failAllPending("core is shutting down");
+    }
+
+    private void changed(String gameId) {
+        for (Consumer<String> listener : changeListeners) {
+            try {
+                listener.accept(gameId);
+            } catch (RuntimeException e) {
+                log.warn("A change listener failed for game {}", gameId, e);
+            }
+        }
     }
 
     private void completeEvent(String gameId, String type, String player, Game game) {

@@ -95,6 +95,7 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 | `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90}` (`roles` and `phaseDurationSeconds` optional) | 201 + lobby; the player is its host and first member |
 | `GET /api/lobbies`                |                                               | the open lobbies (waiting, or game running), most recent first |
 | `GET /api/lobbies/{id}`           |                                               | the lobby. 404 if unknown                    |
+| `GET /api/lobbies/{id}/events`    |                                               | the lobby live (Server-Sent Events, see below). 404 if unknown |
 | `POST /api/lobbies/{id}/join`     |                                               | 200 + lobby. 409 once the game has started   |
 | `POST /api/lobbies/{id}/leave`    |                                               | 200 + lobby (a new host if the host left), 204 if the last member left: the lobby is deleted |
 | `PUT /api/lobbies/{id}/settings`  | `{"map":"village","roles":null,"phaseDurationSeconds":null}` | 200 + lobby. Host only (403)                 |
@@ -153,6 +154,7 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 | `POST /api/games`                | `{"map":"village","players":["a","b",…],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}` (`phaseDurationSeconds` optional) | 201 + game: the core validated the configuration, started the game by day, gave the roles and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
 | `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`), winners. 404 if unknown |
+| `GET /api/games/{id}/events`     |                                                      | the game live, as this player sees it (Server-Sent Events, see below). 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
 | `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, or the player moved less than 5 s ago |
 | `POST /api/games/{id}/abilities` | `{"ability":"NIGHT_KILL","target":"a"}`              | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, wrong phase, target elsewhere or dead, limit reached |
@@ -232,6 +234,33 @@ curl -s -X POST localhost:8080/api/games/<id>/kills -H "Content-Type: applicatio
 curl -s localhost:8080/api/games/<id>
 ```
 
+## Live updates
+
+Instead of polling, the frontend follows a lobby or a game with **Server-Sent Events**
+(`GET /api/lobbies/{id}/events`, `GET /api/games/{id}/events`, `Accept: text/event-stream`), with the session
+cookie (or the dev login headers) like any other request:
+
+```
+event:update
+data:{"id":"…","status":"RUNNING","phase":"NIGHT",…}
+
+:ping
+
+event:gone
+data:lobby:…
+```
+
+- `update`: the whole lobby or game, exactly as `GET` answers it to this player (secret roles and limited
+  sight included). Sent at once, then after each change: member joining or leaving, settings, start, end of the
+  game for a lobby; move, kill, phase, end, interruption for a game. Changes coming together are sent as one.
+- `gone`: the lobby was deleted (last member left) or the game is unknown; the stream ends.
+- `:ping` comments every `lgw.live.heartbeat` (20s) keep the connection open through proxies. A stream ends
+  after `lgw.live.timeout` (30m): the browser opens a new one.
+
+`GameService` and `LobbyService` announce their changes to listeners; `LiveUpdates` (package `live/`) keeps the
+open streams per lobby or game and sends, on a single thread, each subscriber its own view. Behind a proxy,
+turn its buffering off for these routes (nginx: `proxy_buffering off`), or the events arrive late.
+
 ## Core socket
 
 Protocol: see `core/README.md` ("Socket protocol"). Newline-delimited JSON in UTF-8, one JSON object
@@ -293,6 +322,7 @@ backend/
 │   ├── core/      # socket client to the core, port argument
 │   │   └── protocol/  # core messages (CoreCommand, CoreEvent)
 │   ├── game/      # games: REST API, GameService (state, phases, positions + matching the core's answers)
+│   ├── live/      # Server-Sent Events: LiveUpdates (streams per lobby or game)
 │   ├── lobby/     # lobbies: REST API, LobbyService (members, settings, start)
 │   ├── map/       # map sets: REST API, MapService (copy of the core's map sets)
 │   └── role/      # roles: REST API, RoleService (copy of the core's roles)

@@ -4,11 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.lgw.backend.auth.CurrentUserArgumentResolver;
 import com.lgw.backend.core.CoreSocketClient;
 import com.lgw.backend.map.MapService;
+import java.io.UnsupportedEncodingException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -364,6 +366,42 @@ class GameEndToEndTest {
     }
 
     @Test
+    @Order(6)
+    void liveUpdatesFollowTheGameAndTheLobby() throws Exception {
+        // A game: its stream sends the state at once, then after each change.
+        JsonNode game = createGame("""
+                {"map":"hamlet","players":["alice","bob","carol"],"roles":{"villager":2,"werewolf":1}}
+                """);
+        String gameId = game.get("id").asString();
+        MvcResult gameStream = mvc.perform(get("/api/games/{id}/events", gameId).accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        waitUntil(() -> updates(gameStream) == 1, "the game is sent at once");
+
+        String villager = playersOfTeam(game, "VILLAGER").getFirst();
+        kill(gameId, villager).andExpect(status().isOk());
+        waitUntil(() -> text(gameStream).contains("\"id\":\"" + villager + "\",\"name\"")
+                && updates(gameStream) >= 2, "the kill is pushed");
+        kill(gameId, playersOfTeam(game, "WEREWOLF").getFirst()).andExpect(status().isOk());
+        waitUntil(() -> text(gameStream).contains("\"status\":\"ENDED\""), "the end is pushed");
+        mvc.perform(get("/api/games/nope/events").accept(MediaType.TEXT_EVENT_STREAM)).andExpect(status().isNotFound());
+
+        // A lobby: members joining are pushed; the stream says when the lobby is deleted.
+        String lobbyId = asUser(post("/api/lobbies"), "alice", "Alice")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"map\":\"hamlet\"}")
+                .andReturnJson(status().isCreated()).get("id").asString();
+        MvcResult lobbyStream = asUser(get("/api/lobbies/{id}/events", lobbyId), "alice", null)
+                .accept(MediaType.TEXT_EVENT_STREAM)
+                .andReturn(request().asyncStarted());
+        waitUntil(() -> updates(lobbyStream) == 1, "the lobby is sent at once");
+        asUser(post("/api/lobbies/{id}/join", lobbyId), "bob", "Bob").andReturnJson(status().isOk());
+        waitUntil(() -> text(lobbyStream).contains("\"name\":\"Bob\""), "bob's arrival is pushed");
+        asUser(post("/api/lobbies/{id}/leave", lobbyId), "bob", null).andReturnJson(status().isOk());
+        asUser(post("/api/lobbies/{id}/leave", lobbyId), "alice", null).andExpect(status().isNoContent());
+        waitUntil(() -> text(lobbyStream).contains("event:gone"), "the deletion is pushed");
+    }
+
+    @Test
     @Order(7)
     void survivesACoreCrashAndReconnects() throws Exception {
         core.kill();
@@ -421,6 +459,19 @@ class GameEndToEndTest {
         UserRequest content(String body) {
             request.content(body);
             return this;
+        }
+
+        UserRequest accept(MediaType type) {
+            request.accept(type);
+            return this;
+        }
+
+        MvcResult andReturn(ResultMatcher expected) throws Exception {
+            return mvc.perform(request).andExpect(expected).andReturn();
+        }
+
+        ResultActions andExpect(ResultMatcher expected) throws Exception {
+            return mvc.perform(request).andExpect(expected);
         }
 
         JsonNode andReturnJson(ResultMatcher expected) throws Exception {
@@ -524,6 +575,19 @@ class GameEndToEndTest {
         List<String> values = new ArrayList<>();
         array.forEach(value -> values.add(value.asString()));
         return values;
+    }
+
+    /** What a Server-Sent Events stream received so far. */
+    private static String text(MvcResult stream) {
+        try {
+            return stream.getResponse().getContentAsString();
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static int updates(MvcResult stream) {
+        return text(stream).split("event:update", -1).length - 1;
     }
 
     private static void waitUntil(BooleanSupplier condition, String description) throws InterruptedException {

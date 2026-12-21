@@ -25,6 +25,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -38,6 +40,9 @@ import org.slf4j.LoggerFactory;
  * starts the game once the lobby is ready: {@link #problems} lists what is wrong (number of players not
  * supported by the map, unknown role, roles not matching the number of players…). The core still has the last
  * word: it may reject the configuration (→ 422).
+ *
+ * <p>Every change of a lobby (members, settings, start, end of its game, deletion) is announced to the change
+ * listeners ({@link #addChangeListener}), e.g. to push it to the members.
  */
 public class LobbyService {
 
@@ -53,6 +58,7 @@ public class LobbyService {
     private final Clock clock;
     private final Supplier<String> idGenerator;
     private final Map<String, Lobby> lobbies = new ConcurrentHashMap<>();
+    private final List<Consumer<String>> changeListeners = new CopyOnWriteArrayList<>();
 
     /** @param defaultPhaseDurationSeconds duration of a day and of a night when the host did not choose one */
     public LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds) {
@@ -67,6 +73,13 @@ public class LobbyService {
         this.defaultPhaseDurationSeconds = defaultPhaseDurationSeconds;
         this.clock = clock;
         this.idGenerator = idGenerator;
+        // A lobby closes when its game is over.
+        games.addChangeListener(this::onGameChanged);
+    }
+
+    /** {@code listener} receives the id of each lobby that changed, or was deleted. It must return quickly. */
+    public void addChangeListener(Consumer<String> listener) {
+        changeListeners.add(listener);
     }
 
     /** Creates a lobby hosted by {@code user}, who joins it. */
@@ -104,6 +117,7 @@ public class LobbyService {
                 requireWaiting(lobby);
                 lobby.members.put(user.id(), member(user));
                 log.info("Lobby {}: {} joined", lobbyId, user.id());
+                changed(lobbyId);
             }
             return view(lobby);
         }
@@ -124,9 +138,11 @@ public class LobbyService {
             requireWaiting(lobby);
             lobby.members.remove(user.id());
             log.info("Lobby {}: {} left", lobbyId, user.id());
+            changed(lobbyId);
             if (lobby.members.isEmpty()) {
                 lobbies.remove(lobbyId);
                 log.info("Lobby {} deleted: nobody left", lobbyId);
+                changed(lobbyId);
                 return Optional.empty();
             }
             if (lobby.hostId.equals(user.id())) {
@@ -143,6 +159,7 @@ public class LobbyService {
             requireHost(lobby, user);
             requireWaiting(lobby);
             lobby.apply(settings);
+            changed(lobbyId);
             return view(lobby);
         }
     }
@@ -170,6 +187,7 @@ public class LobbyService {
             }
             // STARTING: nobody joins, leaves or changes the settings while the core answers.
             lobby.status = LobbyStatus.STARTING;
+            changed(lobbyId);
             map = lobby.map;
             players = lobby.memberIds();
             // The core wants strictly positive counts: the roles nobody plays are left out.
@@ -189,12 +207,14 @@ public class LobbyService {
                 lobby.status = LobbyStatus.STARTED;
                 lobby.gameId = game.id();
                 log.info("Lobby {}: game {} started", lobbyId, game.id());
+                changed(lobbyId);
                 return view(lobby);
             }
         } catch (RuntimeException e) {
             synchronized (lobby) {
                 lobby.status = LobbyStatus.WAITING;
             }
+            changed(lobbyId);
             throw e;
         }
     }
@@ -278,6 +298,22 @@ public class LobbyService {
                     List.copyOf(lobby.members.values()),
                     lobby.status == LobbyStatus.WAITING ? List.copyOf(problems(lobby)) : List.of(),
                     lobby.gameId, lobby.createdAt);
+        }
+    }
+
+    private void onGameChanged(String gameId) {
+        lobbies.values().stream()
+                .filter(lobby -> gameId.equals(lobby.gameId))
+                .forEach(lobby -> changed(lobby.id));
+    }
+
+    private void changed(String lobbyId) {
+        for (Consumer<String> listener : changeListeners) {
+            try {
+                listener.accept(lobbyId);
+            } catch (RuntimeException e) {
+                log.warn("A change listener failed for lobby {}", lobbyId, e);
+            }
         }
     }
 
