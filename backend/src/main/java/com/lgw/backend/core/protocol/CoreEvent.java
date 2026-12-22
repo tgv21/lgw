@@ -26,6 +26,11 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreEvent.PhaseChanged.class, name = "PHASE_CHANGED"),
         @JsonSubTypes.Type(value = CoreEvent.VoteCast.class, name = "VOTE_CAST"),
         @JsonSubTypes.Type(value = CoreEvent.VoteResult.class, name = "VOTE_RESULT"),
+        @JsonSubTypes.Type(value = CoreEvent.RoleSeen.class, name = "ROLE_SEEN"),
+        @JsonSubTypes.Type(value = CoreEvent.RoleAnnounced.class, name = "ROLE_ANNOUNCED"),
+        @JsonSubTypes.Type(value = CoreEvent.PlayerProtected.class, name = "PLAYER_PROTECTED"),
+        @JsonSubTypes.Type(value = CoreEvent.IdiotRevealed.class, name = "IDIOT_REVEALED"),
+        @JsonSubTypes.Type(value = CoreEvent.LonersSpotted.class, name = "LONERS_SPOTTED"),
         @JsonSubTypes.Type(value = CoreEvent.EventRejected.class, name = "EVENT_REJECTED"),
         @JsonSubTypes.Type(value = CoreEvent.GameEnded.class, name = "GAME_ENDED"),
         @JsonSubTypes.Type(value = CoreEvent.Error.class, name = "ERROR"),
@@ -177,6 +182,58 @@ public sealed interface CoreEvent {
         public VoteResult {
             // Keeps the order of the core (Map.copyOf would not).
             votes = votes == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(votes));
+        }
+    }
+
+    /**
+     * {@code ROLE_SEEN}: the referee accepted a {@code SEE} (seer, chatty seer). Private to the seer.
+     *
+     * @param playerId the seer
+     * @param target   the seen player
+     * @param role     role name of the seen player
+     */
+    record RoleSeen(String gameId, String playerId, String target, String role) implements CoreEvent {
+    }
+
+    /**
+     * {@code ROLE_ANNOUNCED}: a chatty seer saw a role; it is announced to every player, without saying whose role
+     * it is nor who saw it. Follows the {@link RoleSeen} of that seer.
+     *
+     * @param role the seen role name
+     */
+    record RoleAnnounced(String gameId, String role) implements CoreEvent {
+    }
+
+    /**
+     * {@code PLAYER_PROTECTED}: the referee accepted a {@code PROTECT} (bodyguard): the target cannot be killed by
+     * the werewolves at the end of the following night. Private to the bodyguard.
+     *
+     * @param playerId the bodyguard
+     * @param target   the protected player (the bodyguard may protect themselves)
+     */
+    record PlayerProtected(String gameId, String playerId, String target) implements CoreEvent {
+    }
+
+    /**
+     * {@code IDIOT_REVEALED}: the vote designated the village idiot for the first time: they survive (no
+     * {@link PlayerKilled}), are revealed and lose {@code VOTE}. Follows the {@link VoteResult}. Public.
+     *
+     * @param playerId the village idiot
+     */
+    record IdiotRevealed(String gameId, String playerId) implements CoreEvent {
+    }
+
+    /**
+     * {@code LONERS_SPOTTED}: the referee accepted a {@code SPOT_LONERS} (Warwick, at night): the places where exactly
+     * one living player stands at that moment. Private to that player.
+     *
+     * @param playerId the player who asked
+     * @param places   the places, in map order
+     */
+    record LonersSpotted(String gameId, String playerId, List<String> places) implements CoreEvent {
+
+        public LonersSpotted {
+            places = places == null ? List.of() : List.copyOf(places);
         }
     }
 

@@ -55,6 +55,16 @@ final class Game {
     private final Map<String, Integer> movesThisPhase = new HashMap<>();
     /** When the backend learnt the last accepted move of each player. */
     private final Map<String, Instant> lastMoves = new HashMap<>();
+    /** Roles seen by each seer ({@code SEE}), oldest first. */
+    private final Map<String, List<GameView.RoleSight>> seenRoles = new HashMap<>();
+    /** Players protected by each bodyguard ({@code PROTECT}), oldest first. */
+    private final Map<String, List<GameView.Protection>> protections = new HashMap<>();
+    /** Last answer to {@code SPOT_LONERS} of each player, during the current night. */
+    private final Map<String, GameView.Loners> loners = new HashMap<>();
+    /** Living players whose role was announced to everybody (the village idiot spared by the vote). */
+    private final Set<String> revealed = new HashSet<>();
+    /** Abilities each player lost during the game (the revealed idiot loses {@code VOTE}). */
+    private final Map<String, List<String>> lostAbilities = new HashMap<>();
 
     private GameMap map;
     private GameStatus status = GameStatus.RUNNING;
@@ -242,6 +252,39 @@ final class Game {
         log.add(GameView.LogEntry.vote(at, phase, day, copy, eliminated));
     }
 
+    /** A seer saw the role of a player ({@code ROLE_SEEN}), during the current day. */
+    synchronized void see(String seer, String target, String role) {
+        seenRoles.computeIfAbsent(seer, key -> new ArrayList<>()).add(new GameView.RoleSight(day, target, role));
+    }
+
+    /** A chatty seer saw a role, announced to everybody without saying whose ({@code ROLE_ANNOUNCED}). */
+    synchronized void announceRole(String role, Instant at) {
+        log.add(GameView.LogEntry.roleAnnounced(at, phase, day, role));
+    }
+
+    /** A bodyguard protects a player for the night of the current day ({@code PLAYER_PROTECTED}). */
+    synchronized void protect(String bodyguard, String target) {
+        protections.computeIfAbsent(bodyguard, key -> new ArrayList<>()).add(new GameView.Protection(day, target));
+    }
+
+    /** The places where a single player stands, as {@code player} asked during the night ({@code LONERS_SPOTTED}). */
+    synchronized void spotLoners(String player, List<String> places, Instant at) {
+        loners.put(player, new GameView.Loners(at, day, places));
+    }
+
+    /**
+     * The vote designated the village idiot, who survives ({@code IDIOT_REVEALED}): their role is announced to
+     * everybody and they lose {@code VOTE}.
+     */
+    synchronized void revealIdiot(String player, Instant at) {
+        if (!revealed.add(player)) {
+            return;
+        }
+        lostAbilities.computeIfAbsent(player, key -> new ArrayList<>()).add(GameService.VOTE);
+        votes.remove(player);
+        log.add(GameView.LogEntry.idiotRevealed(at, phase, day, player, roles.get(player), teams.get(player)));
+    }
+
     /** The core accepted a move of the player, learnt at {@code at}: it counts against their speed this phase. */
     synchronized void move(String player, String to, Instant at) {
         if (Boolean.TRUE.equals(alive.get(player))) {
@@ -260,6 +303,8 @@ final class Game {
         movesThisPhase.clear();
         // Votes only last a day (VOTE_RESULT already cleared them, unless it was lost).
         votes.clear();
+        // The places of the loners are only worth the night they were asked.
+        loners.clear();
         log.add(GameView.LogEntry.of(at, GameView.LogEntry.PHASE_CHANGED, phase, day));
     }
 
@@ -288,14 +333,30 @@ final class Game {
             players.add(new GameView.PlayerView(player, profile.name(), profile.avatarUrl(), role, teams.get(player),
                     alive.get(player), positions.get(player), killers.get(player), deathCauses.get(player),
                     votes.containsKey(player), votes.get(player), speed, movesLeft,
-                    lastMove == null ? null : lastMove.plus(MOVE_COOLDOWN)));
+                    lastMove == null ? null : lastMove.plus(MOVE_COOLDOWN),
+                    revealed.contains(player) && Boolean.TRUE.equals(alive.get(player)),
+                    lostAbilities.getOrDefault(player, List.of())));
         });
         Instant phaseEndsAt = status == GameStatus.RUNNING && phaseDuration != null && phaseStartedAt != null
                 ? phaseStartedAt.plus(phaseDuration) : null;
         return new GameView(id, status, mapName, phase, day,
                 phaseDuration == null ? 0 : phaseDuration.toSeconds(), phaseEndsAt,
                 List.copyOf(players), List.copyOf(voteResults), compositionVisible, rolesInPlay(), winningTeam,
-                winners, interruptionReason, createdBy, createdAt, List.copyOf(log));
+                winners, interruptionReason, createdBy, createdAt, List.copyOf(log), secrets());
+    }
+
+    /** What each player learnt with their abilities, in the order of the players. */
+    private Map<String, GameView.PlayerSecrets> secrets() {
+        Map<String, GameView.PlayerSecrets> result = new LinkedHashMap<>();
+        roles.keySet().forEach(player -> {
+            List<GameView.RoleSight> seen = seenRoles.get(player);
+            List<GameView.Protection> guarded = protections.get(player);
+            GameView.Loners spotted = loners.get(player);
+            if (seen != null || guarded != null || spotted != null) {
+                result.put(player, new GameView.PlayerSecrets(seen, guarded, spotted));
+            }
+        });
+        return Collections.unmodifiableMap(result);
     }
 
     /** Speed of the player during the current phase, {@code null} if the core did not give it. */
