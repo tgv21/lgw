@@ -2,7 +2,11 @@ package com.lgw.core.game.ability;
 
 import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
+import com.lgw.core.domain.GameTime;
+import com.lgw.core.game.Corpse;
 import com.lgw.core.game.Player;
+import com.lgw.core.game.event.DeathCause;
+import com.lgw.core.game.event.GameUpdate;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,6 +32,16 @@ final class FakeContext implements AbilityContext {
     final Set<List<PlayerId>> marks = new HashSet<>();
     final Map<PlayerId, PlayerId> protections = new HashMap<>();
     final Map<PlayerId, PlayerId> protectedTheDayBefore = new HashMap<>();
+    final Set<String> fullPlaces = new HashSet<>();
+    final Map<PlayerId, Corpse> corpses = new HashMap<>();
+    final List<List<Object>> kills = new ArrayList<>();
+    final List<List<PlayerId>> revivals = new ArrayList<>();
+
+    /** Kills the player and leaves their corpse on their place. */
+    void leaveCorpse(Player player) {
+        player.kill();
+        corpses.put(player.id(), new Corpse(player.id(), positions.get(player.id()), new GameTime(day, phase)));
+    }
 
     Player add(Player player, String place) {
         players.put(player.id(), player);
@@ -85,5 +99,31 @@ final class FakeContext implements AbilityContext {
     @Override
     public Optional<PlayerId> protectedTheDayBefore(PlayerId protector) {
         return Optional.ofNullable(protectedTheDayBefore.get(protector));
+    }
+
+    @Override
+    public boolean isFull(String place) {
+        return fullPlaces.contains(place);
+    }
+
+    @Override
+    public List<GameUpdate> kill(PlayerId killer, PlayerId victim, DeathCause cause) {
+        kills.add(List.of(killer, victim, cause));
+        players.get(victim).kill();
+        return List.of(new GameUpdate.PlayerKilled(victim, killer, cause));
+    }
+
+    @Override
+    public Optional<Corpse> corpseOf(PlayerId player) {
+        return Optional.ofNullable(corpses.get(player));
+    }
+
+    @Override
+    public GameUpdate revive(PlayerId reviver, PlayerId player) {
+        revivals.add(List.of(reviver, player));
+        Corpse corpse = corpses.remove(player);
+        players.get(player).revive();
+        positions.put(player, corpse.place());
+        return new GameUpdate.PlayerRevived(reviver, player, corpse.place());
     }
 }

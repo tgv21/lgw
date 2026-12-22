@@ -1,5 +1,7 @@
 package com.lgw.core.domain;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -29,5 +31,13 @@ class TeamTest {
     @ValueSource(strings = {"villager", "Werewolf", "WITCH", " VILLAGER"})
     void rejectsUnknownNames(String name) {
         assertEquals(Optional.empty(), Team.fromName(name));
+    }
+
+    @Test
+    void onlySoloPlayersPlayAlone() {
+        assertEquals(Optional.of(Team.SOLO), Team.fromName("SOLO"));
+        assertTrue(Team.SOLO.isSolo());
+        assertFalse(Team.VILLAGER.isSolo());
+        assertFalse(Team.WEREWOLF.isSolo());
     }
 }

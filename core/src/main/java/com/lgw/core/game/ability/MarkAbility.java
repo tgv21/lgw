@@ -6,6 +6,8 @@ import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.role.Ability;
 
+import java.util.Optional;
+
 /**
  * {@link Ability#MARK}: during the night, a living player on the same place, at most once by each
  * marker. The mark stays if the target moves away afterwards.
@@ -18,9 +20,9 @@ final class MarkAbility extends TargetedAbility {
 
     @Override
     protected EventOutcome useOn(AbilityContext context, Player marker, Player target) {
-        String place = context.positionOf(marker.id()).orElseThrow();
-        if (!place.equals(context.positionOf(target.id()).orElseThrow())) {
-            return EventOutcome.rejected("player " + target.id() + " is not on the same place");
+        Optional<String> elsewhere = notOnSamePlace(context, marker, target);
+        if (elsewhere.isPresent()) {
+            return EventOutcome.rejected(elsewhere.get());
         }
         if (!context.mark(marker.id(), target.id())) {
             return EventOutcome.rejected("player " + target.id() + " is already marked by " + marker.id());

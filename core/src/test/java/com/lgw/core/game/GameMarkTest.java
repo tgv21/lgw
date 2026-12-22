@@ -78,10 +78,14 @@ class GameMarkTest {
         }
     }
 
-    /** Ends the night: the updates of the end of the night, without the phase change. */
+    /**
+     * Ends the night: the updates of the end of the night, without the phase change and the corpses
+     * (see {@link GameCorpseTest}).
+     */
     private List<GameUpdate> endNight() {
         List<GameUpdate> updates = new ArrayList<>(game.advancePhase());
-        updates.removeIf(GameUpdate.PhaseChanged.class::isInstance);
+        updates.removeIf(update -> update instanceof GameUpdate.PhaseChanged
+                || update instanceof GameUpdate.CorpseAppeared);
         return updates;
     }
 
@@ -100,7 +104,8 @@ class GameMarkTest {
         mark(W1, V1);
 
         assertEquals(List.of(new GameUpdate.PlayerKilled(V1, null, DeathCause.WEREWOLVES),
-                new GameUpdate.PhaseChanged(Phase.DAY, 2)), game.advancePhase());
+                new GameUpdate.CorpseAppeared(V1, "a"), new GameUpdate.PhaseChanged(Phase.DAY, 2)),
+                game.advancePhase());
         assertFalse(game.player(V1).orElseThrow().isAlive());
         assertEquals(Optional.empty(), game.positionOf(V1));
     }
@@ -290,8 +295,8 @@ class GameMarkTest {
         night();
         mark(W1, V1);
 
-        assertEquals(List.of(new GameUpdate.PlayerKilled(V1, null, DeathCause.WEREWOLVES)), game.advancePhase(),
-                "no new day once the game is over");
+        assertEquals(List.of(new GameUpdate.PlayerKilled(V1, null, DeathCause.WEREWOLVES),
+                new GameUpdate.CorpseAppeared(V1, "a")), game.advancePhase(), "no new day once the game is over");
         assertTrue(game.isOver());
         assertEquals(Team.WEREWOLF, game.result().orElseThrow().winningTeam());
         assertEquals(Phase.NIGHT, game.phase());

@@ -91,7 +91,8 @@ class GameTest {
     void killsAPlayerByAdministrationCommand() {
         EventOutcome outcome = game.apply(kill(V1));
 
-        assertEquals(EventOutcome.applied(new GameUpdate.PlayerKilled(V1, null, DeathCause.ADMIN)), outcome);
+        assertEquals(EventOutcome.applied(new GameUpdate.PlayerKilled(V1, null, DeathCause.ADMIN),
+                new GameUpdate.CorpseAppeared(V1, "a")), outcome);
         assertFalse(game.player(V1).orElseThrow().isAlive());
         assertFalse(game.isOver());
     }

@@ -22,8 +22,9 @@ import java.util.Set;
  *   <li>a game id is provided;</li>
  *   <li>at least one player, no missing id, no duplicate id;</li>
  *   <li>every role of the composition exists and has a strictly positive player count;</li>
- *   <li>the base teams of the roles cover at least {@value #MIN_TEAMS} teams (otherwise the game would
- *       already be over);</li>
+ *   <li>the players form at least {@value #MIN_TEAMS} sides (otherwise the game would already be over):
+ *       a side is a base team, except that every player of a {@link Team#SOLO} role is a side of their
+ *       own;</li>
  *   <li>the composition accounts for exactly as many players as provided;</li>
  *   <li>the phase duration is at least {@value #MIN_PHASE_DURATION_SECONDS} seconds (by default);</li>
  *   <li>the map set exists and has spawn points for this number of players.</li>
@@ -102,6 +103,7 @@ public final class ConfigurationValidator {
         }
         int total = 0;
         Set<Team> baseTeams = EnumSet.noneOf(Team.class);
+        int soloPlayers = 0;
         for (Map.Entry<String, Integer> entry : composition.entrySet()) {
             String name = entry.getKey();
             if (name == null) {
@@ -113,10 +115,14 @@ public final class ConfigurationValidator {
             if (count == null || count <= 0) {
                 throw new InvalidConfigurationException("role " + name + " must have a positive player count");
             }
-            baseTeams.add(role.baseTeam());
+            if (role.baseTeam().isSolo()) {
+                soloPlayers += count;
+            } else {
+                baseTeams.add(role.baseTeam());
+            }
             total += count;
         }
-        if (baseTeams.size() < MIN_TEAMS) {
+        if (baseTeams.size() + soloPlayers < MIN_TEAMS) {
             throw new InvalidConfigurationException("at least " + MIN_TEAMS + " teams are required");
         }
         return total;

@@ -16,7 +16,7 @@ class RoleCatalogTest {
         RoleCatalog catalog = RoleCatalog.of(List.of(StandardRoles.VILLAGER));
 
         assertEquals(Optional.of(StandardRoles.VILLAGER), catalog.find("villager"));
-        assertEquals(Optional.empty(), catalog.find("witch"));
+        assertEquals(Optional.empty(), catalog.find("necromancer"));
         assertEquals(Optional.empty(), catalog.find(null));
         assertEquals(1, catalog.size());
     }
@@ -49,8 +49,9 @@ class RoleCatalogTest {
     void theStandardCatalogHoldsTheStandardRoles() {
         RoleCatalog catalog = RoleCatalog.standard();
 
-        assertEquals(List.of(StandardRoles.BODYGUARD, StandardRoles.CHATTY_SEER, StandardRoles.IDIOT,
-                StandardRoles.SEER, StandardRoles.VILLAGER, StandardRoles.WARWICK, StandardRoles.WEREWOLF),
+        assertEquals(List.of(StandardRoles.ASSASSIN, StandardRoles.BODYGUARD, StandardRoles.CHATTY_SEER,
+                StandardRoles.IDIOT, StandardRoles.SEER, StandardRoles.VILLAGER, StandardRoles.WARWICK,
+                StandardRoles.WEREWOLF, StandardRoles.WITCH),
                 List.copyOf(catalog.all()));
     }
 }

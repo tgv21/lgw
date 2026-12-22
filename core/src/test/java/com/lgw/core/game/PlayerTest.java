@@ -160,4 +160,28 @@ class PlayerTest {
         assertEquals("Player[p1, villager, VILLAGER, speed 2, alive]",
                 new Player(PlayerId.of("p1"), StandardRoles.VILLAGER).toString());
     }
+
+    @Test
+    void comesBackToLifeWithItsRoleTeamAndSpeed() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.WEREWOLF);
+        player.changeSpeed(1);
+        player.kill();
+
+        player.revive();
+
+        assertTrue(player.isAlive());
+        assertEquals(StandardRoles.WEREWOLF, player.role());
+        assertEquals(Team.WEREWOLF, player.team());
+        assertEquals(3, player.speed());
+        player.kill();
+        assertFalse(player.isAlive(), "may die again");
+    }
+
+    @Test
+    void aLivingPlayerCannotComeBackToLife() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.VILLAGER);
+
+        IllegalStateException error = assertThrows(IllegalStateException.class, player::revive);
+        assertEquals("player p1 is alive", error.getMessage());
+    }
 }

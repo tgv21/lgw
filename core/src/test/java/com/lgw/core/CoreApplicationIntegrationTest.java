@@ -121,7 +121,7 @@ class CoreApplicationIntegrationTest {
                 for (Map.Entry<String, String> entry : assignments.get(gameId).entrySet()) {
                     if (entry.getValue().equals(victims)) {
                         backend.killPlayer(gameId, entry.getKey());
-                        expectedMessages++;
+                        expectedMessages += 2; // PLAYER_KILLED, CORPSE_APPEARED
                     }
                 }
                 expectedMessages++; // GAME_ENDED

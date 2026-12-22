@@ -113,6 +113,18 @@ public final class Player {
     }
 
     /**
+     * Brings the player back to life.
+     *
+     * @throws IllegalStateException if the player is alive
+     */
+    public void revive() {
+        if (alive) {
+            throw new IllegalStateException("player " + id + " is alive");
+        }
+        alive = true;
+    }
+
+    /**
      * @return whether the role of the player grants the ability and it was not revoked
      */
     public boolean hasAbility(Ability ability) {

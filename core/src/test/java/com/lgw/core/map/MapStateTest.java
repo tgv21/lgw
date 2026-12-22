@@ -101,4 +101,26 @@ class MapStateTest {
         assertThrows(IllegalArgumentException.class, () -> new MapState(graph, Map.of(P1, "b", P2, "b")));
         assertThrows(NullPointerException.class, () -> new MapState(null, Map.of()));
     }
+
+    @Test
+    void putsBackAPlayerWhoLeftTheMap() {
+        state.remove(P1);
+
+        state.add(P1, "c");
+
+        assertEquals(Optional.of("c"), state.positionOf(P1));
+        assertEquals(1, state.occupancy("a"));
+        assertEquals(1, state.occupancy("c"));
+    }
+
+    @Test
+    void refusesToAddAPlayerAlreadyOnTheMapOrOnAFullOrUnknownPlace() {
+        assertThrows(IllegalStateException.class, () -> state.add(P1, "c"));
+        PlayerId p3 = PlayerId.of("p3");
+        state.move(P2, "b");
+        assertThrows(IllegalArgumentException.class, () -> state.add(p3, "b"));
+        assertThrows(IllegalArgumentException.class, () -> state.add(p3, "nowhere"));
+        assertThrows(NullPointerException.class, () -> state.add(null, "a"));
+        assertEquals(Optional.empty(), state.positionOf(p3));
+    }
 }

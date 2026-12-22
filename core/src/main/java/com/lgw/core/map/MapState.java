@@ -83,6 +83,19 @@ public final class MapState {
     }
 
     /**
+     * Puts a player who is not on the map on a place (e.g. when they come back to life).
+     *
+     * @throws IllegalStateException    if the player is already on the map
+     * @throws IllegalArgumentException if the place is unknown or full
+     */
+    public void add(PlayerId player, String node) {
+        if (positions.containsKey(Objects.requireNonNull(player, "player"))) {
+            throw new IllegalStateException("player " + player + " is already on the map");
+        }
+        place(player, node);
+    }
+
+    /**
      * Takes a player off the map (e.g. when they die). Does nothing if they are not on it.
      */
     public void remove(PlayerId player) {

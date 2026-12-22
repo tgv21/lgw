@@ -22,6 +22,8 @@ public final class AbilityRules {
                 case VOTE -> new VoteAbility();
                 case SEE -> new SeeAbility();
                 case PROTECT -> new ProtectAbility();
+                case ASSASSINATE -> new AssassinateAbility();
+                case RESURRECT -> new ResurrectAbility();
                 case SPOT_LONERS -> new SpotLonersAbility();
                 case NIGHT_SPEED -> new NightSpeedAbility();
                 case GOSSIP -> new GossipAbility();

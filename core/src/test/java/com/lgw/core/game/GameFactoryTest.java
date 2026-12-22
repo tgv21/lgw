@@ -64,7 +64,7 @@ class GameFactoryTest {
     @Test
     void refusesAnUnknownRole() {
         assertThrows(IllegalArgumentException.class,
-                () -> factory.create(configuration("village", Map.of("villager", 3, "witch", 2))));
+                () -> factory.create(configuration("village", Map.of("villager", 3, "necromancer", 2))));
     }
 
     @Test

@@ -38,6 +38,14 @@ public interface UsageLimit {
         return new PerPhaseLimit(maxUses);
     }
 
+    /**
+     * At most once during each phase, and never during the same phase of two days in a row (e.g. not
+     * on two nights in a row).
+     */
+    static UsageLimit everyOtherPhase() {
+        return EveryOtherPhaseLimit.INSTANCE;
+    }
+
     /** At most {@code maxUses} uses during the whole game. */
     static UsageLimit perGame(int maxUses) {
         return new PerGameLimit(maxUses);

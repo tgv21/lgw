@@ -30,12 +30,16 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
         @JsonSubTypes.Type(value = RoleAnnouncedMessage.class, name = "ROLE_ANNOUNCED"),
         @JsonSubTypes.Type(value = PlayerProtectedMessage.class, name = "PLAYER_PROTECTED"),
         @JsonSubTypes.Type(value = IdiotRevealedMessage.class, name = "IDIOT_REVEALED"),
-        @JsonSubTypes.Type(value = LonersSpottedMessage.class, name = "LONERS_SPOTTED")
+        @JsonSubTypes.Type(value = LonersSpottedMessage.class, name = "LONERS_SPOTTED"),
+        @JsonSubTypes.Type(value = CorpseAppearedMessage.class, name = "CORPSE_APPEARED"),
+        @JsonSubTypes.Type(value = CorpseRemovedMessage.class, name = "CORPSE_REMOVED"),
+        @JsonSubTypes.Type(value = PlayerRevivedMessage.class, name = "PLAYER_REVIVED")
 })
 public sealed interface OutgoingMessage
         permits GameCreatedMessage, GameRejectedMessage, PlayerKilledMessage, PlayerMovedMessage,
         EventRejectedMessage, GameEndedMessage, ErrorMessage, CoreShutdownMessage,
         MapListMessage, MapDetailsMessage, MapNotFoundMessage, RoleListMessage, PhaseChangedMessage,
         VoteCastMessage, VoteResultMessage, PlayerMarkedMessage, MarksMessage, QueryRejectedMessage,
-        RoleSeenMessage, RoleAnnouncedMessage, PlayerProtectedMessage, IdiotRevealedMessage, LonersSpottedMessage {
+        RoleSeenMessage, RoleAnnouncedMessage, PlayerProtectedMessage, IdiotRevealedMessage, LonersSpottedMessage,
+        CorpseAppearedMessage, CorpseRemovedMessage, PlayerRevivedMessage {
 }

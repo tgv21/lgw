@@ -98,7 +98,8 @@ class GameSessionTest {
     }
 
     private static Accepted killed(PlayerId target) {
-        return new Accepted(GAME_ID, kill(target), List.of(new GameUpdate.PlayerKilled(target, null, DeathCause.ADMIN)));
+        return new Accepted(GAME_ID, kill(target), List.of(new GameUpdate.PlayerKilled(target, null, DeathCause.ADMIN),
+                new GameUpdate.CorpseAppeared(target, "a")));
     }
 
     private static GameEvent kill(PlayerId target) {
@@ -207,7 +208,7 @@ class GameSessionTest {
 
         List<Notification> notifications = listener.awaitCount(GAME_ID, 4);
         assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.PlayerKilled(V1, null, DeathCause.WEREWOLVES),
-                new GameUpdate.PhaseChanged(Phase.DAY, 2))), notifications.get(3));
+                new GameUpdate.CorpseAppeared(V1, "a"), new GameUpdate.PhaseChanged(Phase.DAY, 2))), notifications.get(3));
     }
 
     @Test

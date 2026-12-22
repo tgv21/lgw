@@ -122,4 +122,17 @@ class NightMarksTest {
             }
         };
     }
+
+    @Test
+    void forgetsTheMarksOfAPlayerAndTheMarksOnThem() {
+        marks.mark(P1, P2);
+        marks.mark(P1, P3);
+        marks.mark(P2, P3);
+        marks.mark(P3, P2);
+
+        marks.forget(P2);
+
+        assertEquals(Map.of(P3, List.of(P1)), marks.byTarget(player -> true, ORDER));
+        assertTrue(marks.mark(P2, P3), "a forgotten mark may be made again");
+    }
 }

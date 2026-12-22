@@ -73,6 +73,24 @@ class StandardRolesTest {
     }
 
     @Test
+    void theAssassinIsAFastSoloKiller() {
+        assertEquals("assassin", StandardRoles.ASSASSIN.name());
+        assertEquals(Team.SOLO, StandardRoles.ASSASSIN.baseTeam());
+        assertEquals(3, StandardRoles.ASSASSIN.defaultSpeed());
+        assertEquals(List.of(new AbilityGrant(Ability.ASSASSINATE, UsageLimit.everyOtherPhase()),
+                AbilityGrant.unlimited(Ability.VOTE)), StandardRoles.ASSASSIN.abilities());
+    }
+
+    @Test
+    void theWitchResurrectsOncePerGame() {
+        assertEquals("witch", StandardRoles.WITCH.name());
+        assertEquals(Team.VILLAGER, StandardRoles.WITCH.baseTeam());
+        assertEquals(2, StandardRoles.WITCH.defaultSpeed());
+        assertEquals(List.of(new AbilityGrant(Ability.RESURRECT, UsageLimit.perGame(1)),
+                AbilityGrant.unlimited(Ability.VOTE)), StandardRoles.WITCH.abilities());
+    }
+
+    @Test
     void everyRoleVotesAndEveryWerewolfMarksAndIsFasterAtNight() {
         for (Role role : StandardRoles.ALL) {
             assertTrue(role.has(Ability.VOTE), role.name());
@@ -92,9 +110,9 @@ class StandardRolesTest {
     }
 
     @Test
-    void everyStandardRoleButWarwickStartsWithASpeedOfTwo() {
+    void everyStandardRoleButWarwickAndTheAssassinStartsWithASpeedOfTwo() {
         assertEquals(2, StandardRoles.DEFAULT_SPEED);
-        StandardRoles.ALL.stream().filter(role -> role != StandardRoles.WARWICK)
+        StandardRoles.ALL.stream().filter(role -> role != StandardRoles.WARWICK && role != StandardRoles.ASSASSIN)
                 .forEach(role -> assertEquals(2, role.defaultSpeed(), role.name()));
     }
 
@@ -108,7 +126,8 @@ class StandardRolesTest {
     @Test
     void listsEveryStandardRole() {
         assertEquals(List.of(StandardRoles.VILLAGER, StandardRoles.WEREWOLF, StandardRoles.IDIOT, StandardRoles.SEER,
-                StandardRoles.CHATTY_SEER, StandardRoles.BODYGUARD, StandardRoles.WARWICK), StandardRoles.ALL);
+                StandardRoles.CHATTY_SEER, StandardRoles.BODYGUARD, StandardRoles.WARWICK, StandardRoles.ASSASSIN,
+                StandardRoles.WITCH), StandardRoles.ALL);
     }
 
     @ParameterizedTest
