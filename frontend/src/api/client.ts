@@ -17,13 +17,16 @@ export class ApiError extends Error {
   readonly title: string
   /** Reason given by the backend (or the core). */
   readonly detail: string
+  /** Fields of the request the backend refused, and why (field name → reason), for a 400; empty otherwise. */
+  readonly fields: Record<string, string>
 
-  constructor(status: number, title: string, detail: string) {
+  constructor(status: number, title: string, detail: string, fields: Record<string, string> = {}) {
     super(detail || title || `HTTP ${status}`)
     this.name = 'ApiError'
     this.status = status
     this.title = title
     this.detail = detail
+    this.fields = fields
   }
 }
 
@@ -49,6 +52,7 @@ const UNSAFE = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE'])
 interface ProblemDetail {
   title?: string
   detail?: string
+  fields?: Record<string, string>
 }
 
 /**
@@ -86,7 +90,7 @@ export async function request<T = unknown>(method: HttpMethod, path: string, bod
   const data = text ? parseJson(text) : null
   if (!response.ok) {
     const problem = (data ?? {}) as ProblemDetail
-    throw new ApiError(response.status, problem.title ?? response.statusText, problem.detail ?? problem.title ?? '')
+    throw new ApiError(response.status, problem.title ?? response.statusText, problem.detail ?? problem.title ?? '', problem.fields ?? {})
   }
   return data as T
 }

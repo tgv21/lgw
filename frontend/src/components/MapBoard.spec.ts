@@ -19,7 +19,7 @@ const game: Game = {
   map: 'hamlet',
   status: 'RUNNING',
   phase: 'DAY',
-  day: 1,
+  day: 2,
   phaseDurationSeconds: 60,
   players: [
     { id: 'alice', name: 'Alice', role: 'villager', team: 'VILLAGER', alive: true, position: 'barn' },
@@ -27,7 +27,7 @@ const game: Game = {
   ],
 }
 
-const mountBoard = (props: Partial<{ game: Game; cooldownLeft: number }> = {}) => mount(MapBoard, { props: { map, game, meId: 'alice', ...props } })
+const mountBoard = (props: Partial<{ game: Game; cooldownLeft: number; movesLeft: number | null }> = {}) => mount(MapBoard, { props: { map, game, meId: 'alice', ...props } })
 
 describe('MapBoard', () => {
   it('draws every place, path and living player', () => {
@@ -56,6 +56,31 @@ describe('MapBoard', () => {
     const waiting = mountBoard({ cooldownLeft: 3000 })
     await waiting.find('[data-place="well"]').trigger('click')
     expect(waiting.emitted('move')).toBeUndefined()
+  })
+
+  it('highlights nothing while the player waits, and says why on their place', () => {
+    const free = mountBoard({ movesLeft: 2 })
+    expect(free.find('[data-place="well"] circle').attributes('stroke-dasharray')).toBe('6 6')
+    expect(free.findAll('line').some((l) => l.attributes('stroke-dasharray'))).toBe(true)
+    expect(free.find('[data-test="move-badge"]').text()).toBe('👣 2')
+    expect(free.find('[data-test="move-badge"]').attributes('data-waiting')).toBe('false')
+
+    const waiting = mountBoard({ cooldownLeft: 12500, movesLeft: 1 })
+    expect(waiting.find('[data-place="well"] circle').attributes('stroke-dasharray')).toBeUndefined()
+    expect(waiting.findAll('line').every((l) => !l.attributes('stroke-dasharray'))).toBe(true)
+    expect(waiting.find('[data-test="move-badge"]').text()).toBe('⏳ 13s')
+    expect(waiting.find('[data-place="barn"] title').text()).toContain('Déplacement possible dans 13 s')
+  })
+
+  it('does not move once the player has no move left this phase, whatever their role', async () => {
+    for (const role of ['villager', 'werewolf']) {
+      const tired: Game = { ...game, players: [{ ...game.players[0]!, role, movesLeft: 0 }, game.players[1]!] }
+      const board = mountBoard({ game: tired, movesLeft: 0 })
+      expect(board.find('[data-place="well"] circle').attributes('stroke-dasharray')).toBeUndefined()
+      await board.find('[data-place="well"]').trigger('click')
+      expect(board.emitted('move')).toBeUndefined()
+      expect(board.find('[data-test="move-badge"]').text()).toBe('👣 0')
+    }
   })
 
   it('shows the Discord avatar of a player, and the initials when there is none or it fails to load', async () => {

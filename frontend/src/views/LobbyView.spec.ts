@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import LobbyView from './LobbyView.vue'
 import { api } from '../api/lgw'
+import { ApiError } from '../api/client'
 import { session } from '../auth/session'
 import type { Lobby } from '../api/types'
 import { openEventStream, type ServerEvent } from '../api/events'
@@ -153,6 +154,50 @@ describe('LobbyView', () => {
 
     expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 90, compositionVisible: true })
     expect(view.find('[data-test="phase-duration"]').text()).toContain('1 min 30 s')
+  })
+
+  it('refuses a day or a night shorter than a minute', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    const { view } = await mountAs('alice')
+    const input = view.find('#lobby-phase')
+
+    await input.setValue('30')
+    await flushPromises()
+
+    expect(api.updateLobby).not.toHaveBeenCalled()
+    expect((input.element as HTMLInputElement).value).toBe('120')
+    expect(input.attributes('min')).toBe('60')
+    expect(view.find('[data-test="phase-notice"]').text()).toBe(
+      "30 s, c'est trop court : un jour et une nuit durent au moins 1 min. La durée reste à 2 min.",
+    )
+  })
+
+  it('puts the saved duration back when the server refuses the typed one', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    vi.mocked(api.updateLobby).mockRejectedValue(
+      new ApiError(400, 'Invalid request', 'phaseDurationSeconds must be at least 60 seconds', {
+        phaseDurationSeconds: 'must be at least 60 seconds',
+      }),
+    )
+    const { view } = await mountAs('alice')
+    const input = view.find('#lobby-phase')
+
+    await input.setValue('90')
+    await flushPromises()
+
+    expect((input.element as HTMLInputElement).value).toBe('120')
+    expect(view.find('[data-test="phase-notice"]').text()).toContain('La durée reste à 2 min.')
+  })
+
+  it('does not send back a saved duration shorter than a minute with other settings', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby({ phaseDurationSeconds: 30 }))
+    vi.mocked(api.updateLobby).mockResolvedValue(lobby())
+    const { view } = await mountAs('alice')
+
+    await view.find('#lobby-composition').setValue(true)
+    await flushPromises()
+
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', expect.objectContaining({ phaseDurationSeconds: null }))
   })
 
   it('lets the host hide the composition', async () => {

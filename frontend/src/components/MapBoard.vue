@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The map of a game: places (circles sized by capacity), paths, and the living players the viewer can see
 // (while the game runs, only those on the viewer's place). The places where the player can go are
-// highlighted; clicking one asks to move there.
+// highlighted; clicking one asks to move there. While the player cannot move (the 20 s wait, or no move left this
+// phase), nothing is highlighted and a badge on their place says why: the same for every role.
 //
 // Hovering a player's token opens their card: name, role when known, vote and marks, and the actions the viewer
 // can take on them now ("Voter" by day, "Marquer" at night for a werewolf, confirmed since a mark is final). The
@@ -32,11 +33,13 @@ const props = withDefaults(
     game: Game
     meId?: string | null
     cooldownLeft?: number
+    /** Moves the player has left this phase; `null` when unknown. */
+    movesLeft?: number | null
     busy?: boolean
     marks?: MarksByTarget | null
     roles?: GameRole[] | null
   }>(),
-  { meId: null, cooldownLeft: 0, busy: false, marks: null, roles: null },
+  { meId: null, cooldownLeft: 0, movesLeft: null, busy: false, marks: null, roles: null },
 )
 const emit = defineEmits<{ move: [place: string]; vote: [playerId: string]; mark: [playerId: string] }>()
 
@@ -81,6 +84,27 @@ const positions = computed(() =>
 const people = computed(() => occupants(props.game))
 const me = computed(() => props.game.players.find((p) => p.id === props.meId) ?? null)
 const myNeighbours = computed(() => (me.value?.alive ? neighbours(props.map, me.value.position) : new Set<string>()))
+/** Whether the player may move now, wherever to: alive in a running game, not waiting, with a move left. */
+const canMoveNow = computed(
+  () => props.game.status === 'RUNNING' && Boolean(me.value?.alive) && props.cooldownLeft <= 0 && props.movesLeft !== 0,
+)
+/**
+ * Badge on the player's place: the wait before the next move, or the moves left this phase (`null`: no badge).
+ */
+const moveBadge = computed<{ text: string; waiting: boolean; title: string } | null>(() => {
+  if (props.game.status !== 'RUNNING' || !me.value?.alive || !me.value.position) return null
+  const night = props.game.phase === 'NIGHT'
+  if (props.movesLeft === 0) {
+    return { text: '0', waiting: true, title: `Plus de déplacement avant ${night ? "l'aube" : 'la nuit'}` }
+  }
+  if (props.cooldownLeft > 0) {
+    const seconds = Math.ceil(props.cooldownLeft / 1000)
+    return { text: `${seconds}s`, waiting: true, title: `Déplacement possible dans ${seconds} s` }
+  }
+  if (props.movesLeft == null) return null
+  const plural = props.movesLeft > 1 ? 's' : ''
+  return { text: String(props.movesLeft), waiting: false, title: `${props.movesLeft} déplacement${plural} possible${plural} cette ${night ? 'nuit' : 'journée'}` }
+})
 
 function radius(node: MapNode): number {
   return 34 + Math.min(node.capacity, 8) * 5
@@ -109,7 +133,8 @@ const paths = computed(() =>
   props.map.edges.map(([a, b]) => {
     const from = positions.value[a]
     const to = positions.value[b]
-    const fromMe = Boolean(me.value?.alive && (me.value.position === a || me.value.position === b))
+    // The paths of the player's place are highlighted only while they may take one.
+    const fromMe = canMoveNow.value && Boolean(me.value?.alive && (me.value.position === a || me.value.position === b))
     return { key: `${a}|${b}`, x1: from?.x, y1: from?.y, x2: to?.x, y2: to?.y, fromMe }
   }),
 )
@@ -272,7 +297,13 @@ function tokenCursor(token: Token): string {
 
 function placeTitle(place: Place): string {
   const count = place.known ? `${place.here.length}/${place.capacity}` : `?/${place.capacity}`
-  const hint = place.move.ok ? ' · cliquer pour y aller' : place.reachable ? ` · ${place.move.reason}` : ''
+  const hint = place.move.ok
+    ? ' · cliquer pour y aller'
+    : place.mine && moveBadge.value
+      ? ` · ${moveBadge.value.title}`
+      : place.reachable
+        ? ` · ${place.move.reason}`
+        : ''
   return `${place.name} — ${count}${hint}`
 }
 
@@ -339,6 +370,21 @@ function onPlaceClick(place: Place) {
           :class="place.full ? 'fill-blood-400' : 'fill-slate-400'"
           class="text-[15px] font-semibold"
         >{{ place.known ? place.here.length : '?' }}/{{ place.capacity }}</text>
+        <!-- On the player's place: moves left this phase (gold), or why they cannot move now (dark). -->
+        <g v-if="place.mine && moveBadge" class="pointer-events-none" data-test="move-badge" :data-waiting="moveBadge.waiting">
+          <rect
+            :x="place.x - place.r * 0.72 - 30" :y="place.y - place.r * 0.72 - 14"
+            width="60" height="26" rx="13"
+            :fill="moveBadge.waiting ? '#1b2342' : '#f5c46b'"
+            :stroke="moveBadge.waiting ? '#33406a' : '#070a14'" stroke-width="2"
+          />
+          <text
+            :x="place.x - place.r * 0.72" :y="place.y - place.r * 0.72 + 4.5"
+            text-anchor="middle"
+            :class="moveBadge.waiting ? 'fill-slate-300' : 'fill-night-950'"
+            class="text-[14px] font-bold tabular-nums"
+          >{{ moveBadge.waiting && moveBadge.text !== '0' ? '⏳' : '👣' }} {{ moveBadge.text }}</text>
+        </g>
       </g>
 
       <!-- Tokens above the places, outside their group: hovering one opens the player's card only. -->
