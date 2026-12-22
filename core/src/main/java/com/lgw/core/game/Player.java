@@ -8,6 +8,7 @@ import com.lgw.core.role.Role;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -15,22 +16,27 @@ import java.util.Objects;
 /**
  * A player of a running game. Mutable: it is owned and confined to the thread of its game.
  *
- * <p>The role is given once at the start; the team starts as the base team of the role but is kept
- * apart from it, as it may change during the game. The player also remembers when they used each
- * ability, so that the usage limits of their role can be enforced.
+ * <p>The role is given once at the start; the team and the speed start as the base team and the
+ * default speed of the role but are kept apart from it, as they may change during the game. The speed
+ * is the number of moves the player may make during each phase. The player also remembers when they
+ * used each ability and when they moved, so that the usage limits of their role and their speed can be
+ * enforced.
  */
 public final class Player {
 
     private final PlayerId id;
     private final Role role;
     private Team team;
+    private int speed;
     private boolean alive = true;
     private final Map<Ability, List<GameTime>> abilityUses = new EnumMap<>(Ability.class);
+    private final Map<GameTime, Integer> moves = new HashMap<>();
 
     public Player(PlayerId id, Role role) {
         this.id = Objects.requireNonNull(id, "id");
         this.role = Objects.requireNonNull(role, "role");
         this.team = role.baseTeam();
+        this.speed = role.defaultSpeed();
     }
 
     public PlayerId id() {
@@ -50,6 +56,41 @@ public final class Player {
 
     public void changeTeam(Team newTeam) {
         this.team = Objects.requireNonNull(newTeam, "newTeam");
+    }
+
+    /**
+     * @return the number of moves the player may make during each phase (initially the default speed
+     *         of the role)
+     */
+    public int speed() {
+        return speed;
+    }
+
+    /**
+     * Adds {@code delta} (possibly negative) to the speed.
+     *
+     * @throws IllegalArgumentException if the speed would become negative
+     */
+    public void changeSpeed(int delta) {
+        int newSpeed = Math.addExact(speed, delta);
+        if (newSpeed < 0) {
+            throw new IllegalArgumentException("speed of player " + id + " cannot become negative: " + newSpeed);
+        }
+        speed = newSpeed;
+    }
+
+    /**
+     * @return how many times the player moved during the given phase
+     */
+    public int movesDuring(GameTime time) {
+        return moves.getOrDefault(Objects.requireNonNull(time, "time"), 0);
+    }
+
+    /**
+     * Remembers that the player moved during the given phase.
+     */
+    public void recordMove(GameTime time) {
+        moves.merge(Objects.requireNonNull(time, "time"), 1, Integer::sum);
     }
 
     public boolean isAlive() {
@@ -86,6 +127,6 @@ public final class Player {
 
     @Override
     public String toString() {
-        return "Player[" + id + ", " + role.name() + ", " + team + (alive ? ", alive" : ", dead") + "]";
+        return "Player[" + id + ", " + role.name() + ", " + team + ", speed " + speed + (alive ? ", alive" : ", dead") + "]";
     }
 }

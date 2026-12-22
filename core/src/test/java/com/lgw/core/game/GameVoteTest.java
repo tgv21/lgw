@@ -1,6 +1,7 @@
 package com.lgw.core.game;
 
 import com.lgw.core.domain.GameId;
+import com.lgw.core.domain.GameTime;
 import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
@@ -27,7 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link Ability#VOTE} and the elimination at the end of each day.
+ * {@link Ability#VOTE} and the elimination at the end of each day. There is no vote on day 1, so most
+ * tests start on day 2.
  */
 class GameVoteTest {
 
@@ -40,9 +42,19 @@ class GameVoteTest {
 
     private Game game;
 
-    /** Everyone on place {@code a}, except W2 on {@code c}: votes do not depend on places. */
+    /**
+     * Everyone on place {@code a}, except W2 on {@code c}: votes do not depend on places. The game is
+     * moved to day 2 (nobody is marked during the first night).
+     */
     @BeforeEach
     void setUp() {
+        game = firstDayGame();
+        game.advancePhase();
+        game.advancePhase();
+        assertEquals(new GameTime(2, Phase.DAY), game.time());
+    }
+
+    private static Game firstDayGame() {
         Map<PlayerId, Role> roles = new LinkedHashMap<>();
         roles.put(V1, StandardRoles.VILLAGER);
         roles.put(V2, StandardRoles.VILLAGER);
@@ -53,7 +65,41 @@ class GameVoteTest {
         Map<PlayerId, String> positions = new LinkedHashMap<>();
         roles.keySet().forEach(player -> positions.put(player, "a"));
         positions.put(W2, "c");
-        game = TestGames.game(GameId.of("g1"), roles, positions, new MutableClock());
+        return TestGames.game(GameId.of("g1"), roles, positions, new MutableClock());
+    }
+
+    @Test
+    void thereIsNoVoteOnTheFirstDay() {
+        Game firstDay = firstDayGame();
+
+        EventOutcome outcome = firstDay.apply(new UseAbilityEvent(V1, Ability.VOTE, W1));
+
+        assertEquals(EventOutcome.rejected("there is no VOTE on the first day"), outcome);
+        assertEquals(Optional.empty(), firstDay.voteOf(V1));
+        assertEquals(List.of(), firstDay.player(V1).orElseThrow().usesOf(Ability.VOTE),
+                "a vote refused on the first day is not recorded as a use");
+    }
+
+    @Test
+    void theFirstDayEndsWithoutVoteResult() {
+        Game firstDay = firstDayGame();
+
+        assertEquals(List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1)), firstDay.advancePhase());
+        assertTrue(firstDay.player(V1).orElseThrow().isAlive());
+    }
+
+    @Test
+    void theFirstVoteDayIsTheSecondDay() {
+        assertEquals(2, Game.FIRST_VOTE_DAY);
+        assertTrue(vote(V1, W1).accepted());
+    }
+
+    @Test
+    void theFirstDayStillChecksTheOtherRulesFirst() {
+        Game firstDay = firstDayGame();
+
+        assertEquals(EventOutcome.rejected("role idiot cannot use VOTE"),
+                firstDay.apply(new UseAbilityEvent(IDIOT, Ability.VOTE, W1)));
     }
 
     private EventOutcome vote(PlayerId voter, PlayerId target) {
@@ -76,9 +122,9 @@ class GameVoteTest {
         List<GameUpdate> updates = game.advancePhase();
 
         assertEquals(List.of(
-                new GameUpdate.VoteResult(1, orderedVotes(V1, 1, W1, 2), W1),
+                new GameUpdate.VoteResult(2, orderedVotes(V1, 1, W1, 2), W1),
                 new GameUpdate.PlayerKilled(W1, null, DeathCause.VOTE),
-                new GameUpdate.PhaseChanged(Phase.NIGHT, 1)), updates);
+                new GameUpdate.PhaseChanged(Phase.NIGHT, 2)), updates);
         assertFalse(game.player(W1).orElseThrow().isAlive());
         assertEquals(Optional.empty(), game.positionOf(W1));
     }
@@ -100,15 +146,15 @@ class GameVoteTest {
         vote(W1, V1);
 
         assertEquals(List.of(
-                new GameUpdate.VoteResult(1, orderedVotes(V1, 1, W1, 1), null),
-                new GameUpdate.PhaseChanged(Phase.NIGHT, 1)), game.advancePhase());
+                new GameUpdate.VoteResult(2, orderedVotes(V1, 1, W1, 1), null),
+                new GameUpdate.PhaseChanged(Phase.NIGHT, 2)), game.advancePhase());
         assertTrue(game.player(V1).orElseThrow().isAlive());
         assertTrue(game.player(W1).orElseThrow().isAlive());
     }
 
     @Test
     void nobodyIsEliminatedWithoutVotes() {
-        assertEquals(List.of(new GameUpdate.VoteResult(1, Map.of(), null), new GameUpdate.PhaseChanged(Phase.NIGHT, 1)),
+        assertEquals(List.of(new GameUpdate.VoteResult(2, Map.of(), null), new GameUpdate.PhaseChanged(Phase.NIGHT, 2)),
                 game.advancePhase());
     }
 
@@ -156,9 +202,9 @@ class GameVoteTest {
 
         vote(V2, V3);
 
-        assertEquals(List.of(new GameUpdate.VoteResult(2, Map.of(V3, 1), V3),
+        assertEquals(List.of(new GameUpdate.VoteResult(3, Map.of(V3, 1), V3),
                 new GameUpdate.PlayerKilled(V3, null, DeathCause.VOTE),
-                new GameUpdate.PhaseChanged(Phase.NIGHT, 2)), game.advancePhase());
+                new GameUpdate.PhaseChanged(Phase.NIGHT, 3)), game.advancePhase());
     }
 
     @Test
@@ -181,7 +227,7 @@ class GameVoteTest {
         vote(V3, V2);
         game.apply(new KillPlayerEvent(W1));
 
-        assertEquals(new GameUpdate.VoteResult(1, Map.of(V2, 1), V2), game.advancePhase().getFirst());
+        assertEquals(new GameUpdate.VoteResult(2, Map.of(V2, 1), V2), game.advancePhase().getFirst());
         assertFalse(game.player(V2).orElseThrow().isAlive());
     }
 
@@ -192,7 +238,7 @@ class GameVoteTest {
 
         List<GameUpdate> updates = game.advancePhase();
 
-        assertEquals(List.of(new GameUpdate.VoteResult(1, Map.of(W1, 1), W1),
+        assertEquals(List.of(new GameUpdate.VoteResult(2, Map.of(W1, 1), W1),
                 new GameUpdate.PlayerKilled(W1, null, DeathCause.VOTE)), updates);
         assertTrue(game.isOver());
         assertEquals(Team.VILLAGER, game.result().orElseThrow().winningTeam());

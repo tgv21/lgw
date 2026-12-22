@@ -46,18 +46,21 @@ class BackendNotifierTest {
     private final BackendNotifier notifier = new BackendNotifier(sent::add);
 
     @Test
-    void reportsTheCreationWithRolesTeamsPositionsAndPhase() {
+    void reportsTheCreationWithRolesTeamsSpeedsPositionsAndPhase() {
         Map<PlayerId, Role> roles = new LinkedHashMap<>();
         roles.put(PlayerId.of("p1"), StandardRoles.WEREWOLF);
         roles.put(PlayerId.of("p2"), StandardRoles.VILLAGER);
         Map<PlayerId, Team> teams = new LinkedHashMap<>();
         teams.put(PlayerId.of("p1"), Team.WEREWOLF);
         teams.put(PlayerId.of("p2"), Team.VILLAGER);
+        Map<PlayerId, Integer> speeds = new LinkedHashMap<>();
+        speeds.put(PlayerId.of("p1"), 3);
+        speeds.put(PlayerId.of("p2"), 2);
         Map<PlayerId, String> positions = new LinkedHashMap<>();
         positions.put(PlayerId.of("p1"), "church");
         positions.put(PlayerId.of("p2"), "farm");
 
-        notifier.onGameStarted(new GameStart(GAME_ID, "village", roles, teams, positions, Phase.DAY, 1,
+        notifier.onGameStarted(new GameStart(GAME_ID, "village", roles, teams, speeds, positions, Phase.DAY, 1,
                 Duration.ofSeconds(90)));
 
         Map<String, String> expectedRoles = new LinkedHashMap<>();
@@ -66,14 +69,19 @@ class BackendNotifierTest {
         Map<String, String> expectedTeams = new LinkedHashMap<>();
         expectedTeams.put("p1", "WEREWOLF");
         expectedTeams.put("p2", "VILLAGER");
+        Map<String, Integer> expectedSpeeds = new LinkedHashMap<>();
+        expectedSpeeds.put("p1", 3);
+        expectedSpeeds.put("p2", 2);
         Map<String, String> expectedPositions = new LinkedHashMap<>();
         expectedPositions.put("p1", "church");
         expectedPositions.put("p2", "farm");
-        assertEquals(List.of(new GameCreatedMessage("g1", "village", expectedRoles, expectedTeams, expectedPositions,
+        assertEquals(List.of(new GameCreatedMessage("g1", "village", expectedRoles, expectedTeams, expectedSpeeds,
+                expectedPositions,
                 "DAY", 1, 90)), sent);
         GameCreatedMessage created = (GameCreatedMessage) sent.getFirst();
         assertEquals(List.of("p1", "p2"), List.copyOf(created.roles().keySet()));
         assertEquals(List.of("p1", "p2"), List.copyOf(created.teams().keySet()));
+        assertEquals(List.of("p1", "p2"), List.copyOf(created.speeds().keySet()));
         assertEquals(List.of("p1", "p2"), List.copyOf(created.positions().keySet()));
     }
 

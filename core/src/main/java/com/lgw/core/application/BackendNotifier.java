@@ -41,9 +41,11 @@ public final class BackendNotifier implements GameListener {
         start.roles().forEach((player, role) -> roles.put(player.value(), role.name()));
         Map<String, String> teams = new LinkedHashMap<>();
         start.teams().forEach((player, team) -> teams.put(player.value(), team.name()));
+        Map<String, Integer> speeds = new LinkedHashMap<>();
+        start.speeds().forEach((player, speed) -> speeds.put(player.value(), speed));
         Map<String, String> positions = new LinkedHashMap<>();
         start.positions().forEach((player, place) -> positions.put(player.value(), place));
-        sender.send(new GameCreatedMessage(start.gameId().value(), start.mapName(), roles, teams, positions,
+        sender.send(new GameCreatedMessage(start.gameId().value(), start.mapName(), roles, teams, speeds, positions,
                 start.phase().name(), start.day(), start.phaseDuration().toSeconds()));
     }
 

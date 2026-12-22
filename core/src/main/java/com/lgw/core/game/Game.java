@@ -41,13 +41,18 @@ import java.util.random.RandomGenerator;
  * driven by the session). It is over as soon as only one team has living players: this is checked
  * before and after every event and every phase change, so a change of team made outside an event is
  * taken into account at the next one. Every living player stands on a place of the map; dead
- * players leave the map. Abilities are limited by the {@link com.lgw.core.role.UsageLimit} their role
- * grants them with. During each day the players able to {@link Ability#VOTE} vote in secret; when
- * the day ends, the votes are revealed and the most voted player is eliminated. During each night the
- * werewolves {@link Ability#MARK} players on their place; when the night ends, the most marked player
- * dies (drawn at random on a tie).
+ * players leave the map. A player may move at most {@linkplain Player#speed() speed} times per phase,
+ * and at most once every {@link MovementRules#MOVE_COOLDOWN}. Abilities are limited by the
+ * {@link com.lgw.core.role.UsageLimit} their role grants them with. During each day but the first,
+ * the players able to {@link Ability#VOTE} vote in secret; when the day ends, the votes are revealed
+ * and the most voted player is eliminated. During each night the werewolves {@link Ability#MARK}
+ * players on their place; when the night ends, the most marked player dies (drawn at random on a
+ * tie). The players with {@link Ability#NIGHT_SPEED} gain 1 speed at nightfall and lose it at daybreak.
  */
 public final class Game {
+
+    /** First day with a vote: there is no vote on day 1. */
+    public static final int FIRST_VOTE_DAY = 2;
 
     private final GameSetup setup;
     private final MapState mapState;
@@ -103,11 +108,20 @@ public final class Game {
     }
 
     /**
-     * @return roles, teams and starting places, phase at the start
+     * @return roles, teams, speeds and starting places, phase at the start
      */
     public GameStart start() {
-        return new GameStart(id(), map().name(), setup.roles(), teams(), setup.positions(), Phase.DAY, 1,
+        return new GameStart(id(), map().name(), setup.roles(), teams(), speeds(), setup.positions(), Phase.DAY, 1,
                 phaseDuration());
+    }
+
+    /**
+     * @return the current speed of each player, in configuration order
+     */
+    public Map<PlayerId, Integer> speeds() {
+        Map<PlayerId, Integer> speeds = new LinkedHashMap<>();
+        players.values().forEach(player -> speeds.put(player.id(), player.speed()));
+        return Collections.unmodifiableMap(speeds);
     }
 
     /**
@@ -179,8 +193,10 @@ public final class Game {
 
     /**
      * Switches day to night or night to day (a new day starts after each night). When a day ends, its
-     * vote is counted first: the result is revealed and the most voted player is eliminated. When a
-     * night ends, the most marked player dies. If a death ends the game, the next phase does not start.
+     * vote is counted first (except on day 1, which has no vote): the result is revealed and the most
+     * voted player is eliminated. When a night ends, the most marked player dies. If a death ends the
+     * game, the next phase does not start. Otherwise the {@link Ability#NIGHT_SPEED} bonus is given at
+     * nightfall and taken back at daybreak.
      *
      * @return what changed (vote result, deaths, phase change), or nothing if the game is over
      */
@@ -190,7 +206,11 @@ public final class Game {
             return List.of();
         }
         List<GameUpdate> updates = new ArrayList<>();
-        updates.addAll(phase == Phase.DAY ? closeVote() : closeMarks());
+        if (phase == Phase.NIGHT) {
+            updates.addAll(closeMarks());
+        } else if (day >= FIRST_VOTE_DAY) {
+            updates.addAll(closeVote());
+        }
         evaluateEnd();
         if (isOver()) {
             return List.copyOf(updates);
@@ -199,9 +219,21 @@ public final class Game {
         if (phase == Phase.DAY) {
             day++;
         }
+        applyNightSpeed();
         evaluateEnd();
         updates.add(new GameUpdate.PhaseChanged(phase, day));
         return List.copyOf(updates);
+    }
+
+    /**
+     * Gives the {@link Ability#NIGHT_SPEED} bonus at nightfall and takes it back at daybreak, to every
+     * player of a role with it (dead or alive, so that the bonus is always taken back as given).
+     */
+    private void applyNightSpeed() {
+        int delta = phase == Phase.NIGHT ? 1 : -1;
+        players.values().stream()
+                .filter(player -> player.role().has(Ability.NIGHT_SPEED))
+                .forEach(player -> player.changeSpeed(delta));
     }
 
     /** Only the ballots of living voters against living players count. */
@@ -277,6 +309,11 @@ public final class Game {
         if (mapState.isFull(destination)) {
             return EventOutcome.rejected("place " + destination + " is full");
         }
+        GameTime time = time();
+        if (player.movesDuring(time) >= player.speed()) {
+            return EventOutcome.rejected("player " + player.id() + " has no move left this phase (speed: "
+                    + player.speed() + ")");
+        }
         Instant now = clock.instant();
         Instant last = lastMoves.get(player.id());
         if (last != null) {
@@ -288,6 +325,7 @@ public final class Game {
         }
         mapState.move(player.id(), destination);
         lastMoves.put(player.id(), now);
+        player.recordMove(time);
         return EventOutcome.applied(new GameUpdate.PlayerMoved(player.id(), from, destination));
     }
 
@@ -303,6 +341,9 @@ public final class Game {
         if (grant.isEmpty()) {
             return EventOutcome.rejected("role " + user.role().name() + " cannot use " + use.ability());
         }
+        if (use.ability().passive()) {
+            return EventOutcome.rejected(use.ability() + " is passive and cannot be used");
+        }
         GameTime now = time();
         if (!grant.get().limit().allows(user.usesOf(use.ability()), now)) {
             return EventOutcome.rejected(use.ability() + " already used (limit: "
@@ -311,6 +352,7 @@ public final class Game {
         EventOutcome outcome = switch (use.ability()) {
             case MARK -> mark(user, use.target());
             case VOTE -> vote(user, use.target());
+            case NIGHT_SPEED -> throw new IllegalStateException("passive ability " + use.ability() + " was used");
         };
         if (outcome.accepted()) {
             user.recordUse(use.ability(), now);
@@ -350,12 +392,15 @@ public final class Game {
     }
 
     /**
-     * {@link Ability#VOTE}: during the day, against another living player, wherever they stand. The
-     * ballot stays secret until the end of the day; voting again replaces it.
+     * {@link Ability#VOTE}: during the day (except the first one), against another living player,
+     * wherever they stand. The ballot stays secret until the end of the day; voting again replaces it.
      */
     private EventOutcome vote(Player voter, PlayerId targetId) {
         if (phase != Phase.DAY) {
             return EventOutcome.rejected(Ability.VOTE + " can only be used during the day");
+        }
+        if (day < FIRST_VOTE_DAY) {
+            return EventOutcome.rejected("there is no " + Ability.VOTE + " on the first day");
         }
         if (targetId == null) {
             return EventOutcome.rejected(Ability.VOTE + " needs a target");

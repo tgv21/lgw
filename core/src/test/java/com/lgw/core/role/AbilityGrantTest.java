@@ -22,6 +22,26 @@ class AbilityGrantTest {
     }
 
     @Test
+    void passiveGrantIsUnlimited() {
+        assertEquals(new AbilityGrant(Ability.NIGHT_SPEED, UsageLimit.unlimited()),
+                AbilityGrant.passive(Ability.NIGHT_SPEED));
+    }
+
+    @Test
+    void onlyAPassiveAbilityMayBeGrantedAsPassive() {
+        assertThrows(IllegalArgumentException.class, () -> AbilityGrant.passive(Ability.MARK));
+        assertThrows(IllegalArgumentException.class, () -> AbilityGrant.passive(Ability.VOTE));
+    }
+
+    @Test
+    void aPassiveAbilityCannotBeLimited() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new AbilityGrant(Ability.NIGHT_SPEED, UsageLimit.perPhase(1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new AbilityGrant(Ability.NIGHT_SPEED, UsageLimit.perGame(3)));
+    }
+
+    @Test
     void requiresAnAbilityAndALimit() {
         assertThrows(NullPointerException.class, () -> new AbilityGrant(null, UsageLimit.unlimited()));
         assertThrows(NullPointerException.class, () -> new AbilityGrant(Ability.MARK, null));

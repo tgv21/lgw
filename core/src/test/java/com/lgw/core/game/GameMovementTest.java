@@ -125,9 +125,9 @@ class GameMovementTest {
         move(V1, "b");
         clock.advance(Duration.ofSeconds(2));
 
-        assertEquals(EventOutcome.rejected("player v1 can move again in 3000 ms"), move(V1, "c"));
+        assertEquals(EventOutcome.rejected("player v1 can move again in 18000 ms"), move(V1, "c"));
 
-        clock.advance(Duration.ofMillis(2999));
+        clock.advance(Duration.ofMillis(17999));
         assertEquals(EventOutcome.rejected("player v1 can move again in 1 ms"), move(V1, "c"));
 
         clock.advance(Duration.ofMillis(1));
@@ -135,8 +135,8 @@ class GameMovementTest {
     }
 
     @Test
-    void theCooldownIsFiveSeconds() {
-        assertEquals(Duration.ofSeconds(5), MovementRules.MOVE_COOLDOWN);
+    void theCooldownIsTwentySeconds() {
+        assertEquals(Duration.ofSeconds(20), MovementRules.MOVE_COOLDOWN);
     }
 
     @Test

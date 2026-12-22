@@ -12,6 +12,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StandardRolesTest {
 
@@ -31,12 +32,25 @@ class StandardRolesTest {
     }
 
     @Test
-    void theWerewolfMarksAndVotes() {
+    void theWerewolfMarksVotesAndIsFasterAtNight() {
         assertEquals("werewolf", StandardRoles.WEREWOLF.name());
         assertEquals(Team.WEREWOLF, StandardRoles.WEREWOLF.baseTeam());
         assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK),
-                        AbilityGrant.unlimited(Ability.VOTE)),
+                        AbilityGrant.unlimited(Ability.VOTE), AbilityGrant.passive(Ability.NIGHT_SPEED)),
                 StandardRoles.WEREWOLF.abilities());
+    }
+
+    @Test
+    void everyStandardRoleStartsWithASpeedOfTwo() {
+        assertEquals(2, StandardRoles.DEFAULT_SPEED);
+        StandardRoles.ALL.forEach(role -> assertEquals(2, role.defaultSpeed(), role.name()));
+    }
+
+    @Test
+    void onlyNightSpeedIsPassive() {
+        assertFalse(Ability.MARK.passive());
+        assertFalse(Ability.VOTE.passive());
+        assertTrue(Ability.NIGHT_SPEED.passive());
     }
 
     @Test

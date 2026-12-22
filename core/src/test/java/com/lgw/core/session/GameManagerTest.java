@@ -73,7 +73,7 @@ class GameManagerTest {
         Map<String, Integer> roles = new LinkedHashMap<>();
         roles.put("villager", villagers);
         roles.put("werewolf", werewolves);
-        return new GameConfiguration(GameId.of(gameId), TestMaps.LINE, players, roles, 30);
+        return new GameConfiguration(GameId.of(gameId), TestMaps.LINE, players, roles, 90);
     }
 
     private static List<PlayerId> playersOf(Started started, Team team) {
@@ -129,7 +129,7 @@ class GameManagerTest {
         assertEquals(2, started.roles().values().stream().filter(StandardRoles.WEREWOLF::equals).count());
         started.roles().forEach((player, role) -> assertEquals(role.baseTeam(), started.teams().get(player)));
         assertEquals(Phase.DAY, started.start().phase());
-        assertEquals(Duration.ofSeconds(30), started.start().phaseDuration());
+        assertEquals(Duration.ofSeconds(90), started.start().phaseDuration());
     }
 
     @Test
@@ -140,11 +140,9 @@ class GameManagerTest {
 
         scheduler.fire();
 
-        assertEquals(new Updated(GameId.of("g1"), List.of(new GameUpdate.VoteResult(1, Map.of(), null),
-                        new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
+        assertEquals(new Updated(GameId.of("g1"), List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
                 listener.await(Updated.class, u -> u.gameId().equals(GameId.of("g1"))));
-        assertEquals(new Updated(GameId.of("g2"), List.of(new GameUpdate.VoteResult(1, Map.of(), null),
-                        new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
+        assertEquals(new Updated(GameId.of("g2"), List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
                 listener.await(Updated.class, u -> u.gameId().equals(GameId.of("g2"))));
     }
 
@@ -180,7 +178,7 @@ class GameManagerTest {
     @Test
     void refusesAConfigurationWithAnUnknownMap() {
         GameConfiguration configuration = new GameConfiguration(GameId.of("g1"), "atlantis",
-                List.of(PlayerId.of("p1"), PlayerId.of("p2")), Map.of("villager", 1, "werewolf", 1), 30);
+                List.of(PlayerId.of("p1"), PlayerId.of("p2")), Map.of("villager", 1, "werewolf", 1), 90);
 
         InvalidConfigurationException error = assertThrows(InvalidConfigurationException.class,
                 () -> manager.createGame(configuration));

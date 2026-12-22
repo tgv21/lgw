@@ -53,10 +53,19 @@ public final class CoreApplication implements AutoCloseable {
      * @param clock  time source of the game rules (movement cooldown)
      */
     public CoreApplication(int port, RandomGenerator random, MapCatalog maps, RoleCatalog roles, InstantSource clock) {
+        this(port, random, maps, roles, clock, ConfigurationValidator.MIN_PHASE_DURATION_SECONDS);
+    }
+
+    /**
+     * Same as the public constructor, with another shortest phase duration (for the tests that need
+     * the day/night cycle to run in real time).
+     */
+    CoreApplication(int port, RandomGenerator random, MapCatalog maps, RoleCatalog roles, InstantSource clock,
+                    int minPhaseDurationSeconds) {
         BackendLink link = new BackendLink();
         GameFactory factory = new GameFactory(new RoleAssigner(random), new SpawnAssigner(random), maps, roles, clock,
                 random);
-        this.gameManager = new GameManager(new ConfigurationValidator(maps, roles), factory,
+        this.gameManager = new GameManager(new ConfigurationValidator(maps, roles, minPhaseDurationSeconds), factory,
                 new BackendNotifier(link), phaseScheduler);
         this.server = new CoreServer(port, new MessageCodec(), new CommandHandler(gameManager, maps, roles), link);
     }

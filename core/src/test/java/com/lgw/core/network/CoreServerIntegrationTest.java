@@ -3,6 +3,7 @@ package com.lgw.core.network;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.lgw.core.application.BackendNotifier;
 import com.lgw.core.application.CommandHandler;
+import com.lgw.core.game.MovementRules;
 import com.lgw.core.map.MapCatalog;
 import com.lgw.core.protocol.CoreShutdownMessage;
 import com.lgw.core.protocol.MessageCodec;
@@ -96,19 +97,21 @@ class CoreServerIntegrationTest {
     }
 
     @Test
-    void reportsRolesTeamsAndTheDayCycleOnCreation() throws Exception {
+    void reportsRolesTeamsSpeedsAndTheDayCycleOnCreation() throws Exception {
         TestBackendClient backend = connectBackend();
 
-        backend.createGame("g1", "village", PLAYERS, ROLES, 42);
+        backend.createGame("g1", "village", PLAYERS, ROLES, 75);
         JsonNode created = backend.receive("GAME_CREATED");
 
         assertEquals(3, playersWithRole(created, "villager").size());
         assertEquals(playersWithRole(created, "werewolf"), playersOf(created, "WEREWOLF"));
         assertEquals("DAY", created.get("phase").asText());
         assertEquals(1, created.get("day").asInt());
-        assertEquals(42, created.get("phaseDurationSeconds").asLong());
+        assertEquals(75, created.get("phaseDurationSeconds").asLong());
+        assertEquals(5, created.get("speeds").size());
+        PLAYERS.forEach(player -> assertEquals(2, created.get("speeds").get(player).asInt()));
         scheduler.awaitScheduled(1);
-        assertEquals(List.of(Duration.ofSeconds(42)), scheduler.periods());
+        assertEquals(List.of(Duration.ofSeconds(75)), scheduler.periods());
     }
 
     @Test
@@ -132,7 +135,6 @@ class CoreServerIntegrationTest {
         assertEquals("MARK can only be used during the night", rejected.get("reason").asText());
 
         scheduler.fire();
-        assertTrue(backend.receive("VOTE_RESULT").get("eliminatedId").isNull(), "nobody voted");
         JsonNode night = backend.receive("PHASE_CHANGED");
         assertEquals("g1", night.get("gameId").asText());
         assertEquals("NIGHT", night.get("phase").asText());
@@ -166,7 +168,7 @@ class CoreServerIntegrationTest {
         assertEquals(0, backend.receive("MARKS").get("marks").size(), "marks are cleared with the night");
 
         scheduler.fire();
-        backend.receive("VOTE_RESULT");
+        assertTrue(backend.receive("VOTE_RESULT").get("eliminatedId").isNull(), "nobody voted");
         JsonNode secondNight = backend.receive("PHASE_CHANGED");
         assertEquals("NIGHT", secondNight.get("phase").asText());
         assertEquals(2, secondNight.get("day").asInt());
@@ -193,6 +195,13 @@ class CoreServerIntegrationTest {
         assertEquals("VILLAGER", created.get("teams").get(idiot).asText());
         scheduler.awaitScheduled(1);
 
+        backend.useAbility("g1", villagers.getFirst(), "VOTE", werewolf);
+        assertEquals("there is no VOTE on the first day", backend.receive("EVENT_REJECTED").get("reason").asText());
+        scheduler.fire();
+        assertEquals("NIGHT", backend.receive("PHASE_CHANGED").get("phase").asText(), "no VOTE_RESULT on day 1");
+        scheduler.fire();
+        assertEquals(2, backend.receive("PHASE_CHANGED").get("day").asInt());
+
         backend.useAbility("g1", idiot, "VOTE", werewolf);
         assertEquals("role idiot cannot use VOTE", backend.receive("EVENT_REJECTED").get("reason").asText());
 
@@ -208,7 +217,7 @@ class CoreServerIntegrationTest {
 
         scheduler.fire();
         JsonNode result = backend.receive("VOTE_RESULT");
-        assertEquals(1, result.get("day").asInt());
+        assertEquals(2, result.get("day").asInt());
         assertEquals(2, result.get("votes").get(werewolf).asInt());
         assertEquals(1, result.get("votes").get(villagers.getFirst()).asInt());
         assertEquals(werewolf, result.get("eliminatedId").asText());
@@ -278,6 +287,12 @@ class CoreServerIntegrationTest {
         assertEquals("MARK", roles.get(2).get("abilities").get(0).get("name").asText());
         assertFalse(roles.get(2).get("abilities").get(0).get("description").asText().isBlank());
         assertEquals("VOTE", roles.get(2).get("abilities").get(1).get("name").asText());
+        JsonNode nightSpeed = roles.get(2).get("abilities").get(2);
+        assertEquals("NIGHT_SPEED", nightSpeed.get("name").asText());
+        assertTrue(nightSpeed.get("passive").asBoolean());
+        assertEquals("passive", nightSpeed.get("limit").asText());
+        assertFalse(roles.get(2).get("abilities").get(0).get("passive").asBoolean());
+        roles.forEach(role -> assertEquals(2, role.get("defaultSpeed").asInt(), role.get("name").asText()));
     }
 
     @Test
@@ -288,7 +303,10 @@ class CoreServerIntegrationTest {
         assertEquals("unknown role: vampire", backend.receive("GAME_REJECTED").get("reason").asText());
 
         backend.createGame("g1", "village", PLAYERS, ROLES, 0);
-        assertEquals("phase duration must be strictly positive",
+        assertEquals("phase duration must be at least 60 seconds",
+                backend.receive("GAME_REJECTED").get("reason").asText());
+        backend.createGame("g1", "village", PLAYERS, ROLES, 59);
+        assertEquals("phase duration must be at least 60 seconds",
                 backend.receive("GAME_REJECTED").get("reason").asText());
 
         backend.sendLine("{\"type\":\"CREATE_GAME\",\"gameId\":\"g1\",\"map\":\"village\","
@@ -364,11 +382,44 @@ class CoreServerIntegrationTest {
         backend.movePlayer("g1", player, from);
         JsonNode rejected = backend.receive("EVENT_REJECTED");
         assertEquals("MOVE_PLAYER", rejected.get("eventType").asText());
-        assertEquals("player p1 can move again in 5000 ms", rejected.get("reason").asText());
+        assertEquals("player p1 can move again in 20000 ms", rejected.get("reason").asText());
 
-        clock.advance(java.time.Duration.ofSeconds(5));
+        clock.advance(java.time.Duration.ofSeconds(20));
         backend.movePlayer("g1", player, from);
         assertEquals(from, backend.receive("PLAYER_MOVED").get("to").asText());
+
+        clock.advance(java.time.Duration.ofSeconds(20));
+        backend.movePlayer("g1", player, to);
+        assertEquals("player p1 has no move left this phase (speed: 2)",
+                backend.receive("EVENT_REJECTED").get("reason").asText());
+    }
+
+    @Test
+    void theWerewolfMovesOneMoreTimeAtNight() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "hamlet", List.of("p1", "p2", "p3"), Map.of("villager", 2, "werewolf", 1));
+        JsonNode created = backend.receive("GAME_CREATED");
+        String werewolf = playersWithRole(created, "werewolf").getFirst();
+        String start = created.get("positions").get(werewolf).asText();
+        scheduler.awaitScheduled(1);
+        scheduler.fire();
+        assertEquals("NIGHT", backend.receive("PHASE_CHANGED").get("phase").asText());
+
+        // On the hamlet, the well is next to every spawn point: go back and forth.
+        List<String> path = List.of("well", start, "well", start);
+        for (String place : path.subList(0, 3)) {
+            clock.advance(MovementRules.MOVE_COOLDOWN);
+            backend.movePlayer("g1", werewolf, place);
+            assertEquals(place, backend.receive("PLAYER_MOVED").get("to").asText());
+        }
+        clock.advance(MovementRules.MOVE_COOLDOWN);
+        backend.movePlayer("g1", werewolf, path.get(3));
+        assertEquals("player " + werewolf + " has no move left this phase (speed: 3)",
+                backend.receive("EVENT_REJECTED").get("reason").asText());
+
+        backend.useAbility("g1", werewolf, "NIGHT_SPEED", null);
+        assertEquals("NIGHT_SPEED is passive and cannot be used",
+                backend.receive("EVENT_REJECTED").get("reason").asText());
     }
 
     @Test

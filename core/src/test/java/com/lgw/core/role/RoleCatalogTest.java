@@ -23,7 +23,7 @@ class RoleCatalogTest {
 
     @Test
     void listsRolesSortedByName() {
-        Role seer = new Role("seer", Team.VILLAGER, List.of());
+        Role seer = new Role("seer", Team.VILLAGER, 1, List.of());
         RoleCatalog catalog = RoleCatalog.of(List.of(StandardRoles.WEREWOLF, seer, StandardRoles.VILLAGER));
 
         assertEquals(List.of("seer", "villager", "werewolf"), catalog.all().stream().map(Role::name).toList());
@@ -31,7 +31,7 @@ class RoleCatalogTest {
 
     @Test
     void rejectsDuplicateNames() {
-        Role other = new Role("villager", Team.WEREWOLF, List.of());
+        Role other = new Role("villager", Team.WEREWOLF, 1, List.of());
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> RoleCatalog.of(List.of(StandardRoles.VILLAGER, other)));
