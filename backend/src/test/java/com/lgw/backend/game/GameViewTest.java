@@ -44,9 +44,9 @@ class GameViewTest {
 
     @Test
     void aVillagerOnlySeesTheirOwnRoleAndTeam() {
-        assertThat(teamsSeenBy("alice", GameStatus.RUNNING)).containsExactly("VILLAGER", null, null, null);
+        assertThat(teamsSeenBy("alice", GameStatus.RUNNING)).containsExactly("VILLAGER", null, null, "WEREWOLF");
         assertThat(seenBy("alice", game(GameStatus.RUNNING), GameView.PlayerView::role))
-                .containsExactly("villager", null, null, null);
+                .containsExactly("villager", null, null, "werewolf"); // dave is dead: his role is announced
     }
 
     @Test
@@ -68,8 +68,8 @@ class GameViewTest {
     }
 
     @Test
-    void someoneOutsideTheGameSeesNoTeam() {
-        assertThat(teamsSeenBy("mallory", GameStatus.RUNNING)).containsOnlyNulls();
+    void someoneOutsideTheGameOnlySeesTheTeamsOfTheDead() {
+        assertThat(teamsSeenBy("mallory", GameStatus.RUNNING)).containsExactly(null, null, null, "WEREWOLF");
     }
 
     @Test
@@ -118,8 +118,8 @@ class GameViewTest {
                 .containsExactly("well", "barn", "mill", null);
         assertThat(seenBy("mallory", game(GameStatus.RUNNING), GameView.PlayerView::position))
                 .containsExactly("well", "barn", "mill", null);
-        // They still do not see the secret teams.
-        assertThat(teamsSeenBy("mallory", GameStatus.RUNNING)).containsOnlyNulls();
+        // They still do not see the secret teams of the living.
+        assertThat(teamsSeenBy("mallory", GameStatus.RUNNING)).containsExactly(null, null, null, "WEREWOLF");
     }
 
     @Test
@@ -151,7 +151,7 @@ class GameViewTest {
     }
 
     @Test
-    void theRoleOfAPlayerWhoLeftIsAnnouncedToEverybody() {
+    void theRoleOfEveryDeadPlayerIsAnnouncedToEverybody() {
         GameView game = view(GameStatus.RUNNING,
                 player("alice", "VILLAGER", true, "well"),
                 new GameView.PlayerView("carol", "Carol", null, "werewolf", "WEREWOLF", false, null, null,
@@ -159,8 +159,8 @@ class GameViewTest {
                 new GameView.PlayerView("dave", "Dave", null, "werewolf", "WEREWOLF", false, null, null,
                         "VOTE", false, null));
 
-        assertThat(seenBy("alice", game, GameView.PlayerView::role)).containsExactly("villager", "werewolf", null);
-        assertThat(seenBy("alice", game, GameView.PlayerView::team)).containsExactly("VILLAGER", "WEREWOLF", null);
+        assertThat(seenBy("alice", game, GameView.PlayerView::role)).containsExactly("villager", "werewolf", "werewolf");
+        assertThat(seenBy("alice", game, GameView.PlayerView::team)).containsExactly("VILLAGER", "WEREWOLF", "WEREWOLF");
     }
 
     @Test

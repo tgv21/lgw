@@ -51,7 +51,7 @@ public record GameView(
     /** Team whose members see each other while the game runs. */
     static final String WEREWOLF = "WEREWOLF";
 
-    /** Death cause of a player who left the game for another lobby: their role is then revealed to everybody. */
+    /** Death cause of a player who left the game for another lobby. */
     public static final String LEFT = "LEFT";
 
     public GameView {
@@ -71,8 +71,8 @@ public record GameView(
      * The game as a player sees it. While the game runs:
      * <ul>
      *   <li>roles and teams are secret: a player sees their own, and a werewolf (team) also sees the role and
-     *       team of the other werewolves; the others are {@code null}, except for the players who left the game
-     *       ({@link #LEFT}), whose role is announced;</li>
+     *       team of the other werewolves; the others are {@code null}, except for the dead players: a death
+     *       announces the role;</li>
      *   <li>a living player only sees the players on the same place as them: the position of the others is
      *       {@code null}. A dead player, or someone outside the game (spectator), sees every position;</li>
      *   <li>who killed whom is secret, except for the killer;</li>
@@ -101,7 +101,7 @@ public record GameView(
                         return player.killedBy() == null || player.killedBy().equals(viewerId)
                                 ? player : player.withKiller(null);
                     }
-                    boolean revealed = !player.alive() && LEFT.equals(player.deathCause());
+                    boolean revealed = !player.alive();
                     PlayerView seen = revealed || (WEREWOLF.equals(viewerTeam) && WEREWOLF.equals(player.team()))
                             ? player : player.withRoleAndTeam(null, null);
                     if (seen.killedBy() != null && !seen.killedBy().equals(viewerId)) {
@@ -146,8 +146,8 @@ public record GameView(
      *   <li>{@link #GAME_STARTED}: the game starts ({@code phase}, {@code day});</li>
      *   <li>{@link #PHASE_CHANGED}: night falls or day breaks ({@code phase}, {@code day}: the new phase);</li>
      *   <li>{@link #PLAYER_DIED}: {@code playerId} died, {@code cause} {@code ADMIN}, {@code WEREWOLVES},
-     *       {@code VOTE} or {@link #LEFT}; for {@link #LEFT} only, {@code role} and {@code team} are announced
-     *       (never the killer);</li>
+     *       {@code VOTE} or {@link #LEFT}, with their {@code role} and {@code team}, announced (never the
+     *       killer);</li>
      *   <li>{@link #VOTE_RESULT}: the votes of {@code day} ({@code votes}: player id → count), {@code playerId} the
      *       eliminated player, {@code null} on a tie or without votes;</li>
      *   <li>{@link #GAME_ENDED}: {@code team} won, {@code players} the winners;</li>

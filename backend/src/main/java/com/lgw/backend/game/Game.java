@@ -154,7 +154,7 @@ final class Game {
 
     /**
      * The player leaves the game (they joined another lobby): the admin kill about to be sent to the core is their
-     * departure, announced with their role ({@link GameView#LEFT}).
+     * departure ({@link GameView#LEFT}).
      *
      * @return whether they were a living player of the running game
      */
@@ -195,9 +195,8 @@ final class Game {
         // The core drops the vote of a player who dies during the day.
         votes.remove(player);
         if (wasAlive) {
-            boolean left = GameView.LEFT.equals(cause);
-            log.add(GameView.LogEntry.death(at, phase, day, player, cause,
-                    left ? roles.get(player) : null, left ? teams.get(player) : null));
+            // Every death announces the role of the dead player.
+            log.add(GameView.LogEntry.death(at, phase, day, player, cause, roles.get(player), teams.get(player)));
         }
     }
 

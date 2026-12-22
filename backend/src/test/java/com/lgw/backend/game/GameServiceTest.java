@@ -458,9 +458,9 @@ class GameServiceTest {
         assertThat(log).containsExactly(
                 GameView.LogEntry.of(start, GameView.LogEntry.GAME_STARTED, Phase.DAY, 1),
                 GameView.LogEntry.vote(later, Phase.DAY, 1, Map.of("carol", 2), "carol"),
-                GameView.LogEntry.death(later, Phase.DAY, 1, "carol", "VOTE", null, null),
+                GameView.LogEntry.death(later, Phase.DAY, 1, "carol", "VOTE", "werewolf", "WEREWOLF"),
                 GameView.LogEntry.of(later, GameView.LogEntry.PHASE_CHANGED, Phase.NIGHT, 1),
-                GameView.LogEntry.death(later, Phase.NIGHT, 1, "alice", "WEREWOLVES", null, null),
+                GameView.LogEntry.death(later, Phase.NIGHT, 1, "alice", "WEREWOLVES", "villager", "VILLAGER"),
                 GameView.LogEntry.of(later, GameView.LogEntry.PHASE_CHANGED, Phase.DAY, 2),
                 GameView.LogEntry.end(later, Phase.DAY, 2, "VILLAGER", List.of("bob")));
     }
@@ -491,14 +491,14 @@ class GameServiceTest {
     }
 
     @Test
-    void anAdminKillIsNotADepartureAndKeepsTheRoleSecret() {
+    void anAdminKillIsNotADepartureButAnnouncesTheRoleToo() {
         GameView game = startGame();
 
         service.killPlayer(game.id(), "carol");
 
         GameView.PlayerView carol = service.getGame(game.id()).visibleTo("alice").players().get(2);
         assertThat(carol.deathCause()).isEqualTo("ADMIN");
-        assertThat(carol.role()).isNull();
+        assertThat(carol.role()).isEqualTo("werewolf");
     }
 
     @Test

@@ -127,7 +127,7 @@ The backend notices a closed stream when it next writes to it, at the latest at 
 **Leaving a game for another lobby.** A player who closes the page of a running game may come back to it at any
 time. But joining another lobby (`POST /join`) or creating one (`POST /api/lobbies`) abandons the games where they
 are still alive: the backend asks the core to kill them there (`KILL_PLAYER`), their `deathCause` becomes `LEFT`,
-and their `role` and `team` are announced to everybody (in the players and in the game's `log`). Best effort: the
+and, as for every death, their `role` and `team` are announced to everybody. Best effort: the
 player joins the lobby even if the core refuses or does not answer.
 
 ## Roles
@@ -215,7 +215,7 @@ that do not apply are left out:
 | `GAME_STARTED`     | —                                                                          |
 | `PHASE_CHANGED`    | `phase` and `day` are the new phase                                        |
 | `VOTE_RESULT`      | `votes` (player id → count), `playerId` the eliminated player (absent on a tie or without votes); `day` is the day voted |
-| `PLAYER_DIED`      | `playerId`, `cause` (`ADMIN`, `WEREWOLVES`, `VOTE`, `LEFT`); `role` and `team` for `LEFT` only. Never the killer |
+| `PLAYER_DIED`      | `playerId`, `cause` (`ADMIN`, `WEREWOLVES`, `VOTE`, `LEFT`), `role` and `team` of the dead player. Never the killer |
 | `GAME_ENDED`       | `team` the winning team, `players` the winners                             |
 | `GAME_INTERRUPTED` | `reason`                                                                   |
 
@@ -230,8 +230,8 @@ default): `rolesInPlay` is then `null` while the game runs, and in the lobby its
 only: the core does not know it. Once the game is over, `rolesInPlay` is always shown.
 
 **Secret roles**: while a game runs, a player sees their own role and team only (a werewolf also sees the
-other werewolves); the others' `role` and `team` are `null` (except for a player who left, `deathCause` `LEFT`:
-announced), `killedBy` is only shown to the killer, and `votedFor` only to the voter. Every role, team and killer
+other werewolves); the others' `role` and `team` are `null`, except for the dead: a death announces the role
+and team of the player to everybody. `killedBy` is only shown to the killer, and `votedFor` only to the voter. Every role, team and killer
 is shown once the game is over.
 
 **Limited sight**: while a game runs, a living player only sees the players on the same place as them: the
