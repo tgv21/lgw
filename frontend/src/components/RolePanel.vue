@@ -2,10 +2,11 @@
 // What the viewer needs to play: their role and goal, where they are, and what to do now (the vote by day, the
 // marks of the pack at night for a werewolf, the vision of a seer, the protection of the bodyguard, the loners
 // spotted by Warwick). A spectator is told so.
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Game, GameRole } from '../api/types'
 import {
-  canSpotLoners,
+  canProtect,
+  canSee,
   findPlayer,
   FIRST_VOTE_DAY,
   GOSSIP,
@@ -39,7 +40,20 @@ const props = withDefaults(
   }>(),
   { meId: null, roles: null, marks: null, busy: false },
 )
-const emit = defineEmits<{ spotLoners: [] }>()
+const emit = defineEmits<{ see: [playerId: string]; protect: [playerId: string] }>()
+
+/** Who the seer may see, and the bodyguard protect, now (the same rules as the buttons of the list and the map). */
+const seeTargets = computed(() => props.game.players.filter((p) => canSee(props.game, props.meId, p, props.roles)))
+const protectTargets = computed(() => props.game.players.filter((p) => canProtect(props.game, props.meId, p, props.roles)))
+const seeChoice = ref('')
+const protectChoice = ref('')
+// A choice that is no longer possible (dead, already seen, new day...) is dropped.
+watch(seeTargets, (targets) => {
+  if (!targets.some((p) => p.id === seeChoice.value)) seeChoice.value = ''
+})
+watch(protectTargets, (targets) => {
+  if (!targets.some((p) => p.id === protectChoice.value)) protectChoice.value = ''
+})
 
 const me = computed(() => findPlayer(props.game, props.meId))
 const running = computed(() => props.game.status === 'RUNNING')
@@ -137,18 +151,17 @@ const votesToday = computed(() => {
     <section v-if="running && night && me?.alive && has(SPOT_LONERS)" class="space-y-2 rounded-xl border border-blood-500/40 bg-blood-500/5 p-3" data-test="loners-panel">
       <h2 class="label">Flair de la nuit {{ game.day }}</h2>
       <p class="text-sm text-slate-300">
-        Repère les lieux où un seul joueur se trouve en ce moment (toi compris). Tu peux recommencer autant que tu veux.
+        Ton flair repère les lieux où un seul joueur se trouve (toi compris) : ils sont entourés de rouge sur la carte.
+        Il se met à jour tout seul à chaque déplacement et à chaque mort.
       </p>
-      <button class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !canSpotLoners(game, meId, roles)" data-test="spot-loners" @click="emit('spotLoners')">
-        👃 Repérer les isolés
-      </button>
       <p v-if="loners" class="text-sm" data-test="loners">
-        <span class="text-slate-400">À {{ formatTime(loners.at) }} : </span>
         <template v-if="loners.places.length">
-          <span class="text-blood-400">{{ loners.places.join(', ') }}</span>
+          👤 Seul sur : <span class="text-blood-400">{{ loners.places.join(', ') }}</span>
         </template>
-        <span v-else class="text-slate-300">personne n'est seul.</span>
+        <span v-else class="text-slate-300">Personne n'est seul en ce moment.</span>
+        <span class="text-xs text-slate-500"> · {{ formatTime(loners.at) }}</span>
       </p>
+      <p v-else class="text-sm italic text-slate-400">Ton flair s'éveille…</p>
     </section>
 
     <!-- Seers -->
@@ -159,10 +172,19 @@ const votesToday = computed(() => {
         Prochaine vision demain.
       </p>
       <p v-else-if="night" class="text-sm text-slate-400">Tu pourras sonder un joueur demain.</p>
-      <p v-else class="text-sm text-slate-300">
-        Sonde un joueur vivant, où qu'il soit, depuis la liste des joueurs (🔮 Sonder)<template v-if="has(GOSSIP)"> ;
-        tout le village apprendra le rôle vu, sans savoir à qui il appartient</template>.
-      </p>
+      <template v-else>
+        <p class="text-sm text-slate-300">
+          Sonde un joueur vivant, où qu'il soit : ici, depuis la liste des joueurs ou sur la carte (🔮 Sonder)<template v-if="has(GOSSIP)"> ;
+          tout le village apprendra le rôle vu, sans savoir à qui il appartient</template>.
+        </p>
+        <form v-if="seeTargets.length" class="flex gap-2" data-test="see-form" @submit.prevent="seeChoice && emit('see', seeChoice)">
+          <select v-model="seeChoice" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Joueur à sonder">
+            <option value="" disabled>Choisir un joueur…</option>
+            <option v-for="p in seeTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
+          </select>
+          <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !seeChoice">🔮 Sonder</button>
+        </form>
+      </template>
       <ul v-if="sights.length" class="space-y-0.5 text-sm" data-test="sights">
         <li v-for="sight in sights" :key="sight.day + sight.playerId" class="text-slate-400">
           Jour {{ sight.day }} : {{ nameOf(sight.playerId) }},
@@ -180,9 +202,19 @@ const votesToday = computed(() => {
         {{ night ? "jusqu'à l'aube" : 'pour la nuit qui vient' }} : si les loups le désignent, personne ne meurt.
       </p>
       <p v-else-if="night" class="text-sm text-slate-400">Personne n'est sous ta protection cette nuit.</p>
-      <p v-else class="text-sm text-slate-300">
-        Protège un joueur vivant (toi compris), où qu'il soit, depuis la liste des joueurs (🛡️ Protéger).
-      </p>
+      <template v-else>
+        <p class="text-sm text-slate-300">
+          Protège un joueur vivant (toi compris), où qu'il soit : ici, depuis la liste des joueurs ou sur la carte
+          (🛡️ Protéger).
+        </p>
+        <form v-if="protectTargets.length" class="flex gap-2" data-test="protect-form" @submit.prevent="protectChoice && emit('protect', protectChoice)">
+          <select v-model="protectChoice" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Joueur à protéger">
+            <option value="" disabled>Choisir un joueur…</option>
+            <option v-for="p in protectTargets" :key="p.id" :value="p.id">{{ p.id === meId ? `${p.name} (toi)` : p.name }}</option>
+          </select>
+          <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !protectChoice">🛡️ Protéger</button>
+        </form>
+      </template>
       <p v-if="!night && protectionYesterday && !protectionToday" class="text-xs text-slate-400" data-test="protection-yesterday">
         Hier, tu as protégé {{ nameOf(protectionYesterday.playerId) }} : pas deux jours de suite.
       </p>

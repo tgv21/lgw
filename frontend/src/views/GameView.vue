@@ -19,7 +19,6 @@ import {
   PROTECT,
   roleLabel,
   SEE,
-  SPOT_LONERS,
   teamColor,
   teamLabel,
   todaysSight,
@@ -205,10 +204,6 @@ async function protect(target: string) {
   }
 }
 
-async function spotLoners() {
-  await act(() => api.useAbility(props.id, SPOT_LONERS))
-}
-
 async function vote(target: string) {
   if (await act(() => api.useAbility(props.id, VOTE, target))) {
     toast(`Tu votes contre ${findPlayer(game.value, target)?.name ?? target}.`)
@@ -276,6 +271,8 @@ async function vote(target: string) {
           @move="move"
           @vote="vote"
           @mark="mark"
+          @see="see"
+          @protect="protect"
         />
         <p v-else class="p-8 text-center text-slate-400">Chargement de la carte…</p>
       </section>
@@ -309,7 +306,7 @@ async function vote(target: string) {
           </nav>
   
           <div ref="panel" class="min-h-0 flex-1 overflow-y-auto p-5" role="tabpanel">
-            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" @spot-loners="spotLoners" />
+            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" @see="see" @protect="protect" />
             <div v-else-if="currentTab === 'players'" class="space-y-5">
               <RolesInPlay :game="game" :roles="roles" />
               <div>

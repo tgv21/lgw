@@ -140,6 +140,46 @@ describe('MapBoard', () => {
     expect(board.find('[data-test="token-mark"]').exists()).toBe(false) // by day
   })
 
+  it('lets a seer see and a bodyguard protect a player of their place from their card, by day', async () => {
+    const asSeer: Game = {
+      ...game,
+      players: [{ ...game.players[0]!, role: 'seer' }, { ...game.players[1]!, position: 'barn' }],
+    }
+    const seer = mountBoard({ game: asSeer })
+    await seer.find('[data-token="bob"]').trigger('mouseenter')
+    await seer.find('[data-test="token-see"]').trigger('click')
+    expect(seer.emitted('see')).toEqual([['bob']])
+    expect(seer.find('[data-test="token-protect"]').exists()).toBe(false)
+
+    const asBodyguard: Game = { ...asSeer, players: [{ ...asSeer.players[0]!, role: 'bodyguard' }, asSeer.players[1]!] }
+    const bodyguard = mountBoard({ game: asBodyguard })
+    await bodyguard.find('[data-token="alice"]').trigger('mouseenter')
+    await bodyguard.find('[data-test="token-protect"]').trigger('click') // themselves included
+    expect(bodyguard.emitted('protect')).toEqual([['alice']])
+
+    const guarded: Game = { ...asBodyguard, secrets: { alice: { seenRoles: [], protections: [{ day: 2, playerId: 'bob' }], loners: null } } }
+    const after = mountBoard({ game: guarded })
+    expect(after.find('[data-token="bob"] [data-test="token-guarded"]').exists()).toBe(true)
+    await after.find('[data-token="alice"]').trigger('mouseenter')
+    expect(after.find('[data-test="token-protect"]').exists()).toBe(false) // once per day
+  })
+
+  it("rings Warwick's lonely places at night, even where he does not see who it is", () => {
+    const warwick: Game = {
+      ...game,
+      phase: 'NIGHT',
+      players: [{ ...game.players[0]!, role: 'warwick', team: 'WEREWOLF' }, { ...game.players[1]!, position: null }],
+      secrets: { alice: { seenRoles: [], protections: [], loners: { at: '2026-12-22T22:00:00Z', day: 2, places: ['barn', 'chapel'] } } },
+    }
+    const board = mountBoard({ game: warwick })
+    expect(board.findAll('[data-test="lonely"]')).toHaveLength(2)
+    expect(board.find('[data-place="chapel"] [data-test="lonely"]').exists()).toBe(true)
+    expect(board.find('[data-place="well"] [data-test="lonely"]').exists()).toBe(false)
+    expect(board.find('[data-place="chapel"] title').text()).toContain('un joueur seul')
+    // Only at night.
+    expect(mountBoard({ game: { ...warwick, phase: 'DAY' } }).find('[data-test="lonely"]').exists()).toBe(false)
+  })
+
   it('lets a werewolf mark a player of their place from their card at night, after a confirmation', async () => {
     const night: Game = {
       ...game,

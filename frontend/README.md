@@ -65,14 +65,17 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    player list; voting again replaces the vote). Votes are secret: the list shows who voted ("a voté") and
    your own vote; the "Vote du jour" panel counts the voters. At dusk the result is announced (toast and panel:
    votes per player, the eliminated player, or nobody on a tie), and the eliminated player is shown "éliminé par
-   le village". The other roles act from the role panel and the player list:
+   le village". The other roles act from the role panel (a player to choose), the player list, or the card of a
+   player on the map:
    - **Voyante** / **Voyante bavarde**: by day (day 1 included), once per day, "🔮 Sonder" on a living player
      shows their role (toast, "Vision du jour" panel, and their role in the list from then on). The role seen by
      the chatty seer is announced to everybody in the log, without saying whose.
    - **Salvateur**: by day, once per day, "🛡️ Protéger" on a living player (themselves included), never the same
-     two days in a row; the panel and the list ("🛡️ protégé") say who is protected for the coming night.
-   - **Warwick**: a werewolf; at night, "👃 Repérer les isolés" in the "Flair" panel lists the places where a
-     single player stands at that moment (as often as wanted).
+     two days in a row; the panel, the list ("🛡️ protégé") and the map (🛡️ on the token) say who is protected for
+     the coming night.
+   - **Warwick**: a werewolf; at night, the "Flair" panel lists the places where a single player stands, and the
+     map rings them in red ("👤 seul"), even where he does not see who it is. No button: the backend asks again at
+     nightfall and after every move and death of the night.
    - **Idiot du village**: votes; the first time the village designates them, they survive: the log reveals them
      to everybody and they lose the vote ("révélé, ne vote plus" in the list).
 
