@@ -441,6 +441,81 @@ class GameServiceTest {
     }
 
     @Test
+    void theLogTellsWhatTheNarratorAnnouncedInOrder() throws Exception {
+        GameView game = startGame();
+        Instant start = clock.instant();
+        clock.advance(Duration.ofSeconds(60));
+        core.push(new CoreEvent.VoteResult(game.id(), 1, Map.of("carol", 2), "carol"),
+                new CoreEvent.PlayerKilled(game.id(), "carol", null, "VOTE"),
+                new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1),
+                new CoreEvent.PlayerKilled(game.id(), "alice", null, "WEREWOLVES"),
+                new CoreEvent.PhaseChanged(game.id(), "DAY", 2),
+                new CoreEvent.GameEnded(game.id(), "VILLAGER", List.of("bob")));
+
+        List<GameView.LogEntry> log = service.getGame(game.id()).log();
+
+        Instant later = start.plusSeconds(60);
+        assertThat(log).containsExactly(
+                GameView.LogEntry.of(start, GameView.LogEntry.GAME_STARTED, Phase.DAY, 1),
+                GameView.LogEntry.vote(later, Phase.DAY, 1, Map.of("carol", 2), "carol"),
+                GameView.LogEntry.death(later, Phase.DAY, 1, "carol", "VOTE", null, null),
+                GameView.LogEntry.of(later, GameView.LogEntry.PHASE_CHANGED, Phase.NIGHT, 1),
+                GameView.LogEntry.death(later, Phase.NIGHT, 1, "alice", "WEREWOLVES", null, null),
+                GameView.LogEntry.of(later, GameView.LogEntry.PHASE_CHANGED, Phase.DAY, 2),
+                GameView.LogEntry.end(later, Phase.DAY, 2, "VILLAGER", List.of("bob")));
+    }
+
+    @Test
+    void aPlayerWhoLeavesDiesInTheirRunningGamesWithTheirRoleAnnounced() {
+        GameView game = startGame();
+
+        List<String> left = service.leaveRunningGames("carol");
+
+        assertThat(left).containsExactly(game.id());
+        assertThat(core.commands).last().isEqualTo(new CoreCommand.KillPlayer(game.id(), "carol"));
+        GameView seenByAlice = service.getGame(game.id()).visibleTo("alice");
+        GameView.PlayerView carol = seenByAlice.players().get(2);
+        assertThat(carol.alive()).isFalse();
+        assertThat(carol.deathCause()).isEqualTo(GameView.LEFT);
+        assertThat(carol.role()).isEqualTo("werewolf");
+        assertThat(carol.team()).isEqualTo("WEREWOLF");
+        assertThat(seenByAlice.log()).last().satisfies(entry -> {
+            assertThat(entry.type()).isEqualTo(GameView.LogEntry.PLAYER_DIED);
+            assertThat(entry.playerId()).isEqualTo("carol");
+            assertThat(entry.cause()).isEqualTo(GameView.LEFT);
+            assertThat(entry.role()).isEqualTo("werewolf");
+        });
+        // Leaving again: dead already, nothing is sent.
+        assertThat(service.leaveRunningGames("carol")).isEmpty();
+        assertThat(service.leaveRunningGames("nobody")).isEmpty();
+    }
+
+    @Test
+    void anAdminKillIsNotADepartureAndKeepsTheRoleSecret() {
+        GameView game = startGame();
+
+        service.killPlayer(game.id(), "carol");
+
+        GameView.PlayerView carol = service.getGame(game.id()).visibleTo("alice").players().get(2);
+        assertThat(carol.deathCause()).isEqualTo("ADMIN");
+        assertThat(carol.role()).isNull();
+    }
+
+    @Test
+    void aDepartureRefusedByTheCoreLeavesThePlayerAlive() {
+        GameView game = startGame();
+        core.script = command -> List.of(new CoreEvent.EventRejected(game.id(), "KILL_PLAYER", "game is over"));
+
+        assertThat(service.leaveRunningGames("carol")).isEmpty();
+
+        assertThat(service.getGame(game.id()).players().get(2).alive()).isTrue();
+        // A later admin kill is not taken for the departure.
+        coreAcceptsEverything();
+        service.killPlayer(game.id(), "carol");
+        assertThat(service.getGame(game.id()).players().get(2).deathCause()).isEqualTo("ADMIN");
+    }
+
+    @Test
     void anEliminationByVoteDoesNotAnswerAWaitingAdminKill() throws Exception {
         GameView game = startGame();
         core.script = command -> List.of();

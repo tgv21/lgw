@@ -124,6 +124,12 @@ the last member leaving deletes the lobby. The host may also hand the lobby over
 The backend notices a closed stream when it next writes to it, at the latest at the next heartbeat
 (`lgw.live.heartbeat`, 20s).
 
+**Leaving a game for another lobby.** A player who closes the page of a running game may come back to it at any
+time. But joining another lobby (`POST /join`) or creating one (`POST /api/lobbies`) abandons the games where they
+are still alive: the backend asks the core to kill them there (`KILL_PLAYER`), their `deathCause` becomes `LEFT`,
+and their `role` and `team` are announced to everybody (in the players and in the game's `log`). Best effort: the
+player joins the lobby even if the core refuses or does not answer.
+
 ## Roles
 
 The roles live in the core; the backend downloads them at each connection (`LIST_ROLES`) and serves them
@@ -166,7 +172,7 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 |----------------------------------|------------------------------------------------------|----------------------------------------------------------|
 | `POST /api/games`                | `{"map":"village","players":["a","b",…],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}` (`phaseDurationSeconds` optional) | 201 + game: the core validated the configuration, started the game by day, gave the roles and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
-| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`), `voteResults`, `compositionVisible`, `rolesInPlay`, winners. 404 if unknown |
+| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`), `voteResults`, `compositionVisible`, `rolesInPlay`, winners, `log`. 404 if unknown |
 | `GET /api/games/{id}/events`     |                                                      | the game live, as this player sees it (Server-Sent Events, see below). 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
 | `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, or the player moved less than 5 s ago |
@@ -198,7 +204,23 @@ seen by everybody, and `votedFor` (the target) is only shown to the voter. When 
 the votes: `voteResults` gets `{"day":1,"votes":{"a":2,"b":1},"eliminatedId":"a"}` (`votes`: only the players
 who got some; `eliminatedId`: the only most voted player, `null` on a tie or without votes), the eliminated
 player dies (`deathCause` `VOTE`, no `killedBy`), and the votes of the day are cleared. `deathCause` (`ADMIN`,
-`WEREWOLVES`, `VOTE`) is public.
+`WEREWOLVES`, `VOTE`, `LEFT` for a player who joined another lobby, see Lobbies) is public.
+
+**Log**: `log` lists what the narrator announced to everybody, oldest first; it is the same for every player.
+Each entry has `at` (when the backend learnt it), `type`, and the `phase` and `day` of that moment; the fields
+that do not apply are left out:
+
+| `type`             | Fields                                                                     |
+|--------------------|----------------------------------------------------------------------------|
+| `GAME_STARTED`     | —                                                                          |
+| `PHASE_CHANGED`    | `phase` and `day` are the new phase                                        |
+| `VOTE_RESULT`      | `votes` (player id → count), `playerId` the eliminated player (absent on a tie or without votes); `day` is the day voted |
+| `PLAYER_DIED`      | `playerId`, `cause` (`ADMIN`, `WEREWOLVES`, `VOTE`, `LEFT`); `role` and `team` for `LEFT` only. Never the killer |
+| `GAME_ENDED`       | `team` the winning team, `players` the winners                             |
+| `GAME_INTERRUPTED` | `reason`                                                                   |
+
+At the end of a day: `VOTE_RESULT`, then the `PLAYER_DIED` of the eliminated player, then `PHASE_CHANGED`. At the
+end of a night: the `PLAYER_DIED` of the werewolves' victim, then `PHASE_CHANGED`.
 
 **Roles in play**: `rolesInPlay` counts the living players of each role, e.g. `{"villager":2,"werewolf":1}`
 (a role nobody alive has is left out), so the players know which roles are still in the game without knowing
@@ -208,8 +230,9 @@ default): `rolesInPlay` is then `null` while the game runs, and in the lobby its
 only: the core does not know it. Once the game is over, `rolesInPlay` is always shown.
 
 **Secret roles**: while a game runs, a player sees their own role and team only (a werewolf also sees the
-other werewolves); the others' `role` and `team` are `null`, `killedBy` is only shown to the killer, and
-`votedFor` only to the voter. Every role, team and killer is shown once the game is over.
+other werewolves); the others' `role` and `team` are `null` (except for a player who left, `deathCause` `LEFT`:
+announced), `killedBy` is only shown to the killer, and `votedFor` only to the voter. Every role, team and killer
+is shown once the game is over.
 
 **Limited sight**: while a game runs, a living player only sees the players on the same place as them: the
 others' `position` is `null` (check `alive` to tell a hidden player from a dead one). A dead player, or a

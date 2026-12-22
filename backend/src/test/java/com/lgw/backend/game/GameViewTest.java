@@ -151,6 +151,30 @@ class GameViewTest {
     }
 
     @Test
+    void theRoleOfAPlayerWhoLeftIsAnnouncedToEverybody() {
+        GameView game = view(GameStatus.RUNNING,
+                player("alice", "VILLAGER", true, "well"),
+                new GameView.PlayerView("carol", "Carol", null, "werewolf", "WEREWOLF", false, null, null,
+                        GameView.LEFT, false, null),
+                new GameView.PlayerView("dave", "Dave", null, "werewolf", "WEREWOLF", false, null, null,
+                        "VOTE", false, null));
+
+        assertThat(seenBy("alice", game, GameView.PlayerView::role)).containsExactly("villager", "werewolf", null);
+        assertThat(seenBy("alice", game, GameView.PlayerView::team)).containsExactly("VILLAGER", "WEREWOLF", null);
+    }
+
+    @Test
+    void theLogIsTheSameForEverybody() {
+        List<GameView.LogEntry> log = List.of(GameView.LogEntry.of(Instant.parse("2026-12-20T12:00:00Z"),
+                GameView.LogEntry.GAME_STARTED, Phase.DAY, 1));
+        GameView game = new GameView("g1", GameStatus.RUNNING, "village", Phase.DAY, 1, 60, null, List.of(),
+                List.of(), true, Map.of(), null, null, null, "alice", Instant.parse("2026-12-20T12:00:00Z"), log);
+
+        assertThat(game.visibleTo("alice").log()).isEqualTo(log);
+        assertThat(game.visibleTo("stranger").log()).isEqualTo(log);
+    }
+
+    @Test
     void theRolesInPlayAreHiddenWhileTheGameRunsIfTheCompositionIsHidden() {
         Map<String, Integer> inPlay = Map.of("villager", 2, "werewolf", 1);
         GameView shown = new GameView("g1", GameStatus.RUNNING, "village", Phase.DAY, 1, 60, null, List.of(),

@@ -131,12 +131,16 @@ public class LobbyService implements AutoCloseable {
         changeListeners.add(listener);
     }
 
-    /** Creates a lobby hosted by {@code user}, who joins it. */
+    /**
+     * Creates a lobby hosted by {@code user}, who joins it: they leave the games they are still playing (see
+     * {@link #join}).
+     */
     public LobbyView create(DiscordUser user, Lobby.Settings settings) {
         Lobby lobby = new Lobby(idGenerator.get(), clock.instant(), member(user), settings);
         lobbies.put(lobby.id, lobby);
         log.info("Lobby {} created by {} on map {}", lobby.id, user.id(), settings.map());
         changed(lobby.id);
+        games.leaveRunningGames(user.id());
         return view(lobby);
     }
 
@@ -159,18 +163,28 @@ public class LobbyService implements AutoCloseable {
         return view(find(lobbyId));
     }
 
-    /** {@code user} joins the lobby; nothing changes if already in it. */
+    /**
+     * {@code user} joins the lobby; nothing changes if already in it. Joining another lobby abandons the games the
+     * player is still alive in: they die there, and their role is announced ({@link GameService#leaveRunningGames}).
+     * Until then, a player who left a game page may come back to it.
+     */
     public LobbyView join(String lobbyId, DiscordUser user) {
         Lobby lobby = find(lobbyId);
+        boolean joined = false;
         synchronized (lobby) {
             if (!lobby.members.containsKey(user.id())) {
                 requireWaiting(lobby);
                 lobby.members.put(user.id(), member(user));
                 log.info("Lobby {}: {} joined", lobbyId, user.id());
                 changed(lobbyId);
+                joined = true;
             }
-            return view(lobby);
         }
+        // Outside the lock: the core answers the kills.
+        if (joined) {
+            games.leaveRunningGames(user.id());
+        }
+        return view(lobby);
     }
 
     /**
