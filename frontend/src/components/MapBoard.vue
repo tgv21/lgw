@@ -28,7 +28,7 @@ import {
   occupants,
   playerHue,
   roleColor,
-  mySecrets,
+  lonelyPlaces,
   protectionOf,
   roleLabel,
   seesPlace,
@@ -128,9 +128,9 @@ const moveBadge = computed<{ text: string; waiting: boolean; title: string } | n
 })
 
 /** Warwick's flair: the places where a single player stood at the last check of the night. */
-const lonelyPlaces = computed(() => {
+const lonely = computed(() => {
   if (props.game.status !== 'RUNNING' || props.game.phase !== 'NIGHT') return new Set<string>()
-  return new Set(mySecrets(props.game, props.meId).loners?.places ?? [])
+  return new Set(lonelyPlaces(props.game, props.meId))
 })
 /** The player the viewer (a bodyguard) protects for the night of the current day. */
 const guardedId = computed(() => protectionOf(props.game, props.meId, props.game.day)?.playerId ?? null)
@@ -154,7 +154,7 @@ const places = computed<Place[]>(() =>
       mine: Boolean(me.value?.alive && me.value.position === node.name),
       reachable: myNeighbours.value.has(node.name),
       move: canMoveTo(props.map, props.game, props.meId, node.name, props.cooldownLeft),
-      lonely: lonelyPlaces.value.has(node.name),
+      lonely: lonely.value.has(node.name),
     }
   }),
 )

@@ -58,5 +58,8 @@ describe('RolePanel', () => {
 
     const spotted: Game = { ...night, secrets: { sam: { seenRoles: [], protections: [], loners: { at: '2026-12-22T22:00:00Z', day: 1, places: ['mill'] } } } }
     expect(mount(RolePanel, { props: { game: spotted, meId: 'sam' } }).find('[data-test="loners"]').text()).toContain('Seul sur : mill')
+    // Warwick alone on his own place: not listed.
+    const alone: Game = { ...spotted, players: [{ ...spotted.players[0]!, position: 'mill' }, ...spotted.players.slice(1)] }
+    expect(mount(RolePanel, { props: { game: alone, meId: 'sam' } }).find('[data-test="loners"]').text()).toContain("Personne n'est seul")
   })
 })

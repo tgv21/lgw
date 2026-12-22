@@ -74,7 +74,8 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
      two days in a row; the panel, the list ("🛡️ protégé") and the map (🛡️ on the token) say who is protected for
      the coming night.
    - **Warwick**: a werewolf; at night, the "Flair" panel lists the places where a single player stands, and the
-     map rings them in red ("👤 seul"), even where he does not see who it is. No button: the backend asks again at
+     map rings them in red ("👤 seul"), even where he does not see who it is; his own place is left out (the core
+     counts him when he is alone). No button: the backend asks again at
      nightfall and after every move and death of the night.
    - **Idiot du village**: votes; the first time the village designates them, they survive: the log reveals them
      to everybody and they lose the vote ("révélé, ne vote plus" in the list).

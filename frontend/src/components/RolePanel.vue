@@ -12,6 +12,7 @@ import {
   GOSSIP,
   hasAbility,
   isVoteDay,
+  lonelyPlaces,
   MARK,
   markCounts,
   type MarksByTarget,
@@ -80,6 +81,8 @@ const protectionToday = computed(() => protectionOf(props.game, props.meId, prop
 const protectionYesterday = computed(() => protectionOf(props.game, props.meId, props.game.day - 1))
 /** Warwick: the loners of the night, when asked. */
 const loners = computed(() => secrets.value.loners)
+/** The lonely places, without Warwick's own one. */
+const lonely = computed(() => lonelyPlaces(props.game, props.meId))
 const mayHunt = computed(() => Boolean(me.value?.alive && hasAbility(me.value, MARK, props.roles)))
 const voteDay = computed(() => isVoteDay(props.game))
 /**
@@ -151,12 +154,12 @@ const votesToday = computed(() => {
     <section v-if="running && night && me?.alive && has(SPOT_LONERS)" class="space-y-2 rounded-xl border border-blood-500/40 bg-blood-500/5 p-3" data-test="loners-panel">
       <h2 class="label">Flair de la nuit {{ game.day }}</h2>
       <p class="text-sm text-slate-300">
-        Ton flair repère les lieux où un seul joueur se trouve (toi compris) : ils sont entourés de rouge sur la carte.
+        Ton flair repère les lieux où un autre joueur se trouve seul : ils sont entourés de rouge sur la carte.
         Il se met à jour tout seul à chaque déplacement et à chaque mort.
       </p>
       <p v-if="loners" class="text-sm" data-test="loners">
-        <template v-if="loners.places.length">
-          👤 Seul sur : <span class="text-blood-400">{{ loners.places.join(', ') }}</span>
+        <template v-if="lonely.length">
+          👤 Seul sur : <span class="text-blood-400">{{ lonely.join(', ') }}</span>
         </template>
         <span v-else class="text-slate-300">Personne n'est seul en ce moment.</span>
         <span class="text-xs text-slate-500"> · {{ formatTime(loners.at) }}</span>

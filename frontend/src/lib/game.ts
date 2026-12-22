@@ -147,6 +147,15 @@ export function mySecrets(game: Game | null | undefined, viewerId: string | null
   return { seenRoles: found?.seenRoles ?? [], protections: found?.protections ?? [], loners: found?.loners ?? null }
 }
 
+/**
+ * The places where a single player stands, as the viewer's flair (Warwick, `SPOT_LONERS`) last found them, without
+ * the viewer's own place: the core counts Warwick when he is alone, which he already knows.
+ */
+export function lonelyPlaces(game: Game | null | undefined, viewerId: string | null | undefined): string[] {
+  const own = findPlayer(game, viewerId)?.position
+  return (mySecrets(game, viewerId).loners?.places ?? []).filter((place) => place !== own)
+}
+
 /** The role the viewer saw today with `SEE`, if any. */
 export function todaysSight(game: Game | null | undefined, viewerId: string | null | undefined): RoleSight | null {
   return mySecrets(game, viewerId).seenRoles.find((sight) => sight.day === game?.day) ?? null

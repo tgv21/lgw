@@ -169,15 +169,23 @@ describe('MapBoard', () => {
       ...game,
       phase: 'NIGHT',
       players: [{ ...game.players[0]!, role: 'warwick', team: 'WEREWOLF' }, { ...game.players[1]!, position: null }],
-      secrets: { alice: { seenRoles: [], protections: [], loners: { at: '2026-12-22T22:00:00Z', day: 2, places: ['barn', 'chapel'] } } },
+      secrets: { alice: { seenRoles: [], protections: [], loners: { at: '2026-12-22T22:00:00Z', day: 2, places: ['well', 'chapel'] } } },
     }
     const board = mountBoard({ game: warwick })
     expect(board.findAll('[data-test="lonely"]')).toHaveLength(2)
     expect(board.find('[data-place="chapel"] [data-test="lonely"]').exists()).toBe(true)
-    expect(board.find('[data-place="well"] [data-test="lonely"]').exists()).toBe(false)
+    expect(board.find('[data-place="barn"] [data-test="lonely"]').exists()).toBe(false)
     expect(board.find('[data-place="chapel"] title').text()).toContain('un joueur seul')
     // Only at night.
     expect(mountBoard({ game: { ...warwick, phase: 'DAY' } }).find('[data-test="lonely"]').exists()).toBe(false)
+    // Never his own place, where the core counts him when he is alone.
+    const alone: Game = {
+      ...warwick,
+      secrets: { alice: { seenRoles: [], protections: [], loners: { at: '2026-12-22T22:00:00Z', day: 2, places: ['barn', 'chapel'] } } },
+    }
+    const own = mountBoard({ game: alone })
+    expect(own.find('[data-place="barn"] [data-test="lonely"]').exists()).toBe(false)
+    expect(own.find('[data-place="chapel"] [data-test="lonely"]').exists()).toBe(true)
   })
 
   it('lets a werewolf mark a player of their place from their card at night, after a confirmation', async () => {
