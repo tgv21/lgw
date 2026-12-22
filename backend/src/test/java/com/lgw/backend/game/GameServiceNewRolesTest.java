@@ -164,6 +164,21 @@ class GameServiceNewRolesTest {
     }
 
     @Test
+    void theAnswerToWarwicksOwnMoveNoLongerShowsThePlaceHeLeftNorTheOneHeReached() throws Exception {
+        GameView game = startGame();
+        core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1));
+        waitForSpotLoners(1); // mill (Warwick alone) and well
+        // From now on the core is slow to answer again: only the move is answered.
+        core.script = command -> command instanceof CoreCommand.MovePlayer move
+                ? List.of(new CoreEvent.PlayerMoved(move.gameId(), move.playerId(), "mill", move.destination()))
+                : List.of();
+
+        GameView afterMove = service.movePlayer(game.id(), "wolf", "well");
+
+        assertThat(afterMove.visibleTo("wolf").secrets().get("wolf").loners().places()).isEmpty();
+    }
+
+    @Test
     void nothingIsAskedByDayNorForADeadWarwick() throws Exception {
         GameView game = startGame();
 

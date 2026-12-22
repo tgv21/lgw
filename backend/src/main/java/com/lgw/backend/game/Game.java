@@ -306,7 +306,14 @@ final class Game {
     /** The core accepted a move of the player, learnt at {@code at}: it counts against their speed this phase. */
     synchronized void move(String player, String to, Instant at) {
         if (Boolean.TRUE.equals(alive.get(player))) {
-            positions.put(player, to);
+            String from = positions.put(player, to);
+            GameView.Loners own = loners.get(player);
+            if (own != null) {
+                // Warwick's own list is stale until the core answers again: the place he left is now empty, and the
+                // one he reached holds him plus someone (no loner) or him alone (not shown to him). Neither is a loner
+                // for him, so the answer to his move must not show them.
+                loners.put(player, own.without(from, to));
+            }
             movesThisPhase.merge(player, 1, Integer::sum);
             lastMoves.put(player, at);
         }
