@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.Map;
+import java.util.Set;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -462,7 +463,8 @@ class GameServiceTest {
                 GameView.LogEntry.vote(later, Phase.DAY, 1, Map.of("carol", 2), "carol"),
                 GameView.LogEntry.death(later, Phase.DAY, 1, "carol", "VOTE", "werewolf", "WEREWOLF"),
                 GameView.LogEntry.of(later, GameView.LogEntry.PHASE_CHANGED, Phase.NIGHT, 1),
-                GameView.LogEntry.death(later, Phase.NIGHT, 1, "alice", "WEREWOLVES", "villager", "VILLAGER"),
+                // Secret until the corpse is reported: told to the victim and the pack only, without the role.
+                GameView.LogEntry.secretDeath(later, Phase.NIGHT, 1, "alice", "WEREWOLVES", Set.of("alice", "carol")),
                 GameView.LogEntry.of(later, GameView.LogEntry.PHASE_CHANGED, Phase.DAY, 2),
                 GameView.LogEntry.end(later, Phase.DAY, 2, "VILLAGER", List.of("bob")));
     }

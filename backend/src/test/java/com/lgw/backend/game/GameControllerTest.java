@@ -237,6 +237,37 @@ class GameControllerTest {
     }
 
     @Test
+    void theLoggedInPlayerReportsACorpseOfTheirPlace() throws Exception {
+        when(games.reportCorpse("g1", "alice", "carol")).thenReturn(RUNNING);
+
+        mvc.perform(post("/api/games/g1/reports").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"corpse":"carol"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value("g1"));
+        verify(games).reportCorpse("g1", "alice", "carol");
+    }
+
+    @Test
+    void reportingWithoutACorpseHereAnswers409AndAsAnotherPlayer403() throws Exception {
+        when(games.reportCorpse("g1", "alice", "carol"))
+                .thenThrow(new EventRejectedException("no corpse of this player on your place"));
+
+        mvc.perform(post("/api/games/g1/reports").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"corpse":"carol"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("no corpse of this player on your place"));
+        mvc.perform(post("/api/games/g1/reports").with(player()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"playerId":"bob","corpse":"carol"}
+                                """))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void abilityRejectedByTheRefereeAnswers409() throws Exception {
         when(games.useAbility("g1", "alice", "MARK", "carol"))
                 .thenThrow(new EventRejectedException("MARK can only be used at night"));

@@ -38,7 +38,9 @@ public final class FakeCore implements CoreCommandSender, AutoCloseable {
     public static final CoreEvent.RoleList ROLES = new CoreEvent.RoleList(List.of(
             new CoreEvent.RoleList.RoleSummary("villager", "VILLAGER", List.of()),
             new CoreEvent.RoleList.RoleSummary("werewolf", "WEREWOLF", List.of(new CoreEvent.RoleList.AbilitySummary(
-                    "MARK", "mark a player on the same place, at night", "unlimited")))));
+                    "MARK", "mark a player on the same place, at night", "unlimited"))),
+            new CoreEvent.RoleList.RoleSummary("assassin", "SOLO", List.of(new CoreEvent.RoleList.AbilitySummary(
+                    "ASSASSINATE", "kill a player on the same place, at night", "1 per phase, not two days in a row")))));
 
     /** Every command received, in order. */
     public final List<CoreCommand> commands = Collections.synchronizedList(new ArrayList<>());

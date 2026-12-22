@@ -85,6 +85,13 @@ public class GameController {
     }
 
     /**
+     * @param playerId who reports; ignored when logged in (the logged-in player), required otherwise
+     * @param corpse   the dead player whose corpse lies on their place
+     */
+    public record ReportRequest(String playerId, @NotBlank String corpse) {
+    }
+
+    /**
      * @param playerId the player who acts: optional, the logged-in player (required without one)
      * @param ability  name of the ability (see {@code GET /api/roles}), e.g. {@code MARK}
      * @param target   targeted player, if the ability needs one
@@ -176,6 +183,14 @@ public class GameController {
                                @CurrentUser(required = false) DiscordUser user) {
         String player = actingPlayer(request.playerId(), user, "you can only use your own abilities");
         return games.useAbility(gameId, player, request.ability(), request.target()).visibleTo(idOf(user));
+    }
+
+    /** Reports a corpse of the player's place: the death is announced to everybody. */
+    @PostMapping("/{gameId}/reports")
+    public GameView report(@PathVariable String gameId, @Valid @RequestBody ReportRequest request,
+                           @CurrentUser(required = false) DiscordUser user) {
+        String player = actingPlayer(request.playerId(), user, "you can only report as yourself");
+        return games.reportCorpse(gameId, player, request.corpse()).visibleTo(idOf(user));
     }
 
     /** The logged-in player, who may only act as themselves; without one, the player named by the request. */

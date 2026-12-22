@@ -173,11 +173,12 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 |----------------------------------|------------------------------------------------------|----------------------------------------------------------|
 | `POST /api/games`                | `{"map":"village","players":["a","b",…],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}` (`phaseDurationSeconds` optional) | 201 + game: the core validated the configuration, started the game by day, gave the roles and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
-| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`, `speed`, `movesLeft`, `nextMoveAt`, `roleRevealed`, `lostAbilities`), `voteResults`, `compositionVisible`, `rolesInPlay`, winners, `log`, `secrets`. 404 if unknown |
+| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`, `speed`, `movesLeft`, `nextMoveAt`, `roleRevealed`, `lostAbilities`), `voteResults`, `compositionVisible`, `rolesInPlay`, winners, `log`, `secrets`, `corpses`, `fullPlaces`, `revision`. 404 if unknown |
 | `GET /api/games/{id}/events`     |                                                      | the game live, as this player sees it (Server-Sent Events, see below). 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
 | `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, no move left this phase, or the player moved less than 20 s ago |
-| `POST /api/games/{id}/abilities` | `{"ability":"MARK","target":"a"}`, `{"ability":"VOTE","target":"a"}`, `SEE`, `PROTECT`, `{"ability":"SPOT_LONERS"}` | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, passive ability (`NIGHT_SPEED`, `GOSSIP`, `VILLAGE_IDIOT`), ability lost (the revealed idiot's `VOTE`), wrong phase, vote on day 1, same player protected two days in a row, target elsewhere or dead, already marked by this werewolf, limit reached |
+| `POST /api/games/{id}/abilities` | `{"ability":"MARK","target":"a"}`, `{"ability":"VOTE","target":"a"}`, `SEE`, `PROTECT`, `ASSASSINATE`, `RESURRECT` (target: the dead player), `{"ability":"SPOT_LONERS"}` | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, passive ability (`NIGHT_SPEED`, `GOSSIP`, `VILLAGE_IDIOT`), ability lost (the revealed idiot's `VOTE`), wrong phase, vote on day 1, same player protected two days in a row, target elsewhere or dead, already marked by this werewolf, limit reached |
+| `POST /api/games/{id}/reports`   | `{"corpse":"a"}`                                     | 200 + game: the logged-in player reports the corpse of `a`, lying on their place: the death is announced to everybody (handled by the backend alone). 403 for `"playerId"` of someone else, 409 if the game is over, the player is dead, or no corpse of `a` lies on their place |
 | `GET /api/games/{id}/marks`      |                                                      | the marks of the current night, asked to the core (`GET_MARKS`): `{"gameId":"g1","phase":"NIGHT","day":1,"marks":{"a":["w1","w2"]}}` (marked player → werewolves who marked them; only marked players). Werewolves only (dead or alive), 403 for the other players. 409 once the game is over, 404 if unknown |
 | `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game: **administration**, kills `target` whatever the phase (`killedBy` stays null). Administrators only (`LGW_ADMINS`), 403 for the other players. 409 if the referee refuses (unknown or dead target, game over) |
 
@@ -214,9 +215,11 @@ seen by everybody, and `votedFor` (the target) is only shown to the voter. When 
 the votes: `voteResults` gets `{"day":2,"votes":{"a":2,"b":1},"eliminatedId":"a"}` (`votes`: only the players
 who got some; `eliminatedId`: the only most voted player, `null` on a tie or without votes), the eliminated
 player dies (`deathCause` `VOTE`, no `killedBy`), and the votes of the day are cleared. `deathCause` (`ADMIN`,
-`WEREWOLVES`, `VOTE`, `LEFT` for a player who joined another lobby, see Lobbies) is public.
+`WEREWOLVES`, `VOTE`, `ASSASSIN`, `LEFT` for a player who joined another lobby, see Lobbies) is public once the
+death is announced (see Corpses).
 
-**Log**: `log` lists what the narrator announced to everybody, oldest first; it is the same for every player.
+**Log**: `log` lists what the narrator announced, oldest first. Most entries are public; a `secret` one (`"secret":true`)
+is only listed for the players it is told to (and the dead and spectators; everybody once the game is over).
 Each entry has `at` (when the backend learnt it), `type`, and the `phase` and `day` of that moment; the fields
 that do not apply are left out:
 
@@ -225,15 +228,16 @@ that do not apply are left out:
 | `GAME_STARTED`     | —                                                                          |
 | `PHASE_CHANGED`    | `phase` and `day` are the new phase                                        |
 | `VOTE_RESULT`      | `votes` (player id → count), `playerId` the eliminated player (absent on a tie or without votes); `day` is the day voted |
-| `PLAYER_DIED`      | `playerId`, `cause` (`ADMIN`, `WEREWOLVES`, `VOTE`, `LEFT`), `role` and `team` of the dead player. Never the killer |
+| `PLAYER_DIED`      | `playerId`, `cause` (`ADMIN`, `WEREWOLVES`, `VOTE`, `ASSASSIN`, `LEFT`), `role` and `team` of the dead player; `reporterId` when the report of the corpse announced it. Never the killer. Secret, without `role` nor `team`, for a death by the werewolves (told to the victim and the werewolves) or the assassin (the victim and the assassin) |
+| `PLAYER_REVIVED`   | `playerId` back to life. Secret: told to them and the witch only |
 | `ROLE_ANNOUNCED`   | `role`: a chatty seer saw a player with this role (neither the player nor the seer is told) |
 | `IDIOT_REVEALED`   | `playerId` the village idiot designated by the vote, who survives, with `role` and `team`; `day` is the day voted |
-| `GAME_ENDED`       | `team` the winning team, `players` the winners                             |
+| `GAME_ENDED`       | `team` the winning team (`SOLO`: a solo player won alone), `players` the winners |
 | `GAME_INTERRUPTED` | `reason`                                                                   |
 
 At the end of a day: `VOTE_RESULT`, then the `PLAYER_DIED` of the eliminated player (or `IDIOT_REVEALED` for the
 first elimination of the village idiot), then `PHASE_CHANGED`. At the
-end of a night: the `PLAYER_DIED` of the werewolves' victim, then `PHASE_CHANGED`.
+end of a night: the secret `PLAYER_DIED` of the werewolves' victim, then `PHASE_CHANGED`.
 
 **Seers, bodyguard, Warwick, village idiot**: what a player learns with an ability is in `secrets`
 (player id → what they learnt), only shown to that player while the game runs (`secrets` holds the viewer
@@ -251,11 +255,38 @@ alone, or nothing):
   `secrets.<warwick>.loners` is `{"at":"…","day":1,"places":["mill"]}`, the places where exactly one living player
   stood at that moment (Warwick included); cleared at the next phase change. Warwick does not need to ask: at
   nightfall and after every move and death of the night, the backend sends `SPOT_LONERS` itself for each living
-  Warwick, so `loners` (and the game stream) follows the night on its own.
+  Warwick, so `loners` (and the game stream) follows the night on its own; until the core answers, the backend
+  counts again the places a move, a death or a resurrection changed.
 - `VILLAGE_IDIOT` (idiot, passive): the first time the vote designates them, they survive: `VOTE_RESULT` is
   followed by `IDIOT_REVEALED` instead of a death. Their role and team are shown to everybody
   (`roleRevealed`: `true`), they lose the vote (`lostAbilities`: `["VOTE"]`) and an `IDIOT_REVEALED` log
   entry tells it. A second elimination kills them.
+
+**Corpses, assassin, witch, solo team**:
+
+- **Secret deaths and corpses**: a death by the werewolves or the assassin is not announced. For the other
+  players, the victim is still alive (`alive` `true`, no `deathCause`, no place, no role, still counted in
+  `rolesInPlay`); only the victim, the werewolves (or the assassin), and whoever found the corpse know it. The
+  werewolves' victim leaves a corpse where they died (`CORPSE_APPEARED`; the assassin's leaves none, and the
+  backend keeps no corpse of an announced death). `corpses` lists them, `[{"playerId":"a","place":"mill"}]`, but
+  a living player only sees those of their own place: being there when it appears, or getting there, is finding
+  it. Anyone alive on that place may report it (`POST /api/games/{id}/reports`): the death is announced (public
+  `PLAYER_DIED` with the role and `reporterId`), and the corpse is taken away. Unreported, a corpse goes away one
+  day later (`CORPSE_REMOVED`), and the death stays secret. A corpse takes no room on its place.
+- `ASSASSINATE` (assassin): at night, a living player on the same place; once a night, never two nights in a row.
+  The answer comes with the death (`PLAYER_KILLED`, `deathCause` `ASSASSIN`, `killedBy` the assassin), secret: only
+  the assassin and the victim know it, and there is no corpse to find. The salvateur (`PROTECT`) does not stop it. `secrets.<assassin>.kills` lists `{"day":1,"playerId":"a"}` (`day`: the night).
+- `RESURRECT` (witch): day or night, once per game, `target` a dead player whose corpse lies on her place (with
+  room left there), not reported yet (409 otherwise). The answer comes with `PLAYER_REVIVED`: the player is alive
+  again on that place and their corpse is gone. Nothing is announced (their death was secret): a secret
+  `PLAYER_REVIVED` log entry tells the witch and them. `secrets.<witch>.revivals` lists it.
+- **Full places**: `fullPlaces` lists the places holding as many living players as their capacity; a living
+  player only learns it for the places linked to theirs (where they could go).
+- **Revision**: `revision` grows with every change of the game. An answer to a request may arrive after a newer
+  live update: keep the state with the higher revision.
+- **Solo team** (`SOLO`, the assassin's team): every solo player is a side of their own, other solo players
+  included (two assassins are not together, and are enough to start a lobby). A solo player only wins as the last
+  one alive: `winningTeam` `SOLO`, `winners` that player alone.
 
 **Roles in play**: `rolesInPlay` counts the living players of each role, e.g. `{"villager":2,"werewolf":1}`
 (a role nobody alive has is left out), so the players know which roles are still in the game without knowing

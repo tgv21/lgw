@@ -417,16 +417,20 @@ public class LobbyService implements AutoCloseable {
             problems.add("the roles are not loaded yet (is the core up?)");
             return problems;
         }
+        // Sides, as the core counts them: the base teams, every player of a SOLO role being a side of their own.
         Set<String> teams = new HashSet<>();
-        composition.forEach((name, count) -> {
-            Optional<GameRole> role = roles.findStored(name);
+        int soloPlayers = 0;
+        for (Map.Entry<String, Integer> entry : composition.entrySet()) {
+            Optional<GameRole> role = roles.findStored(entry.getKey());
             if (role.isEmpty()) {
-                problems.add("unknown role " + name);
-            } else if (count > 0) {
+                problems.add("unknown role " + entry.getKey());
+            } else if (entry.getValue() > 0 && role.get().solo()) {
+                soloPlayers += entry.getValue();
+            } else if (entry.getValue() > 0) {
                 teams.add(role.get().baseTeam());
             }
-        });
-        if (teams.size() < 2) {
+        }
+        if (teams.size() + soloPlayers < 2) {
             problems.add("the roles must make at least 2 teams");
         }
         return problems;

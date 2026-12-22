@@ -31,6 +31,9 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreEvent.PlayerProtected.class, name = "PLAYER_PROTECTED"),
         @JsonSubTypes.Type(value = CoreEvent.IdiotRevealed.class, name = "IDIOT_REVEALED"),
         @JsonSubTypes.Type(value = CoreEvent.LonersSpotted.class, name = "LONERS_SPOTTED"),
+        @JsonSubTypes.Type(value = CoreEvent.CorpseAppeared.class, name = "CORPSE_APPEARED"),
+        @JsonSubTypes.Type(value = CoreEvent.CorpseRemoved.class, name = "CORPSE_REMOVED"),
+        @JsonSubTypes.Type(value = CoreEvent.PlayerRevived.class, name = "PLAYER_REVIVED"),
         @JsonSubTypes.Type(value = CoreEvent.EventRejected.class, name = "EVENT_REJECTED"),
         @JsonSubTypes.Type(value = CoreEvent.GameEnded.class, name = "GAME_ENDED"),
         @JsonSubTypes.Type(value = CoreEvent.Error.class, name = "ERROR"),
@@ -57,6 +60,8 @@ public sealed interface CoreEvent {
     String CAUSE_WEREWOLVES = "WEREWOLVES";
     /** {@link PlayerKilled#cause()} of the elimination by the vote at the end of a day. */
     String CAUSE_VOTE = "VOTE";
+    /** {@link PlayerKilled#cause()} of a kill by the assassin ({@code ASSASSINATE}): {@code killerId} is the assassin. */
+    String CAUSE_ASSASSIN = "ASSASSIN";
 
     /**
      * {@code GAME_CREATED}: the game is running.
@@ -98,8 +103,10 @@ public sealed interface CoreEvent {
      * {@code PLAYER_KILLED}: a player died (administration kill, kill of the werewolves at the end of a night, or
      * vote at the end of a day); they leave the map.
      *
-     * @param killerId the player whose ability killed them; {@code null} for every cause the core has today
-     * @param cause    why the player died: {@link #CAUSE_ADMIN}, {@link #CAUSE_WEREWOLVES} or {@link #CAUSE_VOTE};
+     * @param killerId the player whose ability killed them: the assassin for {@link #CAUSE_ASSASSIN}, otherwise
+     *                 {@code null}
+     * @param cause    why the player died: {@link #CAUSE_ADMIN}, {@link #CAUSE_WEREWOLVES}, {@link #CAUSE_VOTE} or
+     *                 {@link #CAUSE_ASSASSIN};
      *                 {@code null} from an older core (then: admin kill without killer, ability with one)
      */
     record PlayerKilled(String gameId, String playerId, String killerId, String cause) implements CoreEvent {
@@ -112,6 +119,11 @@ public sealed interface CoreEvent {
         /** Whether this death is the elimination by the vote of a day, which answers no event. */
         public boolean byVote() {
             return CAUSE_VOTE.equals(cause);
+        }
+
+        /** Whether this death is the kill of the assassin, which answers their {@code ASSASSINATE}. */
+        public boolean byAssassin() {
+            return CAUSE_ASSASSIN.equals(cause);
         }
 
         /** Whether this death is the kill of the werewolves at the end of a night, which answers no event. */
@@ -235,6 +247,37 @@ public sealed interface CoreEvent {
         public LonersSpotted {
             places = places == null ? List.of() : List.copyOf(places);
         }
+    }
+
+    /**
+     * {@code CORPSE_APPEARED}: a dead player left a corpse where they died, for one day (not after a vote nor a kill
+     * of the assassin). Right after the {@link PlayerKilled}. Public.
+     *
+     * @param playerId the dead player
+     * @param place    where the corpse lies
+     */
+    record CorpseAppeared(String gameId, String playerId, String place) implements CoreEvent {
+    }
+
+    /**
+     * {@code CORPSE_REMOVED}: a corpse disappeared, one day after the death (right after the {@link PhaseChanged}).
+     * Public.
+     *
+     * @param playerId the dead player
+     * @param place    where the corpse lay
+     */
+    record CorpseRemoved(String gameId, String playerId, String place) implements CoreEvent {
+    }
+
+    /**
+     * {@code PLAYER_REVIVED}: the referee accepted a {@code RESURRECT} (witch): the dead player is alive again on the
+     * place of their corpse, which is gone, with their role, team and speed.
+     *
+     * @param reviverId the witch
+     * @param playerId  the player back to life
+     * @param place     where they stand
+     */
+    record PlayerRevived(String gameId, String reviverId, String playerId, String place) implements CoreEvent {
     }
 
     /**
