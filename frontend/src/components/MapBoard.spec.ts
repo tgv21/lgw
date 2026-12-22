@@ -135,6 +135,40 @@ describe('MapBoard', () => {
     expect(board.emitted('mark')).toEqual([['bob']])
   })
 
+  it('opens the card of a player hidden by an unlocked card when the mouse passes over them through it', async () => {
+    const together: Game = { ...game, players: [game.players[0]!, { ...game.players[1]!, position: 'barn' }] }
+    const board = mount(MapBoard, { props: { map, game: together, meId: 'alice' }, attachTo: document.body })
+    const original = document.elementsFromPoint
+    try {
+      await board.find('[data-token="alice"]').trigger('mouseenter')
+      const bobToken = board.find('[data-token="bob"] circle').element
+      document.elementsFromPoint = () => [board.find('[data-test="token-tooltip"]').element, bobToken]
+
+      await board.find('[data-test="token-tooltip"]').trigger('mousemove')
+      expect(board.find('[data-test="token-name"]').text()).toBe('Bob')
+
+      // Over a button of the card: the card stays.
+      document.elementsFromPoint = () => [board.find('[data-test="token-vote"]').element, board.find('[data-token="alice"] circle').element]
+      await board.find('[data-test="token-tooltip"]').trigger('mousemove')
+      expect(board.find('[data-test="token-name"]').text()).toBe('Bob')
+
+      // Locked: the mouse no longer goes through.
+      await board.find('[data-test="token-tooltip"]').trigger('click')
+      expect(board.find('[data-test="token-tooltip"]').attributes('data-pinned')).toBe('true')
+      document.elementsFromPoint = () => [board.find('[data-test="token-tooltip"]').element, board.find('[data-token="alice"] circle').element]
+      await board.find('[data-test="token-tooltip"]').trigger('mousemove')
+      expect(board.find('[data-test="token-name"]').text()).toBe('Bob')
+
+      // A click on the map, elsewhere: unlocked and closed.
+      board.find('[data-place="well"] circle').element.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      await board.vm.$nextTick()
+      expect(board.find('[data-test="token-tooltip"]').exists()).toBe(false)
+    } finally {
+      document.elementsFromPoint = original
+      board.unmount()
+    }
+  })
+
   it('pins the card of a player on a click, until a click elsewhere', async () => {
     const board = mount(MapBoard, { props: { map, game, meId: 'alice' }, attachTo: document.body })
     try {

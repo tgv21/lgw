@@ -208,21 +208,21 @@ async function vote(target: string) {
     <div class="grid items-start gap-6 lg:grid-cols-[1fr_24rem]">
       <!-- The map -->
       <section class="card p-3 transition-colors duration-700 sm:p-4" :class="night && running && 'bg-night-950 ring-1 ring-indigo-400/20'" :data-phase="game.phase">
-        <div class="flex flex-wrap items-center justify-between gap-2 px-2 pb-2">
-          <div class="flex flex-wrap items-baseline gap-3">
-            <h1 class="font-display text-2xl text-moon-300">{{ game.map }}</h1>
-            <p v-if="running" class="text-sm font-semibold" :class="night ? 'text-indigo-300' : 'text-moon-400'" data-test="phase">
-              {{ night ? '🌙' : '☀️' }} {{ phaseLabel(game.phase, game.day) }}
-              <span v-if="game.phaseEndsAt" class="font-normal text-slate-400">· {{ night ? 'aube' : 'crépuscule' }} dans {{ formatCountdown(phaseLeft) }}</span>
-            </p>
+        <!-- Fixed height, never wrapping: the map below must not move when the texts change. -->
+        <div class="px-2 pb-2">
+          <div class="flex h-9 items-baseline justify-between gap-3 overflow-hidden whitespace-nowrap">
+            <div class="flex min-w-0 items-baseline gap-3">
+              <h1 class="truncate font-display text-2xl text-moon-300">{{ game.map }}</h1>
+              <p v-if="running" class="truncate text-sm font-semibold" :class="night ? 'text-indigo-300' : 'text-moon-400'" data-test="phase">
+                {{ night ? '🌙' : '☀️' }} {{ phaseLabel(game.phase, game.day) }}
+                <span v-if="game.phaseEndsAt" class="font-normal text-slate-400 tabular-nums">· {{ night ? 'aube' : 'crépuscule' }} dans {{ formatCountdown(phaseLeft) }}</span>
+              </p>
+            </div>
+            <p class="shrink-0 text-sm text-slate-400">{{ alive }} vivant{{ alive > 1 ? 's' : '' }}</p>
           </div>
-          <p class="text-sm text-slate-400">
-            {{ alive }} vivant{{ alive > 1 ? 's' : '' }}
-            <template v-if="running && me?.alive">
-              ·
-              <span v-if="cooldownLeft > 0" class="text-moon-300">déplacement possible dans {{ Math.ceil(cooldownLeft / 1000) }} s</span>
-              <span v-else>clique sur un lieu en pointillés pour t'y rendre, passe sur un joueur pour agir</span>
-            </template>
+          <p v-if="running && me?.alive" class="h-5 truncate text-sm" data-test="move-hint">
+            <span v-if="cooldownLeft > 0" class="text-moon-300 tabular-nums">Déplacement possible dans {{ Math.ceil(cooldownLeft / 1000) }} s</span>
+            <span v-else class="text-slate-400">Clique sur un lieu en pointillés pour t'y rendre, passe sur un joueur pour agir.</span>
           </p>
         </div>
         <MapBoard

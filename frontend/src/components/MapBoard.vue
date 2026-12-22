@@ -5,8 +5,9 @@
 //
 // Hovering a player's token opens their card: name, role when known, vote and marks, and the actions the viewer
 // can take on them now ("Voter" by day, "Marquer" at night for a werewolf, confirmed since a mark is final). The
-// card stays open while the mouse goes onto it; clicking the token pins it (for touch screens), clicking
-// elsewhere closes it.
+// card stays open while the mouse goes onto it. Until it is locked, the mouse goes through it: passing over a
+// token hidden by the card opens that player's card. Clicking the card or the token locks it (gold border, also
+// for touch screens); clicking anywhere else unlocks and closes it.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { Game, GameMap, GameRole, MapNode, Player } from '../api/types'
 import { layoutGraph } from '../lib/layout'
@@ -195,13 +196,38 @@ function onTokenClick(token: Token) {
   pinned.value = !wasPinned
 }
 
+/** A click on the card locks it (and so does a first click on "Marquer", while the confirmation waits). */
+function pin() {
+  clearTimeout(hideTimer)
+  pinned.value = true
+}
+
+/**
+ * While the card is not locked, the mouse goes "through" it: passing over a token hidden by the card opens that
+ * player's card. Not over a button of the card, which stays usable.
+ */
+function onCardMove(event: MouseEvent) {
+  if (pinned.value || typeof document.elementsFromPoint !== 'function') return
+  const below = document.elementsFromPoint(event.clientX, event.clientY)
+  if (below.some((el) => el.closest('button'))) return
+  const id = below.map((el) => el.closest('[data-token]')?.getAttribute('data-token')).find(Boolean)
+  const token = id ? tokens.value.find((t) => t.player.id === id) : undefined
+  if (token && token.player.id !== hoveredId.value) open(token)
+}
+
 // The card of a player who left the viewer's sight closes.
 watch(hovered, (token) => {
   if (!token && hoveredId.value) close()
 })
 
+const card = ref<HTMLElement | null>(null)
+/** A click anywhere but on the card or a token unlocks (and closes) the card. */
 function onDocumentPointerDown(event: PointerEvent) {
-  if (pinned.value && root.value && !root.value.contains(event.target as Node)) close()
+  if (!pinned.value) return
+  const target = event.target as Element | null
+  if (card.value?.contains(target)) return
+  if (target?.closest?.('[data-token]') && root.value?.contains(target)) return
+  close()
 }
 onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown))
 onBeforeUnmount(() => {
@@ -235,6 +261,7 @@ function onMark(token: Token) {
     emit('mark', token.player.id)
   } else {
     confirming.value = token.player.id
+    pin()
   }
 }
 
@@ -377,11 +404,15 @@ function onPlaceClick(place: Place) {
       role="dialog"
       :aria-label="hovered.player.name"
       data-test="token-tooltip"
-      class="absolute z-20 -translate-x-1/2 rounded-xl border border-night-600 bg-night-950/95 px-3 py-2 text-sm shadow-lg shadow-black/40 backdrop-blur"
-      :class="cardBelow ? '' : '-translate-y-full'"
+      class="absolute z-20 -translate-x-1/2 rounded-xl border bg-night-950/95 px-3 py-2 text-sm shadow-lg shadow-black/40 backdrop-blur"
+      :class="[cardBelow ? '' : '-translate-y-full', pinned ? 'border-moon-400' : 'border-night-600']"
       :style="cardStyle"
+      :data-pinned="pinned"
+      ref="card"
       @mouseenter="stay"
       @mouseleave="leave"
+      @mousemove="onCardMove"
+      @click="pin"
     >
       <p class="whitespace-nowrap font-semibold text-slate-100" data-test="token-name">
         {{ hovered.player.name || hovered.player.id }}
