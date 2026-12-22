@@ -1,7 +1,7 @@
 // What a player can do in a game, as shown by the interface. The backend and the core still decide:
 // these checks only avoid sending moves that would be refused.
 
-import type { Game, GameMap, GameRole, Phase, Player, VoteResult } from '../api/types'
+import type { Game, GameMap, GameRole, Phase, Player, PlayerSecrets, Protection, RoleSight, VoteResult } from '../api/types'
 
 /** Time between two moves of a player, whatever their speed, as enforced by the core. */
 export const MOVE_COOLDOWN_MS = 20000
@@ -65,6 +65,10 @@ export const ROLES: Record<string, RoleInfo> = {
   villager: { label: 'Villageois', plural: 'Villageois', team: 'VILLAGER' },
   werewolf: { label: 'Loup-garou', plural: 'Loups-garous', team: 'WEREWOLF' },
   idiot: { label: 'Idiot du village', plural: 'Idiots du village', team: 'VILLAGER' },
+  seer: { label: 'Voyante', plural: 'Voyantes', team: 'VILLAGER' },
+  chatty_seer: { label: 'Voyante bavarde', plural: 'Voyantes bavardes', team: 'VILLAGER' },
+  bodyguard: { label: 'Salvateur', plural: 'Salvateurs', team: 'VILLAGER' },
+  warwick: { label: 'Warwick', plural: 'Warwicks', team: 'WEREWOLF' },
 }
 
 export function roleLabel(role: string | null | undefined, plural = false): string {
@@ -92,23 +96,133 @@ export const VOTE = 'VOTE'
 /** Passive ability of the werewolves: one more move during the night. */
 export const NIGHT_SPEED = 'NIGHT_SPEED'
 
+/** The seers' ability: by day, once per day, learn the role of another living player, wherever they are. */
+export const SEE = 'SEE'
+
+/**
+ * The bodyguard's ability: by day, once per day, protect a living player (themselves included) from the werewolves
+ * of the following night; never the same player two days in a row.
+ */
+export const PROTECT = 'PROTECT'
+
+/** Warwick's ability: at night, list the places where exactly one living player stands. */
+export const SPOT_LONERS = 'SPOT_LONERS'
+
+/** Passive ability of the chatty seer: every role seen is announced to everybody. */
+export const GOSSIP = 'GOSSIP'
+
+/** Passive ability of the idiot: survives the first elimination by the village, but loses the vote. */
+export const VILLAGE_IDIOT = 'VILLAGE_IDIOT'
+
+/** Who has each ability, when the roles of the core are not known (not loaded yet, or unknown role). */
+const KNOWN_ABILITIES: Record<string, string[]> = {
+  villager: [VOTE],
+  werewolf: [MARK, VOTE, NIGHT_SPEED],
+  warwick: [MARK, SPOT_LONERS, VOTE, NIGHT_SPEED],
+  seer: [SEE, VOTE],
+  chatty_seer: [SEE, VOTE, GOSSIP],
+  bodyguard: [PROTECT, VOTE],
+  idiot: [VOTE, VILLAGE_IDIOT],
+}
+
 /**
  * Whether `role` has `ability`, according to the roles of the core. Without them (not loaded yet, or unknown
- * role), the known rules: every role but the idiot votes, only the werewolf marks.
+ * role), the known rules (`KNOWN_ABILITIES`).
  */
 export function roleHasAbility(roles: GameRole[] | null | undefined, role: string | null | undefined, ability: string): boolean {
   if (!role) return false
   const known = roles?.find((r) => r.name === role)
   if (known) return known.abilities.some((a) => a.name === ability)
-  if (ability === VOTE) return role !== 'idiot'
-  if (ability === MARK || ability === NIGHT_SPEED) return role === 'werewolf'
-  return false
+  return KNOWN_ABILITIES[role]?.includes(ability) ?? false
+}
+
+/** Whether `player` may still use `ability`: their role has it and they did not lose it (the revealed idiot's vote). */
+export function hasAbility(player: Player | null | undefined, ability: string, roles?: GameRole[] | null): boolean {
+  return Boolean(player && roleHasAbility(roles, player.role, ability) && !player.lostAbilities?.includes(ability))
+}
+
+/** What the viewer learnt with their abilities (sent to them only). */
+export function mySecrets(game: Game | null | undefined, viewerId: string | null | undefined): PlayerSecrets {
+  const found = viewerId ? game?.secrets?.[viewerId] : undefined
+  return { seenRoles: found?.seenRoles ?? [], protections: found?.protections ?? [], loners: found?.loners ?? null }
 }
 
 /**
- * Whether `voterId` can vote against `target` now: by day from day 2, a living player whose role votes, against
- * another living player (wherever they are). Voting again replaces the vote; voting for the same player again is
- * useless.
+ * The places where a single player stands, as the viewer's flair (Warwick, `SPOT_LONERS`) last found them, without
+ * the viewer's own place: the core counts Warwick when he is alone, which he already knows.
+ */
+export function lonelyPlaces(game: Game | null | undefined, viewerId: string | null | undefined): string[] {
+  const own = findPlayer(game, viewerId)?.position
+  return (mySecrets(game, viewerId).loners?.places ?? []).filter((place) => place !== own)
+}
+
+/** The role the viewer saw today with `SEE`, if any. */
+export function todaysSight(game: Game | null | undefined, viewerId: string | null | undefined): RoleSight | null {
+  return mySecrets(game, viewerId).seenRoles.find((sight) => sight.day === game?.day) ?? null
+}
+
+/** The protection of the bodyguard on `day`, if any. */
+export function protectionOf(game: Game | null | undefined, viewerId: string | null | undefined, day: number): Protection | null {
+  return mySecrets(game, viewerId).protections.find((p) => p.day === day) ?? null
+}
+
+/**
+ * Whether `seerId` can see the role of `target` now (`SEE`): by day (day 1 included), a living seer who did not see
+ * anybody today, another living player whose role they did not see yet, wherever they are.
+ */
+export function canSee(
+  game: Game | null | undefined,
+  seerId: string | null | undefined,
+  target: Player | null | undefined,
+  roles?: GameRole[] | null,
+): boolean {
+  const seer = findPlayer(game, seerId)
+  const seen = mySecrets(game, seerId).seenRoles
+  return Boolean(
+    game?.status === 'RUNNING' &&
+      game.phase === 'DAY' &&
+      seer?.alive &&
+      hasAbility(seer, SEE, roles) &&
+      !todaysSight(game, seerId) &&
+      target?.alive &&
+      target.id !== seerId &&
+      !seen.some((sight) => sight.playerId === target.id),
+  )
+}
+
+/**
+ * Whether `bodyguardId` can protect `target` now (`PROTECT`): by day, a living bodyguard who did not protect anybody
+ * today, a living player (themselves included) who was not protected by them yesterday.
+ */
+export function canProtect(
+  game: Game | null | undefined,
+  bodyguardId: string | null | undefined,
+  target: Player | null | undefined,
+  roles?: GameRole[] | null,
+): boolean {
+  const bodyguard = findPlayer(game, bodyguardId)
+  if (!game) return false
+  return Boolean(
+    game.status === 'RUNNING' &&
+      game.phase === 'DAY' &&
+      bodyguard?.alive &&
+      hasAbility(bodyguard, PROTECT, roles) &&
+      !protectionOf(game, bodyguardId, game.day) &&
+      target?.alive &&
+      protectionOf(game, bodyguardId, game.day - 1)?.playerId !== target.id,
+  )
+}
+
+/** Whether `playerId` can list the places where a single player stands now (`SPOT_LONERS`): a living Warwick, at night. */
+export function canSpotLoners(game: Game | null | undefined, playerId: string | null | undefined, roles?: GameRole[] | null): boolean {
+  const player = findPlayer(game, playerId)
+  return Boolean(game?.status === 'RUNNING' && game.phase === 'NIGHT' && player?.alive && hasAbility(player, SPOT_LONERS, roles))
+}
+
+/**
+ * Whether `voterId` can vote against `target` now: by day from day 2, a living player whose role votes (and who did
+ * not lose the vote), against another living player (wherever they are). Voting again replaces the vote; voting for
+ * the same player again is useless.
  */
 export function canVote(
   game: Game | null | undefined,
@@ -121,7 +235,7 @@ export function canVote(
     game?.status === 'RUNNING' &&
       isVoteDay(game) &&
       voter?.alive &&
-      roleHasAbility(roles, voter.role, VOTE) &&
+      hasAbility(voter, VOTE, roles) &&
       target?.alive &&
       target.id !== voterId &&
       voter.votedFor !== target.id,
@@ -139,6 +253,12 @@ export function describeVoteResult(game: Game | null | undefined, result: VoteRe
   if (result.eliminatedId) {
     const name = findPlayer(game, result.eliminatedId)?.name ?? result.eliminatedId
     const count = result.votes[result.eliminatedId] ?? 0
+    const spared = game?.log?.some(
+      (entry) => entry.type === 'IDIOT_REVEALED' && entry.playerId === result.eliminatedId && entry.day === result.day,
+    )
+    if (spared) {
+      return `${name} a été désigné par le village (${count} voix), mais c'est l'idiot du village : il est épargné.`
+    }
     return `${name} a été éliminé par le village (${count} voix).`
   }
   return Object.keys(result.votes).length ? "Égalité : personne n'est éliminé." : "Personne n'a voté : personne n'est éliminé."
@@ -268,7 +388,7 @@ export function canMark(
     game?.status === 'RUNNING' &&
       game.phase === 'NIGHT' &&
       marker?.alive &&
-      roleHasAbility(roles, marker.role, MARK) &&
+      hasAbility(marker, MARK, roles) &&
       target?.alive &&
       target.id !== markerId &&
       target.position &&

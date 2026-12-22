@@ -5,16 +5,22 @@
 // phase), nothing is highlighted and a badge on their place says why: the same for every role.
 //
 // Hovering a player's token opens their card: name, role when known, vote and marks, and the actions the viewer
-// can take on them now ("Voter" by day, "Marquer" at night for a werewolf, confirmed since a mark is final). The
+// can take on them now ("Voter" by day, "Marquer" at night for a werewolf, confirmed since a mark is final, "Sonder"
+// for a seer and "Protéger" for the bodyguard by day). The
 // card stays open while the mouse goes onto it. Until it is locked, the mouse goes through it: passing over a
 // token hidden by the card opens that player's card. Clicking the card or the token locks it (gold border, also
 // for touch screens); clicking anywhere else unlocks and closes it.
+//
+// At night, Warwick sees the places where a single player stands (his flair, kept up to date by the backend): a red
+// pulsing ring and a "seul" badge, even on the places where he does not see who it is.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { Game, GameMap, GameRole, MapNode, Player } from '../api/types'
 import { layoutGraph } from '../lib/layout'
 import {
   canMark,
   canMoveTo,
+  canProtect,
+  canSee,
   canVote,
   initials,
   type MarksByTarget,
@@ -22,6 +28,8 @@ import {
   occupants,
   playerHue,
   roleColor,
+  lonelyPlaces,
+  protectionOf,
   roleLabel,
   seesPlace,
   type MoveCheck,
@@ -41,7 +49,13 @@ const props = withDefaults(
   }>(),
   { meId: null, cooldownLeft: 0, movesLeft: null, busy: false, marks: null, roles: null },
 )
-const emit = defineEmits<{ move: [place: string]; vote: [playerId: string]; mark: [playerId: string] }>()
+const emit = defineEmits<{
+  move: [place: string]
+  vote: [playerId: string]
+  mark: [playerId: string]
+  see: [playerId: string]
+  protect: [playerId: string]
+}>()
 
 const WIDTH = 1000
 const HEIGHT = 640
@@ -58,6 +72,8 @@ interface Place extends MapNode {
   mine: boolean
   reachable: boolean
   move: MoveCheck
+  /** Warwick's flair, at night: exactly one living player stands there. */
+  lonely: boolean
 }
 
 interface Token {
@@ -76,6 +92,11 @@ interface Token {
   /** Whether the viewer can vote against them, or mark them, now. */
   votable: boolean
   markable: boolean
+  /** Whether the viewer (a seer) can see their role, or (the bodyguard) protect them, now. */
+  seeable: boolean
+  protectable: boolean
+  /** Whether the viewer (the bodyguard) protects them for this night, or the coming one. */
+  guarded: boolean
 }
 
 const positions = computed(() =>
@@ -106,6 +127,14 @@ const moveBadge = computed<{ text: string; waiting: boolean; title: string } | n
   return { text: String(props.movesLeft), waiting: false, title: `${props.movesLeft} déplacement${plural} possible${plural} cette ${night ? 'nuit' : 'journée'}` }
 })
 
+/** Warwick's flair: the places where a single player stood at the last check of the night. */
+const lonely = computed(() => {
+  if (props.game.status !== 'RUNNING' || props.game.phase !== 'NIGHT') return new Set<string>()
+  return new Set(lonelyPlaces(props.game, props.meId))
+})
+/** The player the viewer (a bodyguard) protects for the night of the current day. */
+const guardedId = computed(() => protectionOf(props.game, props.meId, props.game.day)?.playerId ?? null)
+
 function radius(node: MapNode): number {
   return 34 + Math.min(node.capacity, 8) * 5
 }
@@ -125,6 +154,7 @@ const places = computed<Place[]>(() =>
       mine: Boolean(me.value?.alive && me.value.position === node.name),
       reachable: myNeighbours.value.has(node.name),
       move: canMoveTo(props.map, props.game, props.meId, node.name, props.cooldownLeft),
+      lonely: lonely.value.has(node.name),
     }
   }),
 )
@@ -165,6 +195,9 @@ const tokens = computed<Token[]>(() =>
         marked: props.game.status === 'RUNNING' && (props.marks?.[player.id]?.length ?? 0) > 0,
         votable: canVote(props.game, props.meId, player, props.roles),
         markable: canMark(props.game, props.meId, player, props.marks, props.roles),
+        seeable: canSee(props.game, props.meId, player, props.roles),
+        protectable: canProtect(props.game, props.meId, player, props.roles),
+        guarded: props.game.status === 'RUNNING' && guardedId.value === player.id,
       }
     })
   }),
@@ -290,9 +323,14 @@ function onMark(token: Token) {
   }
 }
 
+/** Whether the viewer can act on the player now (vote, mark, see, protect). */
+function acts(token: Token): boolean {
+  return token.votable || token.markable || token.seeable || token.protectable
+}
+
 function tokenCursor(token: Token): string {
-  const acts = (token.place.move.ok || token.votable || token.markable) && !props.busy
-  return acts ? 'cursor-pointer' : 'cursor-default'
+  const clickable = (token.place.move.ok || acts(token)) && !props.busy
+  return clickable ? 'cursor-pointer' : 'cursor-default'
 }
 
 function placeTitle(place: Place): string {
@@ -304,7 +342,8 @@ function placeTitle(place: Place): string {
       : place.reachable
         ? ` · ${place.move.reason}`
         : ''
-  return `${place.name} — ${count}${hint}`
+  const flair = place.lonely ? ' · un joueur seul (ton flair)' : ''
+  return `${place.name} — ${count}${flair}${hint}`
 }
 
 function onPlaceClick(place: Place) {
@@ -359,6 +398,24 @@ function onPlaceClick(place: Place) {
           :filter="place.move.ok || place.mine ? 'url(#glow)' : undefined"
           class="transition-all"
         />
+        <!-- Warwick's flair: a single player stands here. -->
+        <g v-if="place.lonely" class="pointer-events-none" data-test="lonely">
+          <circle
+            :cx="place.x" :cy="place.y" :r="place.r + 9"
+            fill="none" stroke="#f26d6d" stroke-width="3" stroke-dasharray="4 7"
+            class="animate-pulse"
+          />
+          <rect
+            :x="place.x + place.r * 0.72 - 32" :y="place.y + place.r * 0.72 - 13"
+            width="64" height="26" rx="13"
+            fill="#b32626" stroke="#070a14" stroke-width="2"
+          />
+          <text
+            :x="place.x + place.r * 0.72" :y="place.y + place.r * 0.72 + 5"
+            text-anchor="middle"
+            class="fill-white text-[14px] font-bold"
+          >👤 seul</text>
+        </g>
         <text
           :x="place.x" :y="place.y + place.r + 22"
           text-anchor="middle"
@@ -400,10 +457,10 @@ function onPlaceClick(place: Place) {
       >
         <!-- Halo of the player whose card is open, or who can be voted against / marked now. -->
         <circle
-          v-if="hoveredId === token.player.id || token.votable || token.markable"
+          v-if="hoveredId === token.player.id || acts(token)"
           :cx="token.x" :cy="token.y" :r="TOKEN_R + 5"
           fill="none"
-          :stroke="token.markable ? '#f26d6d' : '#fbe2a8'"
+          :stroke="token.markable ? '#f26d6d' : token.seeable ? '#a5b4fc' : token.protectable ? '#6ee7b7' : '#fbe2a8'"
           :stroke-width="hoveredId === token.player.id ? 3 : 1.5"
           :stroke-opacity="hoveredId === token.player.id ? 1 : 0.5"
           :stroke-dasharray="hoveredId === token.player.id ? undefined : '4 4'"
@@ -434,6 +491,10 @@ function onPlaceClick(place: Place) {
         <g v-if="token.myVote" class="pointer-events-none" data-test="token-my-vote">
           <circle :cx="token.x + TOKEN_R * 0.75" :cy="token.y - TOKEN_R * 0.75" r="7" fill="#f5c46b" stroke="#070a14" stroke-width="2" />
           <text :x="token.x + TOKEN_R * 0.75" :y="token.y - TOKEN_R * 0.75 + 3.5" text-anchor="middle" class="fill-night-950 text-[10px] font-bold">✓</text>
+        </g>
+        <g v-if="token.guarded" class="pointer-events-none" data-test="token-guarded">
+          <circle :cx="token.x + TOKEN_R * 0.75" :cy="token.y + TOKEN_R * 0.75" r="8" fill="#065f46" stroke="#070a14" stroke-width="2" />
+          <text :x="token.x + TOKEN_R * 0.75" :y="token.y + TOKEN_R * 0.75 + 3.5" text-anchor="middle" class="text-[9px]">🛡️</text>
         </g>
         <circle
           v-if="token.marked"
@@ -470,7 +531,8 @@ function onPlaceClick(place: Place) {
         <span v-if="hovered.myVote" class="text-moon-300">· 🗳️ ton vote</span>
         <span v-if="markedBy(hovered.player)" class="text-blood-400">· 🐺 {{ markedBy(hovered.player) }}</span>
       </p>
-      <div v-if="hovered.votable || hovered.markable" class="mt-2 flex gap-2">
+      <p v-if="hovered.guarded" class="mt-0.5 whitespace-nowrap text-xs text-emerald-300">🛡️ sous ta protection</p>
+      <div v-if="acts(hovered)" class="mt-2 flex gap-2">
         <button
           v-if="hovered.votable"
           class="btn-ghost px-3 py-1 text-xs"
@@ -489,6 +551,24 @@ function onPlaceClick(place: Place) {
           @click.stop="onMark(hovered)"
         >
           {{ confirming === hovered.player.id ? 'Confirmer ?' : 'Marquer' }}
+        </button>
+        <button
+          v-if="hovered.seeable"
+          class="btn-ghost whitespace-nowrap px-3 py-1 text-xs"
+          :disabled="busy"
+          data-test="token-see"
+          @click.stop="emit('see', hovered.player.id)"
+        >
+          🔮 Sonder
+        </button>
+        <button
+          v-if="hovered.protectable"
+          class="btn-ghost whitespace-nowrap px-3 py-1 text-xs"
+          :disabled="busy"
+          data-test="token-protect"
+          @click.stop="emit('protect', hovered.player.id)"
+        >
+          🛡️ Protéger
         </button>
       </div>
     </div>

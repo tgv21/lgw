@@ -127,6 +127,40 @@ export interface Player {
   movesLeft?: number | null
   /** When the 20 s wait after the last move ends (ISO date, may be past); `null` if never moved, or hidden. */
   nextMoveAt?: string | null
+  /** The role of this living player was announced to everybody (the village idiot spared by the vote). */
+  roleRevealed?: boolean
+  /** Abilities of their role the player can no longer use (`VOTE` for the revealed idiot). Public. */
+  lostAbilities?: string[]
+}
+
+/** A role seen by a seer (`SEE`). */
+export interface RoleSight {
+  day: number
+  playerId: string
+  role: string
+}
+
+/** A protection of the bodyguard (`PROTECT`): it holds until the end of the night of its day. */
+export interface Protection {
+  day: number
+  playerId: string
+}
+
+/** The places where exactly one living player stood when Warwick asked (`SPOT_LONERS`). */
+export interface Loners {
+  /** ISO date. */
+  at: string
+  /** Number of the night it was asked. */
+  day: number
+  places: string[]
+}
+
+/** What a player learnt with their abilities, only shown to them while the game runs. */
+export interface PlayerSecrets {
+  seenRoles: RoleSight[]
+  protections: Protection[]
+  /** Last answer during the current night; `null` if not asked since nightfall. */
+  loners: Loners | null
 }
 
 /**
@@ -135,7 +169,15 @@ export interface Player {
  */
 export type DeathCause = 'ADMIN' | 'WEREWOLVES' | 'VOTE' | 'LEFT'
 
-export type GameLogType = 'GAME_STARTED' | 'PHASE_CHANGED' | 'PLAYER_DIED' | 'VOTE_RESULT' | 'GAME_ENDED' | 'GAME_INTERRUPTED'
+export type GameLogType =
+  | 'GAME_STARTED'
+  | 'PHASE_CHANGED'
+  | 'PLAYER_DIED'
+  | 'VOTE_RESULT'
+  | 'ROLE_ANNOUNCED'
+  | 'IDIOT_REVEALED'
+  | 'GAME_ENDED'
+  | 'GAME_INTERRUPTED'
 
 /**
  * An announcement of the narrator, the same for every player. The fields that do not apply to its type are
@@ -148,11 +190,17 @@ export interface GameLogEntry {
   /** Phase and day of that moment (the new phase, for `PHASE_CHANGED`). */
   phase: Phase
   day: number
-  /** `PLAYER_DIED`: who died; `VOTE_RESULT`: the eliminated player (absent on a tie or without votes). */
+  /**
+   * `PLAYER_DIED`: who died; `VOTE_RESULT`: the eliminated player (absent on a tie or without votes);
+   * `IDIOT_REVEALED`: the village idiot spared by the vote.
+   */
   playerId?: string
   /** `PLAYER_DIED`. */
   cause?: DeathCause
-  /** `PLAYER_DIED` with cause `LEFT`: the announced role and team. `GAME_ENDED`: `team` is the winning team. */
+  /**
+   * `PLAYER_DIED`, `IDIOT_REVEALED`: the announced role and team. `ROLE_ANNOUNCED`: the role seen by a chatty seer
+   * (never whose). `GAME_ENDED`: `team` is the winning team.
+   */
   role?: string
   team?: string
   /** `VOTE_RESULT`: number of votes against each player who got some. */
@@ -206,4 +254,6 @@ export interface Game {
   createdAt?: string
   /** What the narrator announced to everybody, oldest first. */
   log?: GameLogEntry[]
+  /** What each player learnt with their abilities; while the game runs, only the viewer's own entry. */
+  secrets?: Record<string, PlayerSecrets>
 }

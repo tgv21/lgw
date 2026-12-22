@@ -16,8 +16,12 @@ import {
   moveCooldownLeftMs,
   phaseLabel,
   phaseLeftMs,
+  PROTECT,
+  roleLabel,
+  SEE,
   teamColor,
   teamLabel,
+  todaysSight,
   VOTE,
 } from '../lib/game'
 import { describeLogEntry, isAnnouncement } from '../lib/log'
@@ -186,6 +190,20 @@ async function mark(target: string) {
   }
 }
 
+async function see(target: string) {
+  if (await act(() => api.useAbility(props.id, SEE, target))) {
+    const sight = todaysSight(game.value, meId.value)
+    const name = findPlayer(game.value, target)?.name ?? target
+    toast(sight ? `🔮 ${name} est ${roleLabel(sight.role)}.` : `🔮 Tu as sondé ${name}.`)
+  }
+}
+
+async function protect(target: string) {
+  if (await act(() => api.useAbility(props.id, PROTECT, target))) {
+    toast(target === meId.value ? '🛡️ Tu te protèges cette nuit.' : `🛡️ Tu protèges ${findPlayer(game.value, target)?.name ?? target} cette nuit.`)
+  }
+}
+
 async function vote(target: string) {
   if (await act(() => api.useAbility(props.id, VOTE, target))) {
     toast(`Tu votes contre ${findPlayer(game.value, target)?.name ?? target}.`)
@@ -253,6 +271,8 @@ async function vote(target: string) {
           @move="move"
           @vote="vote"
           @mark="mark"
+          @see="see"
+          @protect="protect"
         />
         <p v-else class="p-8 text-center text-slate-400">Chargement de la carte…</p>
       </section>
@@ -286,12 +306,12 @@ async function vote(target: string) {
           </nav>
   
           <div ref="panel" class="min-h-0 flex-1 overflow-y-auto p-5" role="tabpanel">
-            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" />
+            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" @see="see" @protect="protect" />
             <div v-else-if="currentTab === 'players'" class="space-y-5">
               <RolesInPlay :game="game" :roles="roles" />
               <div>
                 <h2 class="label">Joueurs</h2>
-                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" @mark="mark" @vote="vote" />
+                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" @mark="mark" @vote="vote" @see="see" @protect="protect" />
               </div>
             </div>
             <GameLog v-else :game="game" :me-id="meId" />

@@ -81,6 +81,17 @@ export function describeLogEntry(game: Game | null | undefined, entry: GameLogEn
           : "égalité, personne n'est éliminé."
       return line('🗳️', 'vote', title, outcome.charAt(0).toUpperCase() + outcome.slice(1), `${title} : ${outcome}`)
     }
+    case 'ROLE_ANNOUNCED':
+      // The role only: neither the seen player nor the seer is told.
+      return line('🔮', 'info', `La voyante bavarde a vu un joueur : ${roleLabel(entry.role)}`,
+        'Elle ne dit pas de qui il s\'agit.')
+    case 'IDIOT_REVEALED': {
+      const mine = entry.playerId === viewerId
+      return mine
+        ? line('🤪', 'vote', "Tu es l'idiot du village", "Le village t'épargne, mais tu ne pourras plus voter.")
+        : line('🤪', 'vote', `${nameOf(game, entry.playerId)} est l'idiot du village`,
+          "Le village l'épargne, mais il ne pourra plus voter.")
+    }
     case 'GAME_ENDED': {
       const winners = (entry.players ?? []).map((id) => nameOf(game, id)).join(', ')
       return line('🏆', 'end', `Les ${teamLabel(entry.team, true)} ont gagné !`, winners ? `Gagnants : ${winners}.` : null)
@@ -119,11 +130,14 @@ export function logSections(log: GameLogEntry[] | null | undefined): LogSection[
 
 /**
  * Whether an entry is worth a notification when it arrives: deaths, a vote without elimination (the death of the
- * eliminated player tells it), the end. The phases already show on the screen.
+ * eliminated player, or the revelation of the idiot, tells it), the role seen by a chatty seer, the end. The phases
+ * already show on the screen.
  */
 export function isAnnouncement(entry: GameLogEntry): boolean {
   switch (entry.type) {
     case 'PLAYER_DIED':
+    case 'ROLE_ANNOUNCED':
+    case 'IDIOT_REVEALED':
     case 'GAME_ENDED':
     case 'GAME_INTERRUPTED':
       return true
