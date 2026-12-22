@@ -8,8 +8,19 @@ export type LogTone = 'day' | 'night' | 'death' | 'vote' | 'end' | 'info'
 
 export interface LogLine {
   icon: string
+  /** What happened, e.g. "Bob a été dévoré par les loups-garous" (the title of its card in the log). */
+  title: string
+  /** More about it, e.g. "Son rôle était : Villageois."; `null` when there is nothing more. */
+  detail: string | null
+  /** The whole announcement in one sentence (notifications). */
   text: string
   tone: LogTone
+}
+
+/** A line whose sentence is its title, then its detail. */
+function line(icon: string, tone: LogTone, title: string, detail: string | null = null, text?: string): LogLine {
+  const end = /[.!?]$/.test(title) ? '' : '.'
+  return { icon, tone, title, detail, text: text ?? `${title}${end}${detail ? ` ${detail}` : ''}` }
 }
 
 /** The announcements of a phase: what happened between nightfall and dawn, or dawn and nightfall. */
@@ -37,51 +48,48 @@ function nameOf(game: Game | null | undefined, playerId: string | undefined): st
 export function describeLogEntry(game: Game | null | undefined, entry: GameLogEntry, viewerId?: string | null): LogLine {
   switch (entry.type) {
     case 'GAME_STARTED':
-      return { icon: '🎲', text: `La partie commence : ${phaseLabel(entry.phase, entry.day).toLowerCase()}.`, tone: 'info' }
+      return line('🎲', 'info', `La partie commence : ${phaseLabel(entry.phase, entry.day).toLowerCase()}`)
     case 'PHASE_CHANGED':
       return entry.phase === 'NIGHT'
-        ? { icon: '🌙', text: `La nuit ${entry.day} tombe : le village s'endort.`, tone: 'night' }
-        : { icon: '☀️', text: `Jour ${entry.day} : le village se réveille.`, tone: 'day' }
+        ? line('🌙', 'night', `La nuit ${entry.day} tombe : le village s'endort`)
+        : line('☀️', 'day', `Jour ${entry.day} : le village se réveille`)
     case 'PLAYER_DIED': {
       const who = subject(game, entry.playerId, viewerId)
       const mine = entry.playerId === viewerId
       // Every death announces the role of the dead player.
-      const role = entry.role ? ` ${mine ? 'Ton' : 'Son'} rôle était : ${roleLabel(entry.role)}.` : ''
+      const role = entry.role ? `${mine ? 'Ton' : 'Son'} rôle était : ${roleLabel(entry.role)}.` : null
       switch (entry.cause) {
         case 'WEREWOLVES':
-          return { icon: '🐺', text: `${who} été dévoré par les loups-garous.${role}`, tone: 'death' }
+          return line('🐺', 'death', `${who} été dévoré par les loups-garous`, role)
         case 'VOTE':
-          return { icon: '⚖️', text: `${who} été éliminé par le village.${role}`, tone: 'death' }
+          return line('⚖️', 'death', `${who} été éliminé par le village`, role)
         case 'ADMIN':
-          return { icon: '☠️', text: `${who} été tué par le meneur.${role}`, tone: 'death' }
+          return line('☠️', 'death', `${who} été tué par le meneur`, role)
         case 'LEFT':
-          return { icon: '🚪', text: `${who} quitté la partie et ${mine ? 'meurs' : 'meurt'}.${role}`, tone: 'death' }
+          return line('🚪', 'death', `${who} quitté la partie et ${mine ? 'meurs' : 'meurt'}`, role)
         default:
-          return { icon: '☠️', text: `${who} trouvé la mort.${role}`, tone: 'death' }
+          return line('☠️', 'death', `${who} trouvé la mort`, role)
       }
     }
     case 'VOTE_RESULT': {
       // How many votes each player got is not told: only the outcome.
-      if (!Object.keys(entry.votes ?? {}).length) {
-        return { icon: '🗳️', text: `Vote du jour ${entry.day} : personne n'a voté, personne n'est éliminé.`, tone: 'vote' }
-      }
-      const outcome = entry.playerId
-        ? `${nameOf(game, entry.playerId)} est désigné par le village.`
-        : "égalité, personne n'est éliminé."
-      return { icon: '🗳️', text: `Vote du jour ${entry.day} : ${outcome}`, tone: 'vote' }
+      const title = `Vote du jour ${entry.day}`
+      const outcome = !Object.keys(entry.votes ?? {}).length
+        ? "personne n'a voté, personne n'est éliminé."
+        : entry.playerId
+          ? `${nameOf(game, entry.playerId)} est désigné par le village.`
+          : "égalité, personne n'est éliminé."
+      return line('🗳️', 'vote', title, outcome.charAt(0).toUpperCase() + outcome.slice(1), `${title} : ${outcome}`)
     }
     case 'GAME_ENDED': {
       const winners = (entry.players ?? []).map((id) => nameOf(game, id)).join(', ')
-      return {
-        icon: '🏆',
-        text: `Les ${teamLabel(entry.team, true)} ont gagné !${winners ? ` Gagnants : ${winners}.` : ''}`,
-        tone: 'end',
-      }
+      return line('🏆', 'end', `Les ${teamLabel(entry.team, true)} ont gagné !`, winners ? `Gagnants : ${winners}.` : null)
     }
     case 'GAME_INTERRUPTED':
-      return { icon: '⚠️', text: `Partie interrompue${entry.reason ? ` : ${entry.reason}` : ''}.`, tone: 'end' }
+      return line('⚠️', 'end', 'Partie interrompue', entry.reason ? `${entry.reason}.` : null,
+        `Partie interrompue${entry.reason ? ` : ${entry.reason}` : ''}.`)
     default:
-      return { icon: '•', text: String((entry as GameLogEntry).type), tone: 'info' }
+      return line('•', 'info', String((entry as GameLogEntry).type))
   }
 }
 

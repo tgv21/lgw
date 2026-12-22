@@ -217,7 +217,7 @@ async function vote(target: string) {
       Partie interrompue : {{ game.interruptionReason }}
     </div>
 
-    <div class="grid items-start gap-6 lg:grid-cols-[1fr_24rem]">
+    <div class="grid gap-6 lg:grid-cols-[1fr_24rem]">
       <!-- The map -->
       <section class="card p-3 transition-colors duration-700 sm:p-4" :class="night && running && 'bg-night-950 ring-1 ring-indigo-400/20'" :data-phase="game.phase">
         <!-- Fixed height, never wrapping: the map below must not move when the texts change. -->
@@ -253,41 +253,45 @@ async function vote(target: string) {
         <p v-else class="p-8 text-center text-slate-400">Chargement de la carte…</p>
       </section>
 
-      <!-- Side panel: follows the page on large screens -->
-      <!-- Fixed height, whatever the tab and its content: the content scrolls inside. -->
-      <aside class="card flex h-[34rem] flex-col p-0 lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)]" data-test="side-panel">
-        <nav class="flex shrink-0 border-b border-night-700" role="tablist">
-          <button
-            v-for="t in tabs"
-            :key="t.id"
-            role="tab"
-            :aria-selected="currentTab === t.id"
-            class="relative flex flex-1 items-center justify-center gap-1.5 px-3 py-3 text-sm font-semibold transition"
-            :class="currentTab === t.id ? 'text-moon-300' : 'text-slate-400 hover:text-slate-200'"
-            :data-tab="t.id"
-            @click="tab = t.id"
-          >
-            {{ t.label }}
-            <span
-              v-if="t.badge"
-              class="rounded-full px-1.5 text-xs"
-              :class="t.id === 'log' ? 'bg-blood-500 text-white' : 'bg-night-700 text-slate-300'"
-              :data-test="`tab-badge-${t.id}`"
-            >{{ t.badge }}</span>
-            <span v-if="currentTab === t.id" class="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-moon-400" />
-          </button>
-        </nav>
-
-        <div ref="panel" class="min-h-0 flex-1 overflow-y-auto p-5" role="tabpanel">
-          <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" />
-          <div v-else-if="currentTab === 'players'" class="space-y-5">
-            <RolesInPlay :game="game" :roles="roles" />
-            <div>
-              <h2 class="label">Joueurs</h2>
-              <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" @mark="mark" @vote="vote" />
+      <!--
+        Side panel. On large screens, exactly the height of the map: the panel is laid over its cell (absolute), so
+        its content never makes the row taller and scrolls inside. Stacked on small screens, a fixed height.
+      -->
+      <aside class="relative h-[34rem] lg:h-auto lg:min-h-[28rem]" data-test="side-panel">
+        <div class="card absolute inset-0 flex flex-col p-0">
+          <nav class="flex shrink-0 border-b border-night-700" role="tablist">
+            <button
+              v-for="t in tabs"
+              :key="t.id"
+              role="tab"
+              :aria-selected="currentTab === t.id"
+              class="relative flex flex-1 items-center justify-center gap-1.5 px-3 py-3 text-sm font-semibold transition"
+              :class="currentTab === t.id ? 'text-moon-300' : 'text-slate-400 hover:text-slate-200'"
+              :data-tab="t.id"
+              @click="tab = t.id"
+            >
+              {{ t.label }}
+              <span
+                v-if="t.badge"
+                class="rounded-full px-1.5 text-xs"
+                :class="t.id === 'log' ? 'bg-blood-500 text-white' : 'bg-night-700 text-slate-300'"
+                :data-test="`tab-badge-${t.id}`"
+              >{{ t.badge }}</span>
+              <span v-if="currentTab === t.id" class="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-moon-400" />
+            </button>
+          </nav>
+  
+          <div ref="panel" class="min-h-0 flex-1 overflow-y-auto p-5" role="tabpanel">
+            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" />
+            <div v-else-if="currentTab === 'players'" class="space-y-5">
+              <RolesInPlay :game="game" :roles="roles" />
+              <div>
+                <h2 class="label">Joueurs</h2>
+                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" @mark="mark" @vote="vote" />
+              </div>
             </div>
+            <GameLog v-else :game="game" :me-id="meId" />
           </div>
-          <GameLog v-else :game="game" :me-id="meId" />
         </div>
       </aside>
     </div>

@@ -50,6 +50,16 @@ describe('describeLogEntry', () => {
     expect(text({ type: 'VOTE_RESULT', votes: {} })).toBe("Vote du jour 1 : personne n'a voté, personne n'est éliminé.")
   })
 
+  it('splits each announcement into a title and a detail, for the cards of the log', () => {
+    const death = describeLogEntry(game, entry({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'WEREWOLVES', role: 'villager' }), 'alice')
+    expect([death.title, death.detail, death.tone]).toEqual(['Bob a été dévoré par les loups-garous', 'Son rôle était : Villageois.', 'death'])
+    const vote = describeLogEntry(game, entry({ type: 'VOTE_RESULT', votes: { bob: 2 }, playerId: 'bob' }), 'alice')
+    expect([vote.title, vote.detail, vote.tone]).toEqual(['Vote du jour 1', 'Bob est désigné par le village.', 'vote'])
+    const tie = describeLogEntry(game, entry({ type: 'VOTE_RESULT', votes: { alice: 1, bob: 1 } }), 'alice')
+    expect(tie.detail).toBe("Égalité, personne n'est éliminé.")
+    expect(describeLogEntry(game, entry({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'VOTE' })).detail).toBeNull()
+  })
+
   it('tells the end', () => {
     expect(text({ type: 'GAME_ENDED', team: 'VILLAGER', players: ['alice', 'bob'] })).toBe(
       'Les Villageois ont gagné ! Gagnants : Alice, Bob.',
