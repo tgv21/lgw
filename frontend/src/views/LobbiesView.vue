@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api/lgw'
 import type { Lobby, MapSummary } from '../api/types'
@@ -35,7 +35,41 @@ const isMember = (lobby: Lobby) => lobby.members.some((m) => m.id === session.us
 const open = computed(() => lobbies.value.filter((l) => l.status === 'WAITING' || isMember(l)))
 const host = (lobby: Lobby) => lobby.members.find((m) => m.id === lobby.hostId)
 
+// Joining or creating another lobby abandons the game the player is still alive in: they die there, and their
+// role is announced. They are warned, and asked to confirm.
+const myGameId = computed(() => lobbies.value.find((l) => l.status === 'STARTED' && l.gameId && isMember(l))?.gameId ?? null)
+/** The running game where the player is still alive, if any. */
+const aliveIn = ref<string | null>(null)
+watch(
+  myGameId,
+  async (gameId) => {
+    aliveIn.value = null
+    if (!gameId) return
+    try {
+      const game = await api.game(gameId)
+      const me = game.players.find((p) => p.id === session.user?.id)
+      if (gameId === myGameId.value && game.status === 'RUNNING' && me?.alive) aliveIn.value = gameId
+    } catch {
+      // No warning then: the backend still decides.
+    }
+  },
+  { immediate: true },
+)
+/** What waits for the confirmation: a lobby id, or `new` for the creation. */
+const confirming = ref<string | null>(null)
+
+/** Whether the action may go on now; otherwise asks first for a confirmation. */
+function confirmed(target: string): boolean {
+  if (!aliveIn.value || confirming.value === target) {
+    confirming.value = null
+    return true
+  }
+  confirming.value = target
+  return false
+}
+
 async function create() {
+  if (!confirmed('new')) return
   busy.value = true
   try {
     const lobby = await api.createLobby(chosenMap.value)
@@ -52,6 +86,7 @@ async function enter(lobby: Lobby) {
     router.push({ name: 'game', params: { id: lobby.gameId } })
     return
   }
+  if (!isMember(lobby) && !confirmed(lobby.id)) return
   busy.value = true
   try {
     if (!isMember(lobby)) {
@@ -67,6 +102,7 @@ async function enter(lobby: Lobby) {
 
 function action(lobby: Lobby) {
   if (lobby.status === 'STARTED') return 'Voir la partie'
+  if (confirming.value === lobby.id) return 'Quitter ma partie et rejoindre'
   return isMember(lobby) ? 'Ouvrir' : 'Rejoindre'
 }
 </script>
@@ -76,6 +112,14 @@ function action(lobby: Lobby) {
     <section>
       <h1 class="font-display text-3xl text-moon-300">Salons</h1>
       <p class="mt-1 text-sm text-slate-400">Rejoins un salon, ou crées-en un et attends tes voisins.</p>
+
+      <div v-if="aliveIn" class="card mt-6 flex flex-wrap items-center gap-4 border-moon-400/50" data-test="running-game">
+        <p class="min-w-0 flex-1 text-sm text-slate-300">
+          <span class="font-semibold text-moon-300">Tu joues encore une partie.</span>
+          Rejoindre ou créer un autre salon t'y fera mourir, et ton rôle sera révélé à tous.
+        </p>
+        <RouterLink :to="{ name: 'game', params: { id: aliveIn } }" class="btn-primary">Reprendre la partie</RouterLink>
+      </div>
 
       <p v-if="error" class="mt-6 text-sm text-blood-400">Impossible de lire les salons : {{ error.message }}</p>
       <div v-else-if="open.length === 0" class="card mt-6 text-center text-slate-400">
@@ -96,7 +140,14 @@ function action(lobby: Lobby) {
               Carte <span class="text-slate-200">{{ lobby.map }}</span> · {{ lobby.members.length }} joueur{{ lobby.members.length > 1 ? 's' : '' }}
             </p>
           </div>
-          <button class="btn-primary" :disabled="busy" @click="enter(lobby)">{{ action(lobby) }}</button>
+          <button
+            :class="confirming === lobby.id ? 'btn-danger' : 'btn-primary'"
+            :disabled="busy"
+            @click="enter(lobby)"
+            @blur="confirming === lobby.id && (confirming = null)"
+          >
+            {{ action(lobby) }}
+          </button>
         </li>
       </ul>
     </section>
@@ -112,7 +163,15 @@ function action(lobby: Lobby) {
           <p v-if="selectedMap" class="mt-2 text-xs text-slate-400">{{ selectedMap.description }}</p>
           <p v-if="maps.length === 0" class="mt-2 text-xs text-blood-400">Aucune carte : le core est-il lancé ?</p>
         </div>
-        <button class="btn-primary w-full" :disabled="busy || !chosenMap">Créer le salon</button>
+        <button
+          class="w-full"
+          :class="confirming === 'new' ? 'btn-danger' : 'btn-primary'"
+          :disabled="busy || !chosenMap"
+          data-test="create"
+          @blur="confirming === 'new' && (confirming = null)"
+        >
+          {{ confirming === 'new' ? 'Quitter ma partie et créer le salon' : 'Créer le salon' }}
+        </button>
       </form>
     </aside>
   </div>

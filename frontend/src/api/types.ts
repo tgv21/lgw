@@ -116,8 +116,39 @@ export interface Player {
   votedFor?: string | null
 }
 
-/** `WEREWOLVES`: the most marked player, killed at the end of the night. */
-export type DeathCause = 'ADMIN' | 'WEREWOLVES' | 'VOTE'
+/**
+ * `WEREWOLVES`: the most marked player, killed at the end of the night. `LEFT`: the player joined another lobby
+ * while alive in the game; their role is then announced to everybody.
+ */
+export type DeathCause = 'ADMIN' | 'WEREWOLVES' | 'VOTE' | 'LEFT'
+
+export type GameLogType = 'GAME_STARTED' | 'PHASE_CHANGED' | 'PLAYER_DIED' | 'VOTE_RESULT' | 'GAME_ENDED' | 'GAME_INTERRUPTED'
+
+/**
+ * An announcement of the narrator, the same for every player. The fields that do not apply to its type are
+ * absent (see backend/README.md, "Log").
+ */
+export interface GameLogEntry {
+  /** When the backend learnt it (ISO date). */
+  at: string
+  type: GameLogType
+  /** Phase and day of that moment (the new phase, for `PHASE_CHANGED`). */
+  phase: Phase
+  day: number
+  /** `PLAYER_DIED`: who died; `VOTE_RESULT`: the eliminated player (absent on a tie or without votes). */
+  playerId?: string
+  /** `PLAYER_DIED`. */
+  cause?: DeathCause
+  /** `PLAYER_DIED` with cause `LEFT`: the announced role and team. `GAME_ENDED`: `team` is the winning team. */
+  role?: string
+  team?: string
+  /** `VOTE_RESULT`: number of votes against each player who got some. */
+  votes?: Record<string, number>
+  /** `GAME_ENDED`: the winners. */
+  players?: string[]
+  /** `GAME_INTERRUPTED`. */
+  reason?: string
+}
 
 /** The marks of the werewolves during the current night (`GET /api/games/{id}/marks`, werewolves only). */
 export interface Marks {
@@ -160,4 +191,6 @@ export interface Game {
   interruptionReason?: string | null
   createdBy?: string | null
   createdAt?: string
+  /** What the narrator announced to everybody, oldest first. */
+  log?: GameLogEntry[]
 }

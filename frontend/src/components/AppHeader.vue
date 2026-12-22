@@ -12,7 +12,8 @@ async function onLogout() {
 </script>
 
 <template>
-  <header class="border-b border-night-700/70 bg-night-950/70 backdrop-blur">
+  <!-- Sticky: stays at the top of the screen while the page scrolls. -->
+  <header class="sticky top-0 z-40 border-b border-night-700/70 bg-night-950/80 backdrop-blur">
     <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
       <RouterLink :to="{ name: 'lobbies' }" class="flex items-center gap-2">
         <img src="/moon.svg" alt="" class="h-7 w-7" />

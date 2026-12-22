@@ -126,6 +126,7 @@ export function deathLabel(game: Game | null | undefined, player: Player, viewer
   }
   if (player.deathCause === 'VOTE') return 'éliminé par le village'
   if (player.deathCause === 'WEREWOLVES') return 'dévoré pendant la nuit'
+  if (player.deathCause === 'LEFT') return 'a quitté la partie'
   return null
 }
 
