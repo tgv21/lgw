@@ -39,7 +39,7 @@ export const api = {
   gameEvents: (gameId: string) => `/api/games/${id(gameId)}/events`,
   gameMap: (gameId: string) => http.get<GameMap>(`/api/games/${id(gameId)}/map`),
   move: (gameId: string, destination: string) => http.post<Game>(`/api/games/${id(gameId)}/moves`, { destination }),
-  useAbility: (gameId: string, ability: string, target: string) =>
+  useAbility: (gameId: string, ability: string, target: string | null = null) =>
     http.post<Game>(`/api/games/${id(gameId)}/abilities`, { ability, target }),
   /** The marks of the current night: werewolves only (403 for the others). */
   marks: (gameId: string) => http.get<Marks>(`/api/games/${id(gameId)}/marks`),

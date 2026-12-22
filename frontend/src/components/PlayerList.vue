@@ -2,11 +2,24 @@
 // The players of a game, the living first: name, role when known (the role of the dead is announced), place when
 // seen, when the dead died (and how, for the vote only), who voted today; the "Voter" buttons by day and the
 // werewolf's "Marquer" buttons at night, with the marks of the
-// pack (only given to the werewolves).
+// pack (only given to the werewolves), the seer's "Sonder" and the bodyguard's "Protéger" buttons by day.
 import { computed, ref } from 'vue'
 import type { Game, GameRole, Player } from '../api/types'
 import PlayerToken from './PlayerToken.vue'
-import { canMark, canVote, deathLabel, findPlayer, isHidden, roleColor, roleLabel, type MarksByTarget } from '../lib/game'
+import {
+  canMark,
+  canProtect,
+  canSee,
+  canVote,
+  deathLabel,
+  findPlayer,
+  isHidden,
+  protectionOf,
+  roleColor,
+  roleLabel,
+  type MarksByTarget,
+  VOTE,
+} from '../lib/game'
 
 const props = withDefaults(
   defineProps<{ game: Game; meId?: string | null; busy?: boolean; marks?: MarksByTarget | null; roles?: GameRole[] | null }>(),
@@ -17,7 +30,15 @@ const props = withDefaults(
     roles: null,
   },
 )
-const emit = defineEmits<{ mark: [playerId: string]; vote: [playerId: string] }>()
+const emit = defineEmits<{
+  mark: [playerId: string]
+  vote: [playerId: string]
+  see: [playerId: string]
+  protect: [playerId: string]
+}>()
+
+/** The player the viewer (a bodyguard) protects tonight, or today for the coming night. */
+const protectedId = computed(() => protectionOf(props.game, props.meId, props.game.day)?.playerId ?? null)
 
 /** The player whose mark waits for confirmation (a mark cannot be taken back). */
 const confirming = ref<string | null>(null)
@@ -75,6 +96,12 @@ function markedBy(player: Player): string | null {
           <template v-if="game.status === 'RUNNING' && game.phase === 'DAY' && player.alive && player.voted">
             · <span class="text-moon-300" data-test="voted">a voté</span>
           </template>
+          <template v-if="game.status === 'RUNNING' && player.alive && player.roleRevealed">
+            · <span class="text-moon-300" data-test="revealed">révélé<template v-if="player.lostAbilities?.includes(VOTE)">, ne vote plus</template></span>
+          </template>
+          <template v-if="game.status === 'RUNNING' && player.alive && protectedId === player.id">
+            · <span class="text-emerald-300" data-test="protected">🛡️ protégé {{ game.phase === 'NIGHT' ? 'cette nuit' : 'la nuit prochaine' }}</span>
+          </template>
           <template v-if="game.status === 'RUNNING' && player.alive && markedBy(player)">
             · <span class="text-blood-400" data-test="marked">🐺 marqué par {{ markedBy(player) }}</span>
           </template>
@@ -89,6 +116,24 @@ function markedBy(player: Player): string | null {
         @click="emit('vote', player.id)"
       >
         {{ myVote() ? 'Voter plutôt' : 'Voter' }}
+      </button>
+      <button
+        v-if="canSee(game, meId, player, roles)"
+        class="btn-ghost px-3 py-1.5 text-xs"
+        :disabled="busy"
+        data-test="see"
+        @click="emit('see', player.id)"
+      >
+        🔮 Sonder
+      </button>
+      <button
+        v-if="canProtect(game, meId, player, roles)"
+        class="btn-ghost px-3 py-1.5 text-xs"
+        :disabled="busy"
+        data-test="protect"
+        @click="emit('protect', player.id)"
+      >
+        🛡️ Protéger
       </button>
       <button
         v-if="canMark(game, meId, player, marks, roles)"

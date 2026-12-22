@@ -176,14 +176,17 @@ describe('canMark', () => {
 describe('vote', () => {
   const roles = [
     { name: 'villager', baseTeam: 'VILLAGER', abilities: [{ name: 'VOTE', description: '', limit: 'unlimited' }] },
-    { name: 'idiot', baseTeam: 'VILLAGER', abilities: [] },
+    { name: 'mute', baseTeam: 'VILLAGER', abilities: [] },
   ]
 
   it('knows which roles vote, from the core or by default', () => {
     expect(roleHasAbility(roles, 'villager', 'VOTE')).toBe(true)
-    expect(roleHasAbility(roles, 'idiot', 'VOTE')).toBe(false)
+    expect(roleHasAbility(roles, 'mute', 'VOTE')).toBe(false)
     expect(roleHasAbility(null, 'werewolf', 'VOTE')).toBe(true)
-    expect(roleHasAbility(null, 'idiot', 'VOTE')).toBe(false)
+    // Every known role votes; the idiot until revealed.
+    expect(roleHasAbility(null, 'idiot', 'VOTE')).toBe(true)
+    expect(roleHasAbility(null, 'warwick', 'SPOT_LONERS')).toBe(true)
+    expect(roleHasAbility(null, 'seer', 'PROTECT')).toBe(false)
     expect(roleHasAbility(null, null, 'VOTE')).toBe(false)
   })
 
@@ -194,8 +197,10 @@ describe('vote', () => {
     expect(canVote(g, 'alice', g.players[2], roles)).toBe(false) // dead
     expect(canVote(g, 'carol', g.players[1], roles)).toBe(false) // dead voter
     expect(canVote(game({ phase: 'NIGHT' }), 'alice', g.players[1], roles)).toBe(false)
-    const idiot = game({ players: [{ ...g.players[0]!, role: 'idiot' }, g.players[1]!] })
-    expect(canVote(idiot, 'alice', idiot.players[1], roles)).toBe(false)
+    const mute = game({ players: [{ ...g.players[0]!, role: 'mute' }, g.players[1]!] })
+    expect(canVote(mute, 'alice', mute.players[1], roles)).toBe(false)
+    const revealed = game({ players: [{ ...g.players[0]!, lostAbilities: ['VOTE'] }, g.players[1]!] })
+    expect(canVote(revealed, 'alice', revealed.players[1], roles)).toBe(false)
     const voted = game({ players: [{ ...g.players[0]!, voted: true, votedFor: 'bob' }, g.players[1]!] })
     expect(canVote(voted, 'alice', voted.players[1], roles)).toBe(false) // already their vote
   })
@@ -273,9 +278,11 @@ describe('labels', () => {
     expect(teamColor(null)).toBe('')
     expect(roleLabel('werewolf')).toBe('Loup-garou')
     expect(roleLabel('villager', true)).toBe('Villageois')
-    expect(roleLabel('seer')).toBe('seer')
+    expect(roleLabel('witch')).toBe('witch')
+    expect(roleLabel('chatty_seer')).toBe('Voyante bavarde')
     expect(roleColor('werewolf')).toBe('text-blood-400')
-    expect(roleColor('seer', 'WEREWOLF')).toBe('text-blood-400')
+    expect(roleColor('warwick')).toBe('text-blood-400')
+    expect(roleColor('witch', 'WEREWOLF')).toBe('text-blood-400')
     expect(initials('Alice la Louve')).toBe('AL')
     expect(initials('bob')).toBe('BO')
   })

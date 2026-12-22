@@ -104,12 +104,43 @@ describe('PlayerList', () => {
     expect(list.find('[data-player="bob"] [data-test="vote"]').exists()).toBe(false) // already their vote
   })
 
-  it('offers no vote at night, to the dead, nor to a role without the vote', () => {
+  it('lets a seer see and a bodyguard protect, by day, from the list', async () => {
+    const roles: Game = {
+      ...game,
+      players: [
+        { ...game.players[0]!, role: 'seer', team: 'VILLAGER' },
+        { ...game.players[1]!, role: 'bodyguard', team: 'VILLAGER' },
+        game.players[2]!,
+      ],
+    }
+    const bySeer = mount(PlayerList, { props: { game: roles, meId: 'alice' } })
+    expect(bySeer.find('[data-player="alice"] [data-test="see"]').exists()).toBe(false)
+    await bySeer.find('[data-player="bob"] [data-test="see"]').trigger('click')
+    expect(bySeer.emitted('see')).toEqual([['bob']])
+    expect(bySeer.find('[data-test="protect"]').exists()).toBe(false)
+
+    const guarded: Game = { ...roles, secrets: { bob: { seenRoles: [], protections: [{ day: 2, playerId: 'alice' }], loners: null } } }
+    const byBodyguard = mount(PlayerList, { props: { game: roles, meId: 'bob' } })
+    await byBodyguard.find('[data-player="bob"] [data-test="protect"]').trigger('click')
+    expect(byBodyguard.emitted('protect')).toEqual([['bob']])
+    const after = mount(PlayerList, { props: { game: guarded, meId: 'bob' } })
+    expect(after.find('[data-test="protect"]').exists()).toBe(false) // once per day
+    expect(after.find('[data-player="alice"] [data-test="protected"]').text()).toContain('la nuit prochaine')
+  })
+
+  it('offers no vote at night, to the dead, nor to a player who lost the vote', () => {
     const night: Game = { ...game, phase: 'NIGHT' }
     expect(mount(PlayerList, { props: { game: night, meId: 'alice' } }).find('[data-test="vote"]').exists()).toBe(false)
     expect(mount(PlayerList, { props: { game, meId: 'carol' } }).find('[data-test="vote"]').exists()).toBe(false)
     const idiot: Game = { ...game, players: [{ ...game.players[0]!, role: 'idiot', team: 'VILLAGER' }, game.players[1]!] }
-    expect(mount(PlayerList, { props: { game: idiot, meId: 'alice' } }).find('[data-test="vote"]').exists()).toBe(false)
+    expect(mount(PlayerList, { props: { game: idiot, meId: 'alice' } }).find('[data-test="vote"]').exists()).toBe(true)
+    const revealed: Game = {
+      ...game,
+      players: [{ ...game.players[0]!, role: 'idiot', team: 'VILLAGER', roleRevealed: true, lostAbilities: ['VOTE'] }, game.players[1]!],
+    }
+    const list = mount(PlayerList, { props: { game: revealed, meId: 'alice' } })
+    expect(list.find('[data-test="vote"]').exists()).toBe(false)
+    expect(list.find('[data-player="alice"] [data-test="revealed"]').text()).toBe('révélé, ne vote plus')
   })
 
   it('says when a player died, and that the village eliminated them', () => {

@@ -53,7 +53,7 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    places show `?/capacity`, and the player list says "lieu inconnu"; the dead and the spectators see
    everyone. Hover a token to see the player's name.
    Click a place in dotted lines (linked to yours) to go there, then wait 20 s before the next move. A player
-   moves at most `speed` times per day and per night (2; a werewolf 3 at night): the role panel tells it, and
+   moves at most `speed` times per day and per night (2, Warwick 3; one more at night for the werewolves): the role panel tells it, and
    the line above the map counts the moves left this phase (`movesLeft`) and the wait (`nextMoveAt`). At
    night, a living werewolf marks players on the same place ("Marquer" in the player list, click twice to
    confirm; each player once, a mark cannot be taken back). The werewolves follow the marks of the pack
@@ -61,11 +61,22 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    list and the "Marques de la nuit" panel. At dawn, the player marked by the most werewolves is devoured (drawn
    at random on a tie): a toast announces it, and the list shows "dévoré pendant la nuit". By day from day 2
    (day 1 has no vote: the panel says so), every living
-   player whose role votes (not the idiot) votes against a living player, wherever they are ("Voter" in the
+   player who can still vote (not the revealed idiot) votes against a living player, wherever they are ("Voter" in the
    player list; voting again replaces the vote). Votes are secret: the list shows who voted ("a voté") and
    your own vote; the "Vote du jour" panel counts the voters. At dusk the result is announced (toast and panel:
    votes per player, the eliminated player, or nobody on a tie), and the eliminated player is shown "éliminé par
-   le village". The "Rôles encore en jeu" card counts the living players of each role (without saying who),
+   le village". The other roles act from the role panel and the player list:
+   - **Voyante** / **Voyante bavarde**: by day (day 1 included), once per day, "🔮 Sonder" on a living player
+     shows their role (toast, "Vision du jour" panel, and their role in the list from then on). The role seen by
+     the chatty seer is announced to everybody in the log, without saying whose.
+   - **Salvateur**: by day, once per day, "🛡️ Protéger" on a living player (themselves included), never the same
+     two days in a row; the panel and the list ("🛡️ protégé") say who is protected for the coming night.
+   - **Warwick**: a werewolf; at night, "👃 Repérer les isolés" in the "Flair" panel lists the places where a
+     single player stands at that moment (as often as wanted).
+   - **Idiot du village**: votes; the first time the village designates them, they survive: the log reveals them
+     to everybody and they lose the vote ("révélé, ne vote plus" in the list).
+
+   The "Rôles encore en jeu" card counts the living players of each role (without saying who),
    unless the lobby hid it. The roles are revealed at the end, with the winners.
 
 The interface only avoids sending what would be refused; the backend and the core decide.

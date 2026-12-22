@@ -1,25 +1,45 @@
 <script setup lang="ts">
 // What the viewer needs to play: their role and goal, where they are, and what to do now (the vote by day, the
-// marks of the pack at night for a werewolf). A spectator is told so.
+// marks of the pack at night for a werewolf, the vision of a seer, the protection of the bodyguard, the loners
+// spotted by Warwick). A spectator is told so.
 import { computed } from 'vue'
 import type { Game, GameRole } from '../api/types'
 import {
+  canSpotLoners,
   findPlayer,
   FIRST_VOTE_DAY,
+  GOSSIP,
+  hasAbility,
   isVoteDay,
+  MARK,
   markCounts,
   type MarksByTarget,
+  mySecrets,
   NIGHT_SPEED,
+  PROTECT,
+  protectionOf,
   roleColor,
   roleHasAbility,
   roleLabel,
+  SEE,
+  SPOT_LONERS,
+  todaysSight,
+  VILLAGE_IDIOT,
   VOTE,
 } from '../lib/game'
+import { formatTime } from '../lib/log'
 
 const props = withDefaults(
-  defineProps<{ game: Game; meId?: string | null; roles?: GameRole[] | null; marks?: MarksByTarget | null }>(),
-  { meId: null, roles: null, marks: null },
+  defineProps<{
+    game: Game
+    meId?: string | null
+    roles?: GameRole[] | null
+    marks?: MarksByTarget | null
+    busy?: boolean
+  }>(),
+  { meId: null, roles: null, marks: null, busy: false },
 )
+const emit = defineEmits<{ spotLoners: [] }>()
 
 const me = computed(() => findPlayer(props.game, props.meId))
 const running = computed(() => props.game.status === 'RUNNING')
@@ -34,7 +54,19 @@ const markList = computed(() => markCounts(props.game, props.marks, props.meId))
 const myMarks = computed(
   () => Object.values(props.marks ?? {}).filter((by) => props.meId && by.includes(props.meId)).length,
 )
-const mayVote = computed(() => Boolean(me.value?.alive && roleHasAbility(props.roles, me.value.role, VOTE)))
+const mayVote = computed(() => Boolean(me.value?.alive && hasAbility(me.value, VOTE, props.roles)))
+const has = (ability: string) => roleHasAbility(props.roles, me.value?.role, ability)
+const nameOf = (id: string | null | undefined) => (id === props.meId ? 'toi' : (findPlayer(props.game, id)?.name ?? id ?? '?'))
+const secrets = computed(() => mySecrets(props.game, props.meId))
+/** Seer: the vision of today, and every vision, the latest first. */
+const sightToday = computed(() => todaysSight(props.game, props.meId))
+const sights = computed(() => [...secrets.value.seenRoles].reverse())
+/** Bodyguard: the protection of today (it holds until dawn) and of yesterday (that player cannot be protected today). */
+const protectionToday = computed(() => protectionOf(props.game, props.meId, props.game.day))
+const protectionYesterday = computed(() => protectionOf(props.game, props.meId, props.game.day - 1))
+/** Warwick: the loners of the night, when asked. */
+const loners = computed(() => secrets.value.loners)
+const mayHunt = computed(() => Boolean(me.value?.alive && hasAbility(me.value, MARK, props.roles)))
 const voteDay = computed(() => isVoteDay(props.game))
 /**
  * "Tu te déplaces 2 fois par jour et 3 fois par nuit, avec 20 s d'attente entre deux déplacements.", from the
@@ -52,8 +84,9 @@ const speedText = computed(() => {
 const myVoteName = computed(() => findPlayer(props.game, me.value?.votedFor)?.name ?? null)
 /** Living players, and how many of them voted today. */
 const votesToday = computed(() => {
-  const living = props.game.players.filter((p) => p.alive)
-  return { voted: living.filter((p) => p.voted).length, living: living.length }
+  // The revealed idiot no longer votes: they are not waited for.
+  const voters = props.game.players.filter((p) => p.alive && !p.lostAbilities?.includes(VOTE))
+  return { voted: voters.filter((p) => p.voted).length, living: voters.length }
 })
 </script>
 
@@ -71,10 +104,23 @@ const votesToday = computed(() => {
         <template v-if="allies.length">Ta meute : {{ allies.map((p) => p.name).join(', ') }}.</template>
         <template v-else>Tu chasses seul.</template>
         Élimine les villageois sans te faire démasquer.
+        <template v-if="has(SPOT_LONERS)">La nuit, ton flair te montre les lieux où un joueur est seul.</template>
       </p>
       <p v-else class="mt-1 text-sm text-slate-300">
         Démasque et élimine les loups-garous.
-        <template v-if="me.role === 'idiot'">Tu joues pour le village, mais tu ne peux pas voter.</template>
+        <template v-if="has(VILLAGE_IDIOT) && me.roleRevealed">Le village sait que tu es l'idiot : tu ne votes plus.</template>
+        <template v-else-if="has(VILLAGE_IDIOT)">
+          Si le village te désigne une première fois, tu survis : tu es révélé et tu perds ton droit de vote. Une
+          seconde fois, tu meurs.
+        </template>
+        <template v-if="has(SEE)">
+          Chaque jour, tu peux sonder un joueur pour connaître son rôle<template v-if="has(GOSSIP)"> ; ce rôle est
+          annoncé à tout le village, sans dire à qui il appartient</template>.
+        </template>
+        <template v-if="has(PROTECT)">
+          Chaque jour, tu peux protéger un joueur (toi compris) des loups-garous pendant la nuit qui suit, mais jamais
+          le même deux jours de suite.
+        </template>
       </p>
       <p v-if="running && me.alive" class="mt-2 text-sm text-slate-400">Tu es sur <span class="text-slate-200">{{ me.position }}</span>.</p>
       <p v-if="running && me.alive && speedText" class="mt-1 text-sm text-slate-400" data-test="my-speed">{{ speedText }}</p>
@@ -82,8 +128,64 @@ const votesToday = computed(() => {
     <p v-else class="text-sm text-slate-400">Tu regardes cette partie en spectateur.</p>
 
     <!-- What to do now -->
-    <section v-if="running && me?.alive && me.role === 'werewolf' && !night" class="text-sm text-slate-400" data-test="ability">
-      La nuit, tu pourras marquer les joueurs qui se trouvent sur ton lieu.
+    <section v-if="running && mayHunt && !night" class="text-sm text-slate-400" data-test="ability">
+      La nuit, tu pourras marquer les joueurs qui se trouvent sur ton lieu<template v-if="has(SPOT_LONERS)"> et
+      repérer les joueurs isolés</template>.
+    </section>
+
+    <!-- Warwick -->
+    <section v-if="running && night && me?.alive && has(SPOT_LONERS)" class="space-y-2 rounded-xl border border-blood-500/40 bg-blood-500/5 p-3" data-test="loners-panel">
+      <h2 class="label">Flair de la nuit {{ game.day }}</h2>
+      <p class="text-sm text-slate-300">
+        Repère les lieux où un seul joueur se trouve en ce moment (toi compris). Tu peux recommencer autant que tu veux.
+      </p>
+      <button class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !canSpotLoners(game, meId, roles)" data-test="spot-loners" @click="emit('spotLoners')">
+        👃 Repérer les isolés
+      </button>
+      <p v-if="loners" class="text-sm" data-test="loners">
+        <span class="text-slate-400">À {{ formatTime(loners.at) }} : </span>
+        <template v-if="loners.places.length">
+          <span class="text-blood-400">{{ loners.places.join(', ') }}</span>
+        </template>
+        <span v-else class="text-slate-300">personne n'est seul.</span>
+      </p>
+    </section>
+
+    <!-- Seers -->
+    <section v-if="running && me?.alive && has(SEE)" class="space-y-2 rounded-xl border border-indigo-400/30 bg-indigo-400/5 p-3" data-test="see-panel">
+      <h2 class="label">Vision du jour {{ game.day }}</h2>
+      <p v-if="sightToday" class="text-sm text-indigo-200" data-test="sight-today">
+        Tu as sondé {{ nameOf(sightToday.playerId) }} : <span :class="roleColor(sightToday.role)">{{ roleLabel(sightToday.role) }}</span>.
+        Prochaine vision demain.
+      </p>
+      <p v-else-if="night" class="text-sm text-slate-400">Tu pourras sonder un joueur demain.</p>
+      <p v-else class="text-sm text-slate-300">
+        Sonde un joueur vivant, où qu'il soit, depuis la liste des joueurs (🔮 Sonder)<template v-if="has(GOSSIP)"> ;
+        tout le village apprendra le rôle vu, sans savoir à qui il appartient</template>.
+      </p>
+      <ul v-if="sights.length" class="space-y-0.5 text-sm" data-test="sights">
+        <li v-for="sight in sights" :key="sight.day + sight.playerId" class="text-slate-400">
+          Jour {{ sight.day }} : {{ nameOf(sight.playerId) }},
+          <span :class="roleColor(sight.role)">{{ roleLabel(sight.role) }}</span>
+        </li>
+      </ul>
+    </section>
+
+    <!-- Bodyguard -->
+    <section v-if="running && me?.alive && has(PROTECT)" class="space-y-2 rounded-xl border border-emerald-400/30 bg-emerald-400/5 p-3" data-test="protect-panel">
+      <h2 class="label">Protection {{ night ? 'de la nuit' : 'du jour' }} {{ game.day }}</h2>
+      <p v-if="protectionToday" class="text-sm text-emerald-200" data-test="protection-today">
+        <template v-if="protectionToday.playerId === meId">Tu te protèges</template>
+        <template v-else>Tu protèges {{ nameOf(protectionToday.playerId) }}</template>
+        {{ night ? "jusqu'à l'aube" : 'pour la nuit qui vient' }} : si les loups le désignent, personne ne meurt.
+      </p>
+      <p v-else-if="night" class="text-sm text-slate-400">Personne n'est sous ta protection cette nuit.</p>
+      <p v-else class="text-sm text-slate-300">
+        Protège un joueur vivant (toi compris), où qu'il soit, depuis la liste des joueurs (🛡️ Protéger).
+      </p>
+      <p v-if="!night && protectionYesterday && !protectionToday" class="text-xs text-slate-400" data-test="protection-yesterday">
+        Hier, tu as protégé {{ nameOf(protectionYesterday.playerId) }} : pas deux jours de suite.
+      </p>
     </section>
 
     <section v-if="seesMarks" class="space-y-2 rounded-xl border border-blood-500/40 bg-blood-500/5 p-3" data-test="marks-panel">
