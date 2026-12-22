@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import MapBoard from './MapBoard.vue'
 import type { Game, GameMap } from '../api/types'
@@ -76,18 +76,124 @@ describe('MapBoard', () => {
     expect(board.find('[data-token="alice"]').text()).toContain('AL')
   })
 
-  it("shows a player's name when the mouse is on their token", async () => {
-    const board = mountBoard()
-    expect(board.find('[data-test="token-tooltip"]').exists()).toBe(false)
+  it("shows a player's card when the mouse is on their token, and keeps it while the mouse goes onto it", async () => {
+    vi.useFakeTimers()
+    try {
+      const board = mountBoard()
+      expect(board.find('[data-test="token-tooltip"]').exists()).toBe(false)
 
-    await board.find('[data-token="bob"]').trigger('mouseenter')
-    expect(board.find('[data-test="token-tooltip"]').text()).toBe('Bob')
+      await board.find('[data-token="bob"]').trigger('mouseenter')
+      expect(board.find('[data-test="token-name"]').text()).toBe('Bob')
 
-    await board.find('[data-token="bob"]').trigger('mouseleave')
-    expect(board.find('[data-test="token-tooltip"]').exists()).toBe(false)
+      // From the token onto the card: it stays.
+      await board.find('[data-token="bob"]').trigger('mouseleave')
+      await board.find('[data-test="token-tooltip"]').trigger('mouseenter')
+      await vi.runAllTimersAsync()
+      expect(board.find('[data-test="token-tooltip"]').exists()).toBe(true)
+
+      await board.find('[data-test="token-tooltip"]').trigger('mouseleave')
+      await vi.runAllTimersAsync()
+      expect(board.find('[data-test="token-tooltip"]').exists()).toBe(false)
+
+      await board.find('[data-token="alice"]').trigger('mouseenter')
+      expect(board.find('[data-test="token-name"]').text()).toBe('Alice (toi)')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('votes against a player from their card, by day', async () => {
+    const together: Game = { ...game, players: [game.players[0]!, { ...game.players[1]!, position: 'barn' }] }
+    const board = mountBoard({ game: together })
 
     await board.find('[data-token="alice"]').trigger('mouseenter')
-    expect(board.find('[data-test="token-tooltip"]').text()).toBe('Alice (toi)')
+    expect(board.find('[data-test="token-vote"]').exists()).toBe(false) // not against oneself
+
+    await board.find('[data-token="bob"]').trigger('mouseenter')
+    await board.find('[data-test="token-vote"]').trigger('click')
+    expect(board.emitted('vote')).toEqual([['bob']])
+    expect(board.find('[data-test="token-mark"]').exists()).toBe(false) // by day
+  })
+
+  it('lets a werewolf mark a player of their place from their card at night, after a confirmation', async () => {
+    const night: Game = {
+      ...game,
+      phase: 'NIGHT',
+      players: [{ ...game.players[0]!, role: 'werewolf', team: 'WEREWOLF' }, { ...game.players[1]!, position: 'barn' }],
+    }
+    const board = mountBoard({ game: night })
+
+    await board.find('[data-token="bob"]').trigger('mouseenter')
+    expect(board.find('[data-test="token-vote"]').exists()).toBe(false) // at night
+    const mark = board.find('[data-test="token-mark"]')
+    expect(mark.text()).toBe('Marquer')
+    await mark.trigger('click')
+    expect(board.find('[data-test="token-mark"]').text()).toBe('Confirmer ?')
+    expect(board.emitted('mark')).toBeUndefined()
+
+    await board.find('[data-test="token-mark"]').trigger('click')
+    expect(board.emitted('mark')).toEqual([['bob']])
+  })
+
+  it('opens the card of a player hidden by an unlocked card when the mouse passes over them through it', async () => {
+    const together: Game = { ...game, players: [game.players[0]!, { ...game.players[1]!, position: 'barn' }] }
+    const board = mount(MapBoard, { props: { map, game: together, meId: 'alice' }, attachTo: document.body })
+    const original = document.elementsFromPoint
+    try {
+      await board.find('[data-token="alice"]').trigger('mouseenter')
+      const bobToken = board.find('[data-token="bob"] circle').element
+      document.elementsFromPoint = () => [board.find('[data-test="token-tooltip"]').element, bobToken]
+
+      await board.find('[data-test="token-tooltip"]').trigger('mousemove')
+      expect(board.find('[data-test="token-name"]').text()).toBe('Bob')
+
+      // Over a button of the card: the card stays.
+      document.elementsFromPoint = () => [board.find('[data-test="token-vote"]').element, board.find('[data-token="alice"] circle').element]
+      await board.find('[data-test="token-tooltip"]').trigger('mousemove')
+      expect(board.find('[data-test="token-name"]').text()).toBe('Bob')
+
+      // Locked: the mouse no longer goes through.
+      await board.find('[data-test="token-tooltip"]').trigger('click')
+      expect(board.find('[data-test="token-tooltip"]').attributes('data-pinned')).toBe('true')
+      document.elementsFromPoint = () => [board.find('[data-test="token-tooltip"]').element, board.find('[data-token="alice"] circle').element]
+      await board.find('[data-test="token-tooltip"]').trigger('mousemove')
+      expect(board.find('[data-test="token-name"]').text()).toBe('Bob')
+
+      // A click on the map, elsewhere: unlocked and closed.
+      board.find('[data-place="well"] circle').element.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      await board.vm.$nextTick()
+      expect(board.find('[data-test="token-tooltip"]').exists()).toBe(false)
+    } finally {
+      document.elementsFromPoint = original
+      board.unmount()
+    }
+  })
+
+  it('pins the card of a player on a click, until a click elsewhere', async () => {
+    const board = mount(MapBoard, { props: { map, game, meId: 'alice' }, attachTo: document.body })
+    try {
+      await board.find('[data-token="bob"]').trigger('click')
+      await board.find('[data-token="bob"]').trigger('mouseleave')
+      expect(board.find('[data-test="token-tooltip"]').exists()).toBe(true)
+
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+      await board.vm.$nextTick()
+      expect(board.find('[data-test="token-tooltip"]').exists()).toBe(false)
+    } finally {
+      board.unmount()
+    }
+  })
+
+  it('marks on the tokens the vote of the viewer and the marks of the pack', () => {
+    const together: Game = {
+      ...game,
+      players: [{ ...game.players[0]!, votedFor: 'bob' }, { ...game.players[1]!, position: 'barn' }],
+    }
+    const board = mount(MapBoard, { props: { map, game: together, meId: 'alice', marks: { alice: ['carol'] } } })
+
+    expect(board.find('[data-token="bob"] [data-test="token-my-vote"]').exists()).toBe(true)
+    expect(board.find('[data-token="alice"] [data-test="token-my-vote"]').exists()).toBe(false)
+    expect(board.find('[data-token="alice"] [data-test="token-marked"]').exists()).toBe(true)
   })
 
   it('only counts the players of the own place while the game runs', () => {

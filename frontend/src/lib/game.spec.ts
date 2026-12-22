@@ -184,10 +184,20 @@ describe('vote', () => {
     expect(describeVoteResult(g, eliminated)).toBe('Bob a été éliminé par le village (2 voix).')
     expect(describeVoteResult(g, { day: 2, votes: { bob: 1, alice: 1 }, eliminatedId: null })).toContain('Égalité')
     expect(describeVoteResult(g, { day: 2, votes: {}, eliminatedId: null })).toContain("Personne n'a voté")
-    expect(deathLabel(g, { ...g.players[2]!, deathCause: 'VOTE' })).toBe('éliminé par le village')
-    expect(deathLabel(g, { ...g.players[2]!, killedBy: 'alice', deathCause: 'ADMIN' }, 'alice')).toBe('tué par toi')
-    expect(deathLabel(g, { ...g.players[2]!, deathCause: 'WEREWOLVES' })).toBe('dévoré pendant la nuit')
-    expect(deathLabel(g, g.players[2]!)).toBeNull()
+  })
+
+  it('tells when a player died, and how only for the vote', () => {
+    const at = '2026-12-22T14:05:00Z'
+    const g = game({
+      log: [
+        { at, type: 'PLAYER_DIED', phase: 'DAY', day: 1, playerId: 'bob', cause: 'VOTE' },
+        { at, type: 'PLAYER_DIED', phase: 'NIGHT', day: 1, playerId: 'alice', cause: 'WEREWOLVES' },
+      ],
+    })
+    expect(deathLabel(g, { ...g.players[1]!, alive: false, deathCause: 'VOTE' })).toBe('Jour 1, éliminé par le village')
+    expect(deathLabel(g, { ...g.players[0]!, alive: false, deathCause: 'WEREWOLVES' })).toBe('Nuit 1')
+    expect(deathLabel(game(), { ...g.players[1]!, alive: false, deathCause: 'VOTE' })).toBe('éliminé par le village')
+    expect(deathLabel(game(), { ...g.players[0]!, alive: false, deathCause: 'LEFT' })).toBeNull()
   })
 })
 

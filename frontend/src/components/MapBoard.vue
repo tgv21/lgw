@@ -1,11 +1,30 @@
 <script setup lang="ts">
 // The map of a game: places (circles sized by capacity), paths, and the living players the viewer can see
 // (while the game runs, only those on the viewer's place). The places where the player can go are
-// highlighted; clicking one asks to move there. Hovering a player's token shows their name.
-import { computed, reactive, ref } from 'vue'
-import type { Game, GameMap, MapNode, Player } from '../api/types'
+// highlighted; clicking one asks to move there.
+//
+// Hovering a player's token opens their card: name, role when known, vote and marks, and the actions the viewer
+// can take on them now ("Voter" by day, "Marquer" at night for a werewolf, confirmed since a mark is final). The
+// card stays open while the mouse goes onto it. Until it is locked, the mouse goes through it: passing over a
+// token hidden by the card opens that player's card. Clicking the card or the token locks it (gold border, also
+// for touch screens); clicking anywhere else unlocks and closes it.
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import type { Game, GameMap, GameRole, MapNode, Player } from '../api/types'
 import { layoutGraph } from '../lib/layout'
-import { canMoveTo, initials, neighbours, occupants, playerHue, seesPlace, type MoveCheck } from '../lib/game'
+import {
+  canMark,
+  canMoveTo,
+  canVote,
+  initials,
+  type MarksByTarget,
+  neighbours,
+  occupants,
+  playerHue,
+  roleColor,
+  roleLabel,
+  seesPlace,
+  type MoveCheck,
+} from '../lib/game'
 
 const props = withDefaults(
   defineProps<{
@@ -14,10 +33,12 @@ const props = withDefaults(
     meId?: string | null
     cooldownLeft?: number
     busy?: boolean
+    marks?: MarksByTarget | null
+    roles?: GameRole[] | null
   }>(),
-  { meId: null, cooldownLeft: 0, busy: false },
+  { meId: null, cooldownLeft: 0, busy: false, marks: null, roles: null },
 )
-const emit = defineEmits<{ move: [place: string] }>()
+const emit = defineEmits<{ move: [place: string]; vote: [playerId: string]; mark: [playerId: string] }>()
 
 const WIDTH = 1000
 const HEIGHT = 640
@@ -45,6 +66,13 @@ interface Token {
   label: string
   avatar: string | null
   isMe: boolean
+  /** Whether the viewer voted against them today. */
+  myVote: boolean
+  /** Whether the pack marked them tonight (only the werewolves know the marks). */
+  marked: boolean
+  /** Whether the viewer can vote against them, or mark them, now. */
+  votable: boolean
+  markable: boolean
 }
 
 const positions = computed(() =>
@@ -108,21 +136,139 @@ const tokens = computed<Token[]>(() =>
         label: initials(player.name || player.id),
         avatar: player.avatarUrl && !brokenAvatars.has(player.id) ? player.avatarUrl : null,
         isMe: player.id === props.meId,
+        myVote: props.game.status === 'RUNNING' && Boolean(me.value?.votedFor) && me.value?.votedFor === player.id,
+        marked: props.game.status === 'RUNNING' && (props.marks?.[player.id]?.length ?? 0) > 0,
+        votable: canVote(props.game, props.meId, player, props.roles),
+        markable: canMark(props.game, props.meId, player, props.marks, props.roles),
       }
     })
   }),
 )
 
-/** The token under the mouse: its player's name is shown above it. */
-const hovered = ref<Token | null>(null)
-const tooltipStyle = computed(() =>
-  hovered.value
-    ? {
-        left: `${(hovered.value.x / WIDTH) * 100}%`,
-        top: `${((hovered.value.y - TOKEN_R - 6) / HEIGHT) * 100}%`,
-      }
-    : undefined,
-)
+// --- Card of the hovered player ---
+
+const root = ref<HTMLElement | null>(null)
+/** The player whose card is open (the token is found again after each update of the game). */
+const hoveredId = ref<string | null>(null)
+/** Whether the card was opened by a click: it then stays open until a click elsewhere. */
+const pinned = ref(false)
+/** The player whose mark waits for confirmation (a mark cannot be taken back). */
+const confirming = ref<string | null>(null)
+const hovered = computed(() => tokens.value.find((t) => t.player.id === hoveredId.value) ?? null)
+
+let hideTimer: ReturnType<typeof setTimeout> | undefined
+/** Time to go from the token onto its card before it closes. */
+const HIDE_DELAY_MS = 180
+
+function open(token: Token) {
+  clearTimeout(hideTimer)
+  if (hoveredId.value !== token.player.id) {
+    pinned.value = false
+    confirming.value = null
+  }
+  hoveredId.value = token.player.id
+}
+
+function close() {
+  clearTimeout(hideTimer)
+  hoveredId.value = null
+  pinned.value = false
+  confirming.value = null
+}
+
+function leave() {
+  if (pinned.value) return
+  clearTimeout(hideTimer)
+  hideTimer = setTimeout(close, HIDE_DELAY_MS)
+}
+
+function stay() {
+  clearTimeout(hideTimer)
+}
+
+function onTokenClick(token: Token) {
+  if (token.place.move.ok && !props.busy) {
+    emit('move', token.place.name)
+    return
+  }
+  const wasPinned = pinned.value && hoveredId.value === token.player.id
+  open(token)
+  pinned.value = !wasPinned
+}
+
+/** A click on the card locks it (and so does a first click on "Marquer", while the confirmation waits). */
+function pin() {
+  clearTimeout(hideTimer)
+  pinned.value = true
+}
+
+/**
+ * While the card is not locked, the mouse goes "through" it: passing over a token hidden by the card opens that
+ * player's card. Not over a button of the card, which stays usable.
+ */
+function onCardMove(event: MouseEvent) {
+  if (pinned.value || typeof document.elementsFromPoint !== 'function') return
+  const below = document.elementsFromPoint(event.clientX, event.clientY)
+  if (below.some((el) => el.closest('button'))) return
+  const id = below.map((el) => el.closest('[data-token]')?.getAttribute('data-token')).find(Boolean)
+  const token = id ? tokens.value.find((t) => t.player.id === id) : undefined
+  if (token && token.player.id !== hoveredId.value) open(token)
+}
+
+// The card of a player who left the viewer's sight closes.
+watch(hovered, (token) => {
+  if (!token && hoveredId.value) close()
+})
+
+const card = ref<HTMLElement | null>(null)
+/** A click anywhere but on the card or a token unlocks (and closes) the card. */
+function onDocumentPointerDown(event: PointerEvent) {
+  if (!pinned.value) return
+  const target = event.target as Element | null
+  if (card.value?.contains(target)) return
+  if (target?.closest?.('[data-token]') && root.value?.contains(target)) return
+  close()
+}
+onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown))
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown)
+  clearTimeout(hideTimer)
+})
+
+/** Above the token, or below it near the top of the map. */
+const cardBelow = computed(() => Boolean(hovered.value && hovered.value.y < HEIGHT * 0.3))
+const cardStyle = computed(() => {
+  const token = hovered.value
+  if (!token) return undefined
+  const y = cardBelow.value ? token.y + TOKEN_R + 6 : token.y - TOKEN_R - 6
+  return { left: `${(token.x / WIDTH) * 100}%`, top: `${(y / HEIGHT) * 100}%` }
+})
+
+/** "toi, Dave": the werewolves who marked the player tonight. */
+function markedBy(player: Player): string | null {
+  const by = props.marks?.[player.id] ?? []
+  if (!by.length) return null
+  return by.map((id) => (id === props.meId ? 'toi' : (props.game.players.find((p) => p.id === id)?.name ?? id))).join(', ')
+}
+
+function onVote(token: Token) {
+  emit('vote', token.player.id)
+}
+
+function onMark(token: Token) {
+  if (confirming.value === token.player.id) {
+    confirming.value = null
+    emit('mark', token.player.id)
+  } else {
+    confirming.value = token.player.id
+    pin()
+  }
+}
+
+function tokenCursor(token: Token): string {
+  const acts = (token.place.move.ok || token.votable || token.markable) && !props.busy
+  return acts ? 'cursor-pointer' : 'cursor-default'
+}
 
 function placeTitle(place: Place): string {
   const count = place.known ? `${place.here.length}/${place.capacity}` : `?/${place.capacity}`
@@ -138,7 +284,7 @@ function onPlaceClick(place: Place) {
 </script>
 
 <template>
-  <div class="relative">
+  <div ref="root" class="relative">
     <svg :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" class="h-auto w-full select-none" role="img" :aria-label="`Carte ${map.name}`">
       <defs>
         <radialGradient id="place" cx="50%" cy="40%" r="65%">
@@ -195,17 +341,28 @@ function onPlaceClick(place: Place) {
         >{{ place.known ? place.here.length : '?' }}/{{ place.capacity }}</text>
       </g>
 
-      <!-- Tokens above the places, outside their group: hovering one shows the player's name only. -->
+      <!-- Tokens above the places, outside their group: hovering one opens the player's card only. -->
       <g
         v-for="token in tokens"
         :key="token.player.id"
         :data-token="token.player.id"
         :aria-label="token.player.name"
-        :class="token.place.move.ok && !busy ? 'cursor-pointer' : 'cursor-default'"
-        @mouseenter="hovered = token"
-        @mouseleave="hovered = null"
-        @click="onPlaceClick(token.place)"
+        :class="tokenCursor(token)"
+        @mouseenter="open(token)"
+        @mouseleave="leave"
+        @click="onTokenClick(token)"
       >
+        <!-- Halo of the player whose card is open, or who can be voted against / marked now. -->
+        <circle
+          v-if="hoveredId === token.player.id || token.votable || token.markable"
+          :cx="token.x" :cy="token.y" :r="TOKEN_R + 5"
+          fill="none"
+          :stroke="token.markable ? '#f26d6d' : '#fbe2a8'"
+          :stroke-width="hoveredId === token.player.id ? 3 : 1.5"
+          :stroke-opacity="hoveredId === token.player.id ? 1 : 0.5"
+          :stroke-dasharray="hoveredId === token.player.id ? undefined : '4 4'"
+          class="pointer-events-none"
+        />
         <circle :cx="token.x" :cy="token.y" :r="TOKEN_R" :fill="`hsl(${token.hue} 45% 38%)`" />
         <image
           v-if="token.avatar"
@@ -227,18 +384,67 @@ function onPlaceClick(place: Place) {
           :stroke="token.isMe ? '#f5c46b' : '#070a14'"
           :stroke-width="token.isMe ? 3 : 2"
         />
+        <!-- Badges: the viewer's vote (gold), a mark of the pack (red). -->
+        <g v-if="token.myVote" class="pointer-events-none" data-test="token-my-vote">
+          <circle :cx="token.x + TOKEN_R * 0.75" :cy="token.y - TOKEN_R * 0.75" r="7" fill="#f5c46b" stroke="#070a14" stroke-width="2" />
+          <text :x="token.x + TOKEN_R * 0.75" :y="token.y - TOKEN_R * 0.75 + 3.5" text-anchor="middle" class="fill-night-950 text-[10px] font-bold">✓</text>
+        </g>
+        <circle
+          v-if="token.marked"
+          :cx="token.x - TOKEN_R * 0.75" :cy="token.y - TOKEN_R * 0.75" r="6"
+          fill="#dc3c3c" stroke="#070a14" stroke-width="2"
+          class="pointer-events-none"
+          data-test="token-marked"
+        />
       </g>
     </svg>
 
     <div
       v-if="hovered"
-      role="tooltip"
+      role="dialog"
+      :aria-label="hovered.player.name"
       data-test="token-tooltip"
-      class="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-lg border border-night-600 bg-night-950/95 px-2.5 py-1 text-sm font-semibold text-slate-100 shadow-lg shadow-black/40"
-      :style="tooltipStyle"
+      class="absolute z-20 -translate-x-1/2 rounded-xl border bg-night-950/95 px-3 py-2 text-sm shadow-lg shadow-black/40 backdrop-blur"
+      :class="[cardBelow ? '' : '-translate-y-full', pinned ? 'border-moon-400' : 'border-night-600']"
+      :style="cardStyle"
+      :data-pinned="pinned"
+      ref="card"
+      @mouseenter="stay"
+      @mouseleave="leave"
+      @mousemove="onCardMove"
+      @click="pin"
     >
-      {{ hovered.player.name || hovered.player.id }}
-      <span v-if="hovered.isMe" class="font-normal text-moon-400">(toi)</span>
+      <p class="whitespace-nowrap font-semibold text-slate-100" data-test="token-name">
+        {{ hovered.player.name || hovered.player.id }}
+        <span v-if="hovered.isMe" class="font-normal text-moon-400">(toi)</span>
+      </p>
+      <p v-if="hovered.player.role || hovered.myVote || hovered.player.voted || hovered.marked" class="mt-0.5 space-x-1 whitespace-nowrap text-xs text-slate-400">
+        <span v-if="hovered.player.role" :class="roleColor(hovered.player.role, hovered.player.team)">{{ roleLabel(hovered.player.role) }}</span>
+        <span v-if="game.status === 'RUNNING' && game.phase === 'DAY' && hovered.player.voted">· a voté</span>
+        <span v-if="hovered.myVote" class="text-moon-300">· 🗳️ ton vote</span>
+        <span v-if="markedBy(hovered.player)" class="text-blood-400">· 🐺 {{ markedBy(hovered.player) }}</span>
+      </p>
+      <div v-if="hovered.votable || hovered.markable" class="mt-2 flex gap-2">
+        <button
+          v-if="hovered.votable"
+          class="btn-ghost px-3 py-1 text-xs"
+          :disabled="busy"
+          data-test="token-vote"
+          @click.stop="onVote(hovered)"
+        >
+          {{ me?.votedFor ? 'Voter plutôt' : 'Voter' }}
+        </button>
+        <button
+          v-if="hovered.markable"
+          class="px-3 py-1 text-xs"
+          :class="confirming === hovered.player.id ? 'btn-danger' : 'btn-ghost'"
+          :disabled="busy"
+          data-test="token-mark"
+          @click.stop="onMark(hovered)"
+        >
+          {{ confirming === hovered.player.id ? 'Confirmer ?' : 'Marquer' }}
+        </button>
+      </div>
     </div>
   </div>
 </template>

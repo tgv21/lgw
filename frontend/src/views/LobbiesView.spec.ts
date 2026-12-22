@@ -13,6 +13,8 @@ vi.mock('../api/lgw', () => ({
     lobbiesEvents: () => '/api/lobbies/events',
     maps: vi.fn(),
     createLobby: vi.fn(),
+    joinLobby: vi.fn(),
+    game: vi.fn(),
   },
 }))
 
@@ -44,6 +46,7 @@ async function mountView() {
     routes: [
       { path: '/', name: 'lobbies', component: LobbiesView },
       { path: '/lobbies/:id', name: 'lobby', component: { template: '<div />' } },
+      { path: '/games/:id', name: 'game', component: { template: '<div />' } },
     ],
   })
   router.push('/')
@@ -90,5 +93,51 @@ describe('LobbiesView', () => {
     await flushPromises()
 
     expect(view.find('[data-lobby="l1"]').exists()).toBe(false)
+  })
+
+  it('warns a player still alive in a game, and asks to confirm before joining another lobby', async () => {
+    vi.mocked(api.game).mockResolvedValue({
+      id: 'g1',
+      status: 'RUNNING',
+      map: 'hamlet',
+      phase: 'DAY',
+      day: 1,
+      phaseDurationSeconds: 60,
+      players: [{ id: 'carol', name: 'Carol', role: 'villager', team: 'VILLAGER', alive: true, position: 'well' }],
+    })
+    vi.mocked(api.joinLobby).mockResolvedValue(lobby('l2'))
+    const view = await mountView()
+    pushList([
+      lobby('l1', { status: 'STARTED', gameId: 'g1', members: [{ id: 'carol', name: 'Carol' }] }),
+      lobby('l2', { hostId: 'bob', members: [{ id: 'bob', name: 'Bob' }] }),
+    ])
+    await flushPromises()
+
+    expect(view.find('[data-test="running-game"]').text()).toContain('Tu joues encore une partie')
+    const join = view.find('[data-lobby="l2"] button')
+    await join.trigger('click')
+    expect(api.joinLobby).not.toHaveBeenCalled()
+    expect(join.text()).toBe('Quitter ma partie et rejoindre')
+
+    await join.trigger('click')
+    await flushPromises()
+    expect(api.joinLobby).toHaveBeenCalledWith('l2')
+  })
+
+  it('does not warn a player who is dead in their game', async () => {
+    vi.mocked(api.game).mockResolvedValue({
+      id: 'g1',
+      status: 'RUNNING',
+      map: 'hamlet',
+      phase: 'DAY',
+      day: 1,
+      phaseDurationSeconds: 60,
+      players: [{ id: 'carol', name: 'Carol', role: 'villager', team: 'VILLAGER', alive: false, position: null }],
+    })
+    const view = await mountView()
+    pushList([lobby('l1', { status: 'STARTED', gameId: 'g1', members: [{ id: 'carol', name: 'Carol' }] })])
+    await flushPromises()
+
+    expect(view.find('[data-test="running-game"]').exists()).toBe(false)
   })
 })

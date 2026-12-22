@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest'
+import type { Game, GameLogEntry } from '../api/types'
+import { describeLogEntry, formatTime, isAnnouncement, logSections } from './log'
+
+const game: Game = {
+  id: 'g1',
+  map: 'hamlet',
+  status: 'RUNNING',
+  phase: 'DAY',
+  day: 2,
+  phaseDurationSeconds: 60,
+  players: [
+    { id: 'alice', name: 'Alice', role: 'villager', team: 'VILLAGER', alive: true, position: 'barn' },
+    { id: 'bob', name: 'Bob', role: null, team: null, alive: false, position: null, deathCause: 'VOTE' },
+    { id: 'carol', name: 'Carol', role: 'werewolf', team: 'WEREWOLF', alive: false, position: null, deathCause: 'LEFT' },
+  ],
+}
+
+const at = '2026-12-22T14:05:00Z'
+const entry = (overrides: Partial<GameLogEntry>): GameLogEntry => ({ at, type: 'GAME_STARTED', phase: 'DAY', day: 1, ...overrides })
+const text = (e: Partial<GameLogEntry>, viewer: string | null = 'alice') => describeLogEntry(game, entry(e), viewer).text
+
+describe('describeLogEntry', () => {
+  it('tells the phases', () => {
+    expect(text({ type: 'GAME_STARTED' })).toBe('La partie commence : jour 1.')
+    expect(text({ type: 'PHASE_CHANGED', phase: 'NIGHT', day: 1 })).toBe("La nuit 1 tombe : le village s'endort.")
+    expect(text({ type: 'PHASE_CHANGED', phase: 'DAY', day: 2 })).toBe('Jour 2 : le village se réveille.')
+  })
+
+  it('tells the deaths, the role of a player who left, and speaks to the viewer', () => {
+    expect(text({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'VOTE' })).toBe('Bob a été éliminé par le village.')
+    expect(text({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'VOTE', role: 'villager' })).toBe(
+      'Bob a été éliminé par le village. Son rôle était : Villageois.',
+    )
+    expect(text({ type: 'PLAYER_DIED', playerId: 'alice', cause: 'WEREWOLVES' })).toBe('Tu as été dévoré par les loups-garous.')
+    expect(text({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'ADMIN' })).toBe('Bob a été tué par le meneur.')
+    expect(text({ type: 'PLAYER_DIED', playerId: 'carol', cause: 'LEFT', role: 'werewolf', team: 'WEREWOLF' })).toBe(
+      'Carol a quitté la partie et meurt. Son rôle était : Loup-garou.',
+    )
+    expect(text({ type: 'PLAYER_DIED', playerId: 'carol', cause: 'LEFT', role: 'werewolf' }, 'carol')).toBe(
+      'Tu as quitté la partie et meurs. Ton rôle était : Loup-garou.',
+    )
+  })
+
+  it('tells the outcome of the votes, not how many votes each player got', () => {
+    expect(text({ type: 'VOTE_RESULT', votes: { alice: 1, bob: 3 }, playerId: 'bob' })).toBe(
+      'Vote du jour 1 : Bob est désigné par le village.',
+    )
+    expect(text({ type: 'VOTE_RESULT', votes: { alice: 1, bob: 1 } })).toBe("Vote du jour 1 : égalité, personne n'est éliminé.")
+    expect(text({ type: 'VOTE_RESULT', votes: {} })).toBe("Vote du jour 1 : personne n'a voté, personne n'est éliminé.")
+  })
+
+  it('splits each announcement into a title and a detail, for the cards of the log', () => {
+    const death = describeLogEntry(game, entry({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'WEREWOLVES', role: 'villager' }), 'alice')
+    expect([death.title, death.detail, death.tone]).toEqual(['Bob a été dévoré par les loups-garous', 'Son rôle était : Villageois.', 'death'])
+    const vote = describeLogEntry(game, entry({ type: 'VOTE_RESULT', votes: { bob: 2 }, playerId: 'bob' }), 'alice')
+    expect([vote.title, vote.detail, vote.tone]).toEqual(['Vote du jour 1', 'Bob est désigné par le village.', 'vote'])
+    const tie = describeLogEntry(game, entry({ type: 'VOTE_RESULT', votes: { alice: 1, bob: 1 } }), 'alice')
+    expect(tie.detail).toBe("Égalité, personne n'est éliminé.")
+    expect(describeLogEntry(game, entry({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'VOTE' })).detail).toBeNull()
+  })
+
+  it('tells the end', () => {
+    expect(text({ type: 'GAME_ENDED', team: 'VILLAGER', players: ['alice', 'bob'] })).toBe(
+      'Les Villageois ont gagné ! Gagnants : Alice, Bob.',
+    )
+    expect(text({ type: 'GAME_INTERRUPTED', reason: 'core shut down' })).toBe('Partie interrompue : core shut down.')
+  })
+})
+
+describe('logSections', () => {
+  it('groups the entries by phase, the phase changes opening the sections', () => {
+    const log: GameLogEntry[] = [
+      entry({ type: 'GAME_STARTED' }),
+      entry({ type: 'VOTE_RESULT', votes: { bob: 2 }, playerId: 'bob' }),
+      entry({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'VOTE' }),
+      entry({ type: 'PHASE_CHANGED', phase: 'NIGHT', day: 1 }),
+      entry({ type: 'PHASE_CHANGED', phase: 'DAY', day: 2 }),
+    ]
+
+    const sections = logSections(log)
+
+    expect(sections.map((s) => [s.phase, s.day, s.entries.map((e) => e.type)])).toEqual([
+      ['DAY', 1, ['VOTE_RESULT', 'PLAYER_DIED']],
+      ['NIGHT', 1, []],
+      ['DAY', 2, []],
+    ])
+    expect(sections[0]!.at).toBe(at)
+    expect(logSections(undefined)).toEqual([])
+  })
+})
+
+describe('isAnnouncement', () => {
+  it('announces the deaths, a vote without elimination and the end, not the phases', () => {
+    expect(isAnnouncement(entry({ type: 'PLAYER_DIED' }))).toBe(true)
+    expect(isAnnouncement(entry({ type: 'VOTE_RESULT', votes: {} }))).toBe(true)
+    expect(isAnnouncement(entry({ type: 'VOTE_RESULT', votes: { bob: 2 }, playerId: 'bob' }))).toBe(false)
+    expect(isAnnouncement(entry({ type: 'GAME_ENDED' }))).toBe(true)
+    expect(isAnnouncement(entry({ type: 'PHASE_CHANGED' }))).toBe(false)
+  })
+})
+
+describe('formatTime', () => {
+  it('shows hours and minutes, nothing for an unknown date', () => {
+    expect(formatTime(at)).toMatch(/^\d\d:05$/)
+    expect(formatTime(null)).toBe('')
+    expect(formatTime('later')).toBe('')
+  })
+})
