@@ -2,14 +2,19 @@
 // The players of a game, the living first: name, role when known (the role of the dead is announced), place when
 // seen, when the dead died (and how, for the vote only), who voted today; the "Voter" buttons by day and the
 // werewolf's "Marquer" buttons at night, with the marks of the
-// pack (only given to the werewolves), the seer's "Sonder" and the bodyguard's "Protéger" buttons by day.
+// pack (only given to the werewolves), the seer's "Sonder" and the bodyguard's "Protéger" buttons by day, the
+// assassin's "Assassiner" at night, and the witch's "Ressusciter" on a corpse of her place. Where the corpse of a dead
+// player lies, while it does.
 import { computed, ref } from 'vue'
 import type { Game, GameRole, Player } from '../api/types'
 import PlayerToken from './PlayerToken.vue'
 import {
+  canAssassinate,
   canMark,
   canProtect,
+  canResurrect,
   canSee,
+  corpseOf,
   canVote,
   deathLabel,
   findPlayer,
@@ -35,22 +40,31 @@ const emit = defineEmits<{
   vote: [playerId: string]
   see: [playerId: string]
   protect: [playerId: string]
+  assassinate: [playerId: string]
+  resurrect: [playerId: string]
 }>()
 
 /** The player the viewer (a bodyguard) protects tonight, or today for the coming night. */
 const protectedId = computed(() => protectionOf(props.game, props.meId, props.game.day)?.playerId ?? null)
 
-/** The player whose mark waits for confirmation (a mark cannot be taken back). */
+type Confirmed = 'mark' | 'assassinate' | 'resurrect'
+
+/** The action waiting for confirmation, e.g. `mark:bob` (a mark, a murder, a resurrection cannot be taken back). */
 const confirming = ref<string | null>(null)
 
-function onMark(player: Player) {
-  if (confirming.value === player.id) {
+function confirmThen(action: Confirmed, player: Player) {
+  const key = `${action}:${player.id}`
+  if (confirming.value === key) {
     confirming.value = null
-    emit('mark', player.id)
+    if (action === 'mark') emit('mark', player.id)
+    else if (action === 'assassinate') emit('assassinate', player.id)
+    else emit('resurrect', player.id)
   } else {
-    confirming.value = player.id
+    confirming.value = key
   }
 }
+
+const isConfirming = (action: Confirmed, player: Player) => confirming.value === `${action}:${player.id}`
 
 /** Against whom the viewer voted today. */
 const myVote = () => findPlayer(props.game, props.meId)?.votedFor ?? null
@@ -61,7 +75,7 @@ const ordered = computed(() => {
     .filter((entry) => entry.type === 'PLAYER_DIED' && entry.playerId)
     .map((entry) => entry.playerId!)
   const deathRank = (id: string) => {
-    const rank = deaths.indexOf(id)
+    const rank = deaths.lastIndexOf(id)
     return rank < 0 ? deaths.length : rank
   }
   const living = props.game.players.filter((p) => p.alive)
@@ -93,6 +107,9 @@ function markedBy(player: Player): string | null {
           <span v-if="isHidden(player)" class="italic">lieu inconnu</span>
           <span v-else-if="player.alive">{{ player.position }}</span>
           <span v-else class="text-blood-400">mort<template v-if="deathLabel(game, player)"> · {{ deathLabel(game, player) }}</template></span>
+          <template v-if="!player.alive && corpseOf(game, player.id)">
+            · <span class="text-slate-300" data-test="corpse">💀 corps à {{ corpseOf(game, player.id)!.place }}</span>
+          </template>
           <template v-if="game.status === 'RUNNING' && game.phase === 'DAY' && player.alive && player.voted">
             · <span class="text-moon-300" data-test="voted">a voté</span>
           </template>
@@ -138,13 +155,35 @@ function markedBy(player: Player): string | null {
       <button
         v-if="canMark(game, meId, player, marks, roles)"
         class="px-3 py-1.5 text-xs"
-        :class="confirming === player.id ? 'btn-danger' : 'btn-ghost'"
+        :class="isConfirming('mark', player) ? 'btn-danger' : 'btn-ghost'"
         :disabled="busy"
         data-test="mark"
-        @click="onMark(player)"
+        @click="confirmThen('mark', player)"
         @blur="confirming = null"
       >
-        {{ confirming === player.id ? 'Confirmer ?' : 'Marquer' }}
+        {{ isConfirming('mark', player) ? 'Confirmer ?' : 'Marquer' }}
+      </button>
+      <button
+        v-if="canAssassinate(game, meId, player, roles)"
+        class="px-3 py-1.5 text-xs"
+        :class="isConfirming('assassinate', player) ? 'btn-danger' : 'btn-ghost'"
+        :disabled="busy"
+        data-test="assassinate"
+        @click="confirmThen('assassinate', player)"
+        @blur="confirming = null"
+      >
+        {{ isConfirming('assassinate', player) ? 'Confirmer ?' : '🗡️ Assassiner' }}
+      </button>
+      <button
+        v-if="canResurrect(game, meId, player, roles)"
+        class="px-3 py-1.5 text-xs"
+        :class="isConfirming('resurrect', player) ? 'btn-primary' : 'btn-ghost'"
+        :disabled="busy"
+        data-test="resurrect"
+        @click="confirmThen('resurrect', player)"
+        @blur="confirming = null"
+      >
+        {{ isConfirming('resurrect', player) ? 'Confirmer ?' : '✨ Ressusciter' }}
       </button>
     </li>
   </ul>

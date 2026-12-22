@@ -9,6 +9,7 @@ import { session } from '../auth/session'
 import { useLive } from '../composables/useLive'
 import { toast, toastError } from '../composables/useToast'
 import {
+  ASSASSINATE,
   findPlayer,
   formatCountdown,
   MARK,
@@ -17,6 +18,7 @@ import {
   phaseLabel,
   phaseLeftMs,
   PROTECT,
+  RESURRECT,
   roleLabel,
   SEE,
   teamColor,
@@ -204,6 +206,18 @@ async function protect(target: string) {
   }
 }
 
+async function assassinate(target: string) {
+  if (await act(() => api.useAbility(props.id, ASSASSINATE, target))) {
+    toast(`🗡️ Tu as assassiné ${findPlayer(game.value, target)?.name ?? target}.`)
+  }
+}
+
+async function resurrect(target: string) {
+  if (await act(() => api.useAbility(props.id, RESURRECT, target))) {
+    toast(`✨ Tu as ramené ${findPlayer(game.value, target)?.name ?? target} à la vie.`)
+  }
+}
+
 async function vote(target: string) {
   if (await act(() => api.useAbility(props.id, VOTE, target))) {
     toast(`Tu votes contre ${findPlayer(game.value, target)?.name ?? target}.`)
@@ -225,7 +239,8 @@ async function vote(target: string) {
       data-test="game-over"
     >
       <p class="font-display text-3xl" :class="teamColor(game.winningTeam)">
-        Les {{ teamLabel(game.winningTeam, true) }} ont gagné !
+        <template v-if="game.winningTeam === 'SOLO'">{{ iWon ? 'Tu as' : winnerNames + ' a' }} gagné seul !</template>
+        <template v-else>Les {{ teamLabel(game.winningTeam, true) }} ont gagné !</template>
       </p>
       <p class="mt-2 text-slate-300">
         {{ iWon ? 'Victoire ! 🌕' : me ? 'Défaite…' : '' }}
@@ -273,6 +288,8 @@ async function vote(target: string) {
           @mark="mark"
           @see="see"
           @protect="protect"
+          @assassinate="assassinate"
+          @resurrect="resurrect"
         />
         <p v-else class="p-8 text-center text-slate-400">Chargement de la carte…</p>
       </section>
@@ -306,12 +323,12 @@ async function vote(target: string) {
           </nav>
   
           <div ref="panel" class="min-h-0 flex-1 overflow-y-auto p-5" role="tabpanel">
-            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" @see="see" @protect="protect" />
+            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" @see="see" @protect="protect" @assassinate="assassinate" @resurrect="resurrect" />
             <div v-else-if="currentTab === 'players'" class="space-y-5">
               <RolesInPlay :game="game" :roles="roles" />
               <div>
                 <h2 class="label">Joueurs</h2>
-                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" @mark="mark" @vote="vote" @see="see" @protect="protect" />
+                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" @mark="mark" @vote="vote" @see="see" @protect="protect" @assassinate="assassinate" @resurrect="resurrect" />
               </div>
             </div>
             <GameLog v-else :game="game" :me-id="meId" />

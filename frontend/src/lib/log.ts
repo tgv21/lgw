@@ -63,6 +63,8 @@ export function describeLogEntry(game: Game | null | undefined, entry: GameLogEn
           return line('🐺', 'death', `${who} été dévoré par les loups-garous`, role)
         case 'VOTE':
           return line('⚖️', 'death', `${who} été éliminé par le village`, role)
+        case 'ASSASSIN':
+          return line('🗡️', 'death', `${who} été assassiné`, role)
         case 'ADMIN':
           return line('☠️', 'death', `${who} été tué par le meneur`, role)
         case 'LEFT':
@@ -92,8 +94,20 @@ export function describeLogEntry(game: Game | null | undefined, entry: GameLogEn
         : line('🤪', 'vote', `${nameOf(game, entry.playerId)} est l'idiot du village`,
           "Le village l'épargne, mais il ne pourra plus voter.")
     }
+    case 'PLAYER_REVIVED': {
+      // The witch is not named: only she knows who brought the player back.
+      const mine = entry.playerId === viewerId
+      const role = entry.role ? `${mine ? 'Ton' : 'Son'} rôle reste connu : ${roleLabel(entry.role)}.` : null
+      return mine
+        ? line('✨', 'info', 'Tu reviens à la vie', role)
+        : line('✨', 'info', `${nameOf(game, entry.playerId)} revient à la vie`, role)
+    }
     case 'GAME_ENDED': {
       const winners = (entry.players ?? []).map((id) => nameOf(game, id)).join(', ')
+      if (entry.team === 'SOLO') {
+        const alone = entry.players?.length === 1 && entry.players[0] === viewerId
+        return line('🏆', 'end', alone ? 'Tu as gagné seul !' : `${winners || '?'} a gagné seul !`)
+      }
       return line('🏆', 'end', `Les ${teamLabel(entry.team, true)} ont gagné !`, winners ? `Gagnants : ${winners}.` : null)
     }
     case 'GAME_INTERRUPTED':
@@ -130,7 +144,8 @@ export function logSections(log: GameLogEntry[] | null | undefined): LogSection[
 
 /**
  * Whether an entry is worth a notification when it arrives: deaths, a vote without elimination (the death of the
- * eliminated player, or the revelation of the idiot, tells it), the role seen by a chatty seer, the end. The phases
+ * eliminated player, or the revelation of the idiot, tells it), the role seen by a chatty seer, a player brought
+ * back to life, the end. The phases
  * already show on the screen.
  */
 export function isAnnouncement(entry: GameLogEntry): boolean {
@@ -138,6 +153,7 @@ export function isAnnouncement(entry: GameLogEntry): boolean {
     case 'PLAYER_DIED':
     case 'ROLE_ANNOUNCED':
     case 'IDIOT_REVEALED':
+    case 'PLAYER_REVIVED':
     case 'GAME_ENDED':
     case 'GAME_INTERRUPTED':
       return true

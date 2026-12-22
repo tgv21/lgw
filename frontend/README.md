@@ -53,7 +53,7 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    places show `?/capacity`, and the player list says "lieu inconnu"; the dead and the spectators see
    everyone. Hover a token to see the player's name.
    Click a place in dotted lines (linked to yours) to go there, then wait 20 s before the next move. A player
-   moves at most `speed` times per day and per night (2, Warwick 3; one more at night for the werewolves): the role panel tells it, and
+   moves at most `speed` times per day and per night (2, Warwick and the assassin 3; one more at night for the werewolves): the role panel tells it, and
    the line above the map counts the moves left this phase (`movesLeft`) and the wait (`nextMoveAt`). At
    night, a living werewolf marks players on the same place ("Marquer" in the player list, click twice to
    confirm; each player once, a mark cannot be taken back). The werewolves follow the marks of the pack
@@ -79,6 +79,18 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
      nightfall and after every move and death of the night.
    - **Idiot du village**: votes; the first time the village designates them, they survive: the log reveals them
      to everybody and they lose the vote ("révélé, ne vote plus" in the list).
+   - **Assassin**: plays alone (team `SOLO`, "Solitaire"): every solo player is a side of their own and wins
+     only as the last one alive ("X a gagné seul !"). At night, "🗡️ Assassiner" (two clicks) kills at once a
+     player on the same place, without a corpse; once per night, never two nights in a row (the panel says when
+     the next one is possible and lists the murders). The bodyguard does not protect from it.
+   - **Sorcière**: once per game, day or night, brings back to life a player whose corpse lies on her place
+     ("✨ Ressusciter" in the list or the panel, or a click on the corpse on the map; two clicks), if the place is
+     not full. The log announces the return to everybody, without naming her; the role of the revived player
+     stays known.
+
+   **Corpses**: a player who dies otherwise than by the vote or the assassin leaves a corpse where they died, for
+   one day (`corpses` of the game, shown to everybody): a 💀 on the rim of the place on the map, and "💀 corps
+   à …" in the player list. A corpse takes no room on its place.
 
    The "Rôles encore en jeu" card counts the living players of each role (without saying who),
    unless the lobby hid it. The roles are revealed at the end, with the winners.

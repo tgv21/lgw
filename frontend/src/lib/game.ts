@@ -1,7 +1,7 @@
 // What a player can do in a game, as shown by the interface. The backend and the core still decide:
 // these checks only avoid sending moves that would be refused.
 
-import type { Game, GameMap, GameRole, Phase, Player, PlayerSecrets, Protection, RoleSight, VoteResult } from '../api/types'
+import type { Corpse, Game, GameMap, GameRole, Phase, Player, PlayerSecrets, Protection, RoleSight, VoteResult } from '../api/types'
 
 /** Time between two moves of a player, whatever their speed, as enforced by the core. */
 export const MOVE_COOLDOWN_MS = 20000
@@ -38,7 +38,12 @@ export interface TeamInfo {
 export const TEAMS: Record<string, TeamInfo> = {
   VILLAGER: { label: 'Villageois', plural: 'Villageois', color: 'text-moon-300' },
   WEREWOLF: { label: 'Loup-garou', plural: 'Loups-garous', color: 'text-blood-400' },
+  /** Not a real team: every solo player plays alone, and wins alone. */
+  SOLO: { label: 'Solitaire', plural: 'Solitaires', color: 'text-violet-300' },
 }
+
+/** The solo team: each of its players is a side of their own. */
+export const SOLO = 'SOLO'
 
 /** Tailwind text color class of a team; empty when unknown. */
 export function teamColor(team: string | null | undefined): string {
@@ -69,6 +74,8 @@ export const ROLES: Record<string, RoleInfo> = {
   chatty_seer: { label: 'Voyante bavarde', plural: 'Voyantes bavardes', team: 'VILLAGER' },
   bodyguard: { label: 'Salvateur', plural: 'Salvateurs', team: 'VILLAGER' },
   warwick: { label: 'Warwick', plural: 'Warwicks', team: 'WEREWOLF' },
+  assassin: { label: 'Assassin', plural: 'Assassins', team: 'SOLO' },
+  witch: { label: 'Sorcière', plural: 'Sorcières', team: 'VILLAGER' },
 }
 
 export function roleLabel(role: string | null | undefined, plural = false): string {
@@ -108,6 +115,12 @@ export const PROTECT = 'PROTECT'
 /** Warwick's ability: at night, list the places where exactly one living player stands. */
 export const SPOT_LONERS = 'SPOT_LONERS'
 
+/** The assassin's ability: at night, kill at once a living player on the same place; never two nights in a row. */
+export const ASSASSINATE = 'ASSASSINATE'
+
+/** The witch's ability: once per game, bring back to life a player whose corpse lies on her place. */
+export const RESURRECT = 'RESURRECT'
+
 /** Passive ability of the chatty seer: every role seen is announced to everybody. */
 export const GOSSIP = 'GOSSIP'
 
@@ -123,6 +136,8 @@ const KNOWN_ABILITIES: Record<string, string[]> = {
   chatty_seer: [SEE, VOTE, GOSSIP],
   bodyguard: [PROTECT, VOTE],
   idiot: [VOTE, VILLAGE_IDIOT],
+  assassin: [ASSASSINATE, VOTE],
+  witch: [RESURRECT, VOTE],
 }
 
 /**
@@ -144,7 +159,13 @@ export function hasAbility(player: Player | null | undefined, ability: string, r
 /** What the viewer learnt with their abilities (sent to them only). */
 export function mySecrets(game: Game | null | undefined, viewerId: string | null | undefined): PlayerSecrets {
   const found = viewerId ? game?.secrets?.[viewerId] : undefined
-  return { seenRoles: found?.seenRoles ?? [], protections: found?.protections ?? [], loners: found?.loners ?? null }
+  return {
+    seenRoles: found?.seenRoles ?? [],
+    protections: found?.protections ?? [],
+    loners: found?.loners ?? null,
+    kills: found?.kills ?? [],
+    revivals: found?.revivals ?? [],
+  }
 }
 
 /**
@@ -213,6 +234,66 @@ export function canProtect(
   )
 }
 
+/** The corpse of `playerId`, if it still lies on the map. */
+export function corpseOf(game: Game | null | undefined, playerId: string | null | undefined): Corpse | null {
+  return game?.corpses?.find((corpse) => corpse.playerId === playerId) ?? null
+}
+
+/** The corpses lying on `place`. */
+export function corpsesOn(game: Game | null | undefined, place: string | null | undefined): Corpse[] {
+  return (game?.corpses ?? []).filter((corpse) => corpse.place === place)
+}
+
+/**
+ * Whether `assassinId` can kill `target` now (`ASSASSINATE`): at night, a living assassin who killed nobody tonight
+ * nor last night, another living player on the same place.
+ */
+export function canAssassinate(
+  game: Game | null | undefined,
+  assassinId: string | null | undefined,
+  target: Player | null | undefined,
+  roles?: GameRole[] | null,
+): boolean {
+  const assassin = findPlayer(game, assassinId)
+  if (!game) return false
+  const kills = mySecrets(game, assassinId).kills ?? []
+  return Boolean(
+    game.status === 'RUNNING' &&
+      game.phase === 'NIGHT' &&
+      assassin?.alive &&
+      hasAbility(assassin, ASSASSINATE, roles) &&
+      !kills.some((kill) => kill.day === game.day || kill.day === game.day - 1) &&
+      target?.alive &&
+      target.id !== assassinId &&
+      target.position &&
+      target.position === assassin.position,
+  )
+}
+
+/**
+ * Whether `witchId` can bring `dead` back to life now (`RESURRECT`): day or night, a living witch who never did,
+ * a dead player whose corpse lies on her place. Whether the place is full, the core decides.
+ */
+export function canResurrect(
+  game: Game | null | undefined,
+  witchId: string | null | undefined,
+  dead: Player | null | undefined,
+  roles?: GameRole[] | null,
+): boolean {
+  const witch = findPlayer(game, witchId)
+  const corpse = corpseOf(game, dead?.id)
+  return Boolean(
+    game?.status === 'RUNNING' &&
+      witch?.alive &&
+      hasAbility(witch, RESURRECT, roles) &&
+      !(mySecrets(game, witchId).revivals ?? []).length &&
+      dead &&
+      !dead.alive &&
+      corpse &&
+      corpse.place === witch.position,
+  )
+}
+
 /** Whether `playerId` can list the places where a single player stands now (`SPOT_LONERS`): a living Warwick, at night. */
 export function canSpotLoners(game: Game | null | undefined, playerId: string | null | undefined, roles?: GameRole[] | null): boolean {
   const player = findPlayer(game, playerId)
@@ -269,9 +350,10 @@ export function describeVoteResult(game: Game | null | undefined, result: VoteRe
  * le village"): the other causes are not told. `null` without details.
  */
 export function deathLabel(game: Game | null | undefined, player: Player): string | null {
-  const death = game?.log?.find((entry) => entry.type === 'PLAYER_DIED' && entry.playerId === player.id)
+  // The last death: a player brought back to life by the witch may die again.
+  const death = [...(game?.log ?? [])].reverse().find((entry) => entry.type === 'PLAYER_DIED' && entry.playerId === player.id)
   const moment = death ? phaseLabel(death.phase, death.day) : null
-  const cause = player.deathCause === 'VOTE' ? 'éliminé par le village' : null
+  const cause = player.deathCause === 'VOTE' ? 'éliminé par le village' : player.deathCause === 'ASSASSIN' ? 'assassiné' : null
   return [moment, cause].filter(Boolean).join(', ') || null
 }
 

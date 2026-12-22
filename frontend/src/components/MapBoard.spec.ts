@@ -278,4 +278,53 @@ describe('MapBoard', () => {
     expect(board.find('[data-place="barn"]').text()).toContain('1/2')
     expect(board.find('[data-place="chapel"]').text()).toContain('?/2')
   })
+
+  it('draws the corpses on their place, and lets the witch of that place bring one back with two clicks', async () => {
+    const withCorpse: Game = {
+      ...game,
+      players: [
+        { ...game.players[0]!, role: 'witch', team: 'VILLAGER' },
+        game.players[1]!,
+        { id: 'carol', name: 'Carol', role: 'villager', team: 'VILLAGER', alive: false, position: null },
+        { id: 'dan', name: 'Dan', role: 'villager', team: 'VILLAGER', alive: false, position: null },
+      ],
+      corpses: [
+        { playerId: 'carol', place: 'barn' },
+        { playerId: 'dan', place: 'chapel' },
+      ],
+    }
+    const board = mountBoard({ game: withCorpse })
+    expect(board.findAll('[data-corpse]')).toHaveLength(2)
+    expect(board.find('[data-corpse="dan"]').attributes('data-resurrectable')).toBe('false')
+    await board.find('[data-corpse="dan"]').trigger('click')
+    await board.find('[data-corpse="dan"]').trigger('click')
+    expect(board.emitted('resurrect')).toBeUndefined()
+
+    const carol = board.find('[data-corpse="carol"]')
+    expect(carol.attributes('data-resurrectable')).toBe('true')
+    expect(carol.find('title').text()).toContain('Corps de Carol')
+    await carol.trigger('click')
+    expect(board.emitted('resurrect')).toBeUndefined()
+    await carol.trigger('click')
+    expect(board.emitted('resurrect')).toEqual([['carol']])
+  })
+
+  it("offers the assassin's murder on the card at night, after a confirmation", async () => {
+    const night: Game = {
+      ...game,
+      phase: 'NIGHT',
+      players: [
+        { ...game.players[0]!, role: 'assassin', team: 'SOLO', position: 'chapel' },
+        game.players[1]!,
+      ],
+    }
+    const board = mountBoard({ game: night, movesLeft: 0 })
+    await board.find('[data-token="bob"]').trigger('mouseenter')
+    const kill = board.find('[data-test="token-assassinate"]')
+    expect(kill.text()).toBe('🗡️ Assassiner')
+    await kill.trigger('click')
+    expect(board.find('[data-test="token-assassinate"]').text()).toBe('Confirmer ?')
+    await board.find('[data-test="token-assassinate"]').trigger('click')
+    expect(board.emitted('assassinate')).toEqual([['bob']])
+  })
 })

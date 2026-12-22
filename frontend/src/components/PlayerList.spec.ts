@@ -185,4 +185,45 @@ describe('PlayerList', () => {
     const order = mount(PlayerList, { props: { game: g, meId: 'bob' } }).findAll('[data-player]').map((li) => li.attributes('data-player'))
     expect(order).toEqual(['bob', 'dave', 'carol', 'alice'])
   })
+
+  it('lets the assassin kill at night a player of their place, after a confirmation', async () => {
+    const night: Game = {
+      ...game,
+      phase: 'NIGHT',
+      players: [
+        { ...game.players[0]!, role: 'assassin', team: 'SOLO', position: 'well' },
+        game.players[1]!,
+        game.players[2]!,
+      ],
+    }
+    const list = mount(PlayerList, { props: { game: night, meId: 'alice' } })
+    const kill = list.find('[data-player="bob"] [data-test="assassinate"]')
+    expect(kill.text()).toBe('🗡️ Assassiner')
+    await kill.trigger('click')
+    expect(kill.text()).toBe('Confirmer ?')
+    expect(list.emitted('assassinate')).toBeUndefined()
+    await kill.trigger('click')
+    expect(list.emitted('assassinate')).toEqual([['bob']])
+
+    const lastNight: Game = { ...night, day: 3, secrets: { alice: { seenRoles: [], protections: [], loners: null, kills: [{ day: 2, playerId: 'carol' }] } } }
+    expect(mount(PlayerList, { props: { game: lastNight, meId: 'alice' } }).find('[data-test="assassinate"]').exists()).toBe(false)
+  })
+
+  it('shows where a corpse lies, and lets the witch bring the player back from her place', async () => {
+    const withCorpse: Game = {
+      ...game,
+      players: [{ ...game.players[0]!, role: 'witch', team: 'VILLAGER', position: 'well' }, game.players[1]!, game.players[2]!],
+      corpses: [{ playerId: 'carol', place: 'well' }],
+    }
+    const list = mount(PlayerList, { props: { game: withCorpse, meId: 'alice' } })
+    expect(list.find('[data-player="carol"] [data-test="corpse"]').text()).toBe('💀 corps à well')
+    const revive = list.find('[data-player="carol"] [data-test="resurrect"]')
+    await revive.trigger('click')
+    expect(list.emitted('resurrect')).toBeUndefined()
+    await revive.trigger('click')
+    expect(list.emitted('resurrect')).toEqual([['carol']])
+
+    const elsewhere: Game = { ...withCorpse, corpses: [{ playerId: 'carol', place: 'barn' }] }
+    expect(mount(PlayerList, { props: { game: elsewhere, meId: 'alice' } }).find('[data-test="resurrect"]').exists()).toBe(false)
+  })
 })

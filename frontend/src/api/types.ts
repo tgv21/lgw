@@ -155,19 +155,35 @@ export interface Loners {
   places: string[]
 }
 
+/** A use of an ability on a player: the day (or the night, numbered like its day) and the target. */
+export interface AbilityUse {
+  day: number
+  playerId: string
+}
+
 /** What a player learnt with their abilities, only shown to them while the game runs. */
 export interface PlayerSecrets {
   seenRoles: RoleSight[]
   protections: Protection[]
   /** Last answer during the current night; `null` if not asked since nightfall. */
   loners: Loners | null
+  /** The players the assassin killed (`ASSASSINATE`); `day` is the night. */
+  kills?: AbilityUse[]
+  /** The players the witch brought back to life (`RESURRECT`). */
+  revivals?: AbilityUse[]
+}
+
+/** A corpse on the map (public): a dead player leaves one where they died, for one day. */
+export interface Corpse {
+  playerId: string
+  place: string
 }
 
 /**
  * `WEREWOLVES`: the most marked player, killed at the end of the night. `LEFT`: the player joined another lobby
  * while alive in the game; their role is then announced to everybody.
  */
-export type DeathCause = 'ADMIN' | 'WEREWOLVES' | 'VOTE' | 'LEFT'
+export type DeathCause = 'ADMIN' | 'WEREWOLVES' | 'VOTE' | 'ASSASSIN' | 'LEFT'
 
 export type GameLogType =
   | 'GAME_STARTED'
@@ -176,6 +192,7 @@ export type GameLogType =
   | 'VOTE_RESULT'
   | 'ROLE_ANNOUNCED'
   | 'IDIOT_REVEALED'
+  | 'PLAYER_REVIVED'
   | 'GAME_ENDED'
   | 'GAME_INTERRUPTED'
 
@@ -205,7 +222,7 @@ export interface GameLogEntry {
   team?: string
   /** `VOTE_RESULT`: number of votes against each player who got some. */
   votes?: Record<string, number>
-  /** `GAME_ENDED`: the winners. */
+  /** `GAME_ENDED`: the winners (a single one when `team` is `SOLO`). */
   players?: string[]
   /** `GAME_INTERRUPTED`. */
   reason?: string
@@ -256,4 +273,6 @@ export interface Game {
   log?: GameLogEntry[]
   /** What each player learnt with their abilities; while the game runs, only the viewer's own entry. */
   secrets?: Record<string, PlayerSecrets>
+  /** The corpses lying on the map, for everybody. */
+  corpses?: Corpse[]
 }

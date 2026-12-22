@@ -62,4 +62,48 @@ describe('RolePanel', () => {
     const alone: Game = { ...spotted, players: [{ ...spotted.players[0]!, position: 'mill' }, ...spotted.players.slice(1)] }
     expect(mount(RolePanel, { props: { game: alone, meId: 'sam' } }).find('[data-test="loners"]').text()).toContain("Personne n'est seul")
   })
+
+  it('tells a solo player to stay the last alive, and lets the assassin kill from the panel at night', async () => {
+    const night: Game = {
+      ...game,
+      phase: 'NIGHT',
+      day: 2,
+      players: [
+        { ...game.players[0]!, role: 'assassin', team: 'SOLO' },
+        { ...game.players[1]!, position: 'square' },
+        game.players[2]!,
+      ],
+    }
+    const panel = mount(RolePanel, { props: { game: night, meId: 'sam' } })
+    expect(panel.find('[data-test="my-role"]').text()).toContain('sois le dernier en vie')
+    expect(panel.findAll('[data-test="assassinate-form"] option').map((o) => o.text())).toEqual(['Choisir un joueur…', 'Bob'])
+    await panel.find('[data-test="assassinate-form"] select').setValue('bob')
+    await panel.find('[data-test="assassinate-form"]').trigger('submit')
+    expect(panel.emitted('assassinate')).toBeUndefined()
+    await panel.find('[data-test="assassinate-form"]').trigger('submit')
+    expect(panel.emitted('assassinate')).toEqual([['bob']])
+
+    const rested: Game = { ...night, day: 3, secrets: { sam: { seenRoles: [], protections: [], loners: null, kills: [{ day: 2, playerId: 'dan' }] } } }
+    const after = mount(RolePanel, { props: { game: rested, meId: 'sam' } })
+    expect(after.find('[data-test="killed-last-night"]').exists()).toBe(true)
+    expect(after.find('[data-test="kills"]').text()).toContain('Nuit 2 : Dan')
+  })
+
+  it('lets the witch bring back a corpse of her place once', async () => {
+    const witch: Game = {
+      ...game,
+      players: [{ ...game.players[0]!, role: 'witch' }, ...game.players.slice(1)],
+      corpses: [{ playerId: 'dan', place: 'square' }],
+    }
+    const panel = mount(RolePanel, { props: { game: witch, meId: 'sam' } })
+    await panel.find('[data-test="resurrect-form"] select').setValue('dan')
+    await panel.find('[data-test="resurrect-form"]').trigger('submit')
+    await panel.find('[data-test="resurrect-form"]').trigger('submit')
+    expect(panel.emitted('resurrect')).toEqual([['dan']])
+
+    const used: Game = { ...witch, secrets: { sam: { seenRoles: [], protections: [], loners: null, revivals: [{ day: 1, playerId: 'bob' }] } } }
+    const done = mount(RolePanel, { props: { game: used, meId: 'sam' } })
+    expect(done.find('[data-test="resurrect-form"]').exists()).toBe(false)
+    expect(done.find('[data-test="revival"]').text()).toContain('tu as ramené Bob à la vie')
+  })
 })
