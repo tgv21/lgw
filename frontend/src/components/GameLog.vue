@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// The log of a game: what the narrator announced to everybody (phases, votes, deaths, end), by phase,
-// oldest first: the latest announcements come at the bottom (the panel scrolls down to them).
+// The log of a game: what the narrator announced to everybody (phases, votes, deaths, end), and what only the viewer
+// was told (🔒 secret), by phase, oldest first: the latest announcements come at the bottom (the panel scrolls down
+// to them).
 import { computed } from 'vue'
 import type { Game } from '../api/types'
 import { phaseLabel } from '../lib/game'
@@ -49,6 +50,7 @@ const cards: Record<LogTone, { box: string; title: string }> = {
             class="w-full rounded-xl border px-3 py-2.5"
             :class="cards[line.tone].box"
             :data-tone="line.tone"
+            :data-secret="line.secret ? 'true' : undefined"
             data-test="log-entry"
           >
             <div class="flex items-start gap-2">
@@ -57,6 +59,7 @@ const cards: Record<LogTone, { box: string; title: string }> = {
               <span class="shrink-0 pt-0.5 text-xs text-slate-500 tabular-nums">{{ line.time }}</span>
             </div>
             <p v-if="line.detail" class="mt-1 pl-6 text-sm text-slate-300" data-test="log-detail">{{ line.detail }}</p>
+            <p v-if="line.secret" class="mt-1 pl-6 text-xs italic text-slate-500" data-test="log-secret">🔒 Secret : le village n'a pas été prévenu.</p>
           </li>
         </ul>
         <p v-else class="mt-3 text-center text-xs italic text-slate-500">Rien à signaler pour l'instant.</p>

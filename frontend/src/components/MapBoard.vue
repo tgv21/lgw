@@ -6,21 +6,32 @@
 //
 // Hovering a player's token opens their card: name, role when known, vote and marks, and the actions the viewer
 // can take on them now ("Voter" by day, "Marquer" at night for a werewolf, confirmed since a mark is final, "Sonder"
-// for a seer and "Protéger" for the bodyguard by day). The
+// for a seer and "Protéger" for the bodyguard by day, "Assassiner" at night for the assassin, confirmed too). The
 // card stays open while the mouse goes onto it. Until it is locked, the mouse goes through it: passing over a
 // token hidden by the card opens that player's card. Clicking the card or the token locks it (gold border, also
 // for touch screens); clicking anywhere else unlocks and closes it.
 //
 // At night, Warwick sees the places where a single player stands (his flair, kept up to date by the backend): a red
 // pulsing ring and a "seul" badge, even on the places where he does not see who it is.
+//
+// The corpses the viewer found (those of their place, not reported yet) lie on the rim of the place, bottom left: a
+// skull per dead player. Clicking one opens its menu: "Signaler" announces the death to everybody, and the witch may
+// "Ressusciter" the player instead.
+//
+// A place next to the viewer's that is full (the backend says it, without saying who is there) has a red border and
+// "plein": nobody can go there.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { Game, GameMap, GameRole, MapNode, Player } from '../api/types'
 import { layoutGraph } from '../lib/layout'
 import {
+  canAssassinate,
   canMark,
   canMoveTo,
   canProtect,
+  canReport,
+  canResurrect,
   canSee,
+  corpsesOn,
   canVote,
   initials,
   type MarksByTarget,
@@ -55,6 +66,9 @@ const emit = defineEmits<{
   mark: [playerId: string]
   see: [playerId: string]
   protect: [playerId: string]
+  assassinate: [playerId: string]
+  resurrect: [playerId: string]
+  report: [playerId: string]
 }>()
 
 const WIDTH = 1000
@@ -76,6 +90,19 @@ interface Place extends MapNode {
   lonely: boolean
 }
 
+/** A corpse drawn on the rim of its place. */
+interface CorpseMark {
+  playerId: string
+  name: string
+  place: string
+  x: number
+  y: number
+  /** Whether the viewer (the witch) can bring the player back to life now. */
+  resurrectable: boolean
+  /** Whether the viewer can report it now (alive, on its place). */
+  reportable: boolean
+}
+
 interface Token {
   player: Player
   place: Place
@@ -95,6 +122,8 @@ interface Token {
   /** Whether the viewer (a seer) can see their role, or (the bodyguard) protect them, now. */
   seeable: boolean
   protectable: boolean
+  /** Whether the viewer (the assassin) can kill them now. */
+  assassinable: boolean
   /** Whether the viewer (the bodyguard) protects them for this night, or the coming one. */
   guarded: boolean
 }
@@ -150,7 +179,8 @@ const places = computed<Place[]>(() =>
       r: radius(node),
       here,
       known,
-      full: known && here.length >= node.capacity,
+      // Around the viewer, the backend says which places are full, without saying who is there.
+      full: (known && here.length >= node.capacity) || Boolean(props.game.fullPlaces?.includes(node.name)),
       mine: Boolean(me.value?.alive && me.value.position === node.name),
       reachable: myNeighbours.value.has(node.name),
       move: canMoveTo(props.map, props.game, props.meId, node.name, props.cooldownLeft),
@@ -197,11 +227,68 @@ const tokens = computed<Token[]>(() =>
         markable: canMark(props.game, props.meId, player, props.marks, props.roles),
         seeable: canSee(props.game, props.meId, player, props.roles),
         protectable: canProtect(props.game, props.meId, player, props.roles),
+        assassinable: canAssassinate(props.game, props.meId, player, props.roles),
         guarded: props.game.status === 'RUNNING' && guardedId.value === player.id,
       }
     })
   }),
 )
+
+/** Radius of a corpse's mark. */
+const CORPSE_R = 11
+
+/** The corpses, on the bottom-left rim of their place, one after the other along the circle. */
+const corpseMarks = computed<CorpseMark[]>(() =>
+  places.value.flatMap((place) =>
+    corpsesOn(props.game, place.name).map((corpse, i) => {
+      const angle = ((135 + i * 20) * Math.PI) / 180
+      const player = props.game.players.find((p) => p.id === corpse.playerId)
+      return {
+        playerId: corpse.playerId,
+        name: player?.name || corpse.playerId,
+        place: place.name,
+        x: place.x + place.r * Math.cos(angle),
+        y: place.y + place.r * Math.sin(angle),
+        resurrectable: canResurrect(props.game, props.meId, player, props.roles),
+        reportable: canReport(props.game, props.meId, corpse),
+      }
+    }),
+  ),
+)
+
+/** The corpse whose menu is open. */
+const openCorpseId = ref<string | null>(null)
+const openCorpse = computed(() => corpseMarks.value.find((c) => c.playerId === openCorpseId.value) ?? null)
+const corpseCard = ref<HTMLElement | null>(null)
+
+/** Whether the viewer can do something with the corpse now. */
+const usable = (corpse: CorpseMark) => corpse.reportable || corpse.resurrectable
+
+function onCorpseClick(corpse: CorpseMark) {
+  if (!usable(corpse)) return
+  openCorpseId.value = openCorpseId.value === corpse.playerId ? null : corpse.playerId
+}
+
+function onCorpseAction(action: 'report' | 'resurrect', corpse: CorpseMark) {
+  openCorpseId.value = null
+  if (action === 'report') emit('report', corpse.playerId)
+  else emit('resurrect', corpse.playerId)
+}
+
+function corpseTitle(corpse: CorpseMark): string {
+  return usable(corpse) ? `Corps de ${corpse.name} · cliquer pour agir` : `Corps de ${corpse.name}`
+}
+
+const corpseCardStyle = computed(() => {
+  const corpse = openCorpse.value
+  if (!corpse) return undefined
+  return { left: `${(corpse.x / WIDTH) * 100}%`, top: `${((corpse.y + CORPSE_R + 6) / HEIGHT) * 100}%` }
+})
+
+// The menu of a corpse that is gone (reported, brought back, or out of sight) closes.
+watch(openCorpse, (corpse) => {
+  if (!corpse && openCorpseId.value) openCorpseId.value = null
+})
 
 // --- Card of the hovered player ---
 
@@ -210,7 +297,7 @@ const root = ref<HTMLElement | null>(null)
 const hoveredId = ref<string | null>(null)
 /** Whether the card was opened by a click: it then stays open until a click elsewhere. */
 const pinned = ref(false)
-/** The player whose mark waits for confirmation (a mark cannot be taken back). */
+/** The action waiting for confirmation, e.g. `mark:bob` (a mark or a murder cannot be taken back). */
 const confirming = ref<string | null>(null)
 const hovered = computed(() => tokens.value.find((t) => t.player.id === hoveredId.value) ?? null)
 
@@ -281,8 +368,12 @@ watch(hovered, (token) => {
 const card = ref<HTMLElement | null>(null)
 /** A click anywhere but on the card or a token unlocks (and closes) the card. */
 function onDocumentPointerDown(event: PointerEvent) {
-  if (!pinned.value) return
   const target = event.target as Element | null
+  // A click elsewhere closes the menu of a corpse.
+  if (openCorpseId.value && !corpseCard.value?.contains(target) && !target?.closest?.('[data-corpse]')) {
+    openCorpseId.value = null
+  }
+  if (!pinned.value) return
   if (card.value?.contains(target)) return
   if (target?.closest?.('[data-token]') && root.value?.contains(target)) return
   close()
@@ -313,19 +404,23 @@ function onVote(token: Token) {
   emit('vote', token.player.id)
 }
 
-function onMark(token: Token) {
-  if (confirming.value === token.player.id) {
+function confirmThen(action: 'mark' | 'assassinate', token: Token) {
+  const key = `${action}:${token.player.id}`
+  if (confirming.value === key) {
     confirming.value = null
-    emit('mark', token.player.id)
+    if (action === 'mark') emit('mark', token.player.id)
+    else emit('assassinate', token.player.id)
   } else {
-    confirming.value = token.player.id
+    confirming.value = key
     pin()
   }
 }
 
-/** Whether the viewer can act on the player now (vote, mark, see, protect). */
+const isConfirming = (action: 'mark' | 'assassinate', token: Token) => confirming.value === `${action}:${token.player.id}`
+
+/** Whether the viewer can act on the player now (vote, mark, see, protect, assassinate). */
 function acts(token: Token): boolean {
-  return token.votable || token.markable || token.seeable || token.protectable
+  return token.votable || token.markable || token.seeable || token.protectable || token.assassinable
 }
 
 function tokenCursor(token: Token): string {
@@ -343,7 +438,8 @@ function placeTitle(place: Place): string {
         ? ` · ${place.move.reason}`
         : ''
   const flair = place.lonely ? ' · un joueur seul (ton flair)' : ''
-  return `${place.name} — ${count}${flair}${hint}`
+  const full = place.full && !place.known ? ' · plein' : ''
+  return `${place.name} — ${count}${full}${flair}${hint}`
 }
 
 function onPlaceClick(place: Place) {
@@ -426,7 +522,7 @@ function onPlaceClick(place: Place) {
           text-anchor="middle"
           :class="place.full ? 'fill-blood-400' : 'fill-slate-400'"
           class="text-[15px] font-semibold"
-        >{{ place.known ? place.here.length : '?' }}/{{ place.capacity }}</text>
+        >{{ place.known ? `${place.here.length}/${place.capacity}` : place.full ? 'plein' : `?/${place.capacity}` }}</text>
         <!-- On the player's place: moves left this phase (gold), or why they cannot move now (dark). -->
         <g v-if="place.mine && moveBadge" class="pointer-events-none" data-test="move-badge" :data-waiting="moveBadge.waiting">
           <rect
@@ -442,6 +538,29 @@ function onPlaceClick(place: Place) {
             class="text-[14px] font-bold tabular-nums"
           >{{ moveBadge.waiting && moveBadge.text !== '0' ? '⏳' : '👣' }} {{ moveBadge.text }}</text>
         </g>
+      </g>
+
+      <!-- Corpses found on the viewer's place; clicking one opens its menu. -->
+      <g
+        v-for="corpse in corpseMarks"
+        :key="`corpse-${corpse.playerId}`"
+        :data-corpse="corpse.playerId"
+        :data-usable="usable(corpse)"
+        :class="usable(corpse) && !busy ? 'cursor-pointer' : 'cursor-default'"
+        @click.stop="onCorpseClick(corpse)"
+      >
+        <title>{{ corpseTitle(corpse) }}</title>
+        <circle
+          v-if="usable(corpse)"
+          :cx="corpse.x" :cy="corpse.y" :r="CORPSE_R + 5"
+          fill="none"
+          :stroke="openCorpseId === corpse.playerId ? '#f5c46b' : '#c4b5fd'"
+          :stroke-width="openCorpseId === corpse.playerId ? 3 : 2"
+          :stroke-dasharray="openCorpseId === corpse.playerId ? undefined : '4 4'"
+          :class="openCorpseId === corpse.playerId ? '' : 'animate-pulse'"
+        />
+        <circle :cx="corpse.x" :cy="corpse.y" :r="CORPSE_R" fill="#1b2342" stroke="#070a14" stroke-width="2" />
+        <text :x="corpse.x" :y="corpse.y + 4.5" text-anchor="middle" class="pointer-events-none text-[13px]">💀</text>
       </g>
 
       <!-- Tokens above the places, outside their group: hovering one opens the player's card only. -->
@@ -460,7 +579,7 @@ function onPlaceClick(place: Place) {
           v-if="hoveredId === token.player.id || acts(token)"
           :cx="token.x" :cy="token.y" :r="TOKEN_R + 5"
           fill="none"
-          :stroke="token.markable ? '#f26d6d' : token.seeable ? '#a5b4fc' : token.protectable ? '#6ee7b7' : '#fbe2a8'"
+          :stroke="token.markable ? '#f26d6d' : token.assassinable ? '#c4b5fd' : token.seeable ? '#a5b4fc' : token.protectable ? '#6ee7b7' : '#fbe2a8'"
           :stroke-width="hoveredId === token.player.id ? 3 : 1.5"
           :stroke-opacity="hoveredId === token.player.id ? 1 : 0.5"
           :stroke-dasharray="hoveredId === token.player.id ? undefined : '4 4'"
@@ -506,6 +625,40 @@ function onPlaceClick(place: Place) {
       </g>
     </svg>
 
+    <!-- Menu of a corpse: report it, or (the witch) bring the player back. -->
+    <div
+      v-if="openCorpse"
+      ref="corpseCard"
+      role="dialog"
+      :aria-label="`Corps de ${openCorpse.name}`"
+      data-test="corpse-menu"
+      class="absolute z-20 -translate-x-1/2 rounded-xl border border-violet-400/60 bg-night-950/95 px-3 py-2 text-sm shadow-lg shadow-black/40 backdrop-blur"
+      :style="corpseCardStyle"
+    >
+      <p class="whitespace-nowrap font-semibold text-slate-100">💀 Corps de {{ openCorpse.name }}</p>
+      <p class="mt-0.5 whitespace-nowrap text-xs text-slate-400">Personne n'a encore signalé sa mort.</p>
+      <div class="mt-2 flex gap-2">
+        <button
+          v-if="openCorpse.reportable"
+          class="btn-ghost whitespace-nowrap px-3 py-1 text-xs"
+          :disabled="busy"
+          data-test="corpse-report"
+          @click.stop="onCorpseAction('report', openCorpse)"
+        >
+          📢 Signaler
+        </button>
+        <button
+          v-if="openCorpse.resurrectable"
+          class="btn-ghost whitespace-nowrap px-3 py-1 text-xs"
+          :disabled="busy"
+          data-test="corpse-resurrect"
+          @click.stop="onCorpseAction('resurrect', openCorpse)"
+        >
+          ✨ Ressusciter
+        </button>
+      </div>
+    </div>
+
     <div
       v-if="hovered"
       role="dialog"
@@ -545,12 +698,22 @@ function onPlaceClick(place: Place) {
         <button
           v-if="hovered.markable"
           class="px-3 py-1 text-xs"
-          :class="confirming === hovered.player.id ? 'btn-danger' : 'btn-ghost'"
+          :class="isConfirming('mark', hovered) ? 'btn-danger' : 'btn-ghost'"
           :disabled="busy"
           data-test="token-mark"
-          @click.stop="onMark(hovered)"
+          @click.stop="confirmThen('mark', hovered)"
         >
-          {{ confirming === hovered.player.id ? 'Confirmer ?' : 'Marquer' }}
+          {{ isConfirming('mark', hovered) ? 'Confirmer ?' : 'Marquer' }}
+        </button>
+        <button
+          v-if="hovered.assassinable"
+          class="whitespace-nowrap px-3 py-1 text-xs"
+          :class="isConfirming('assassinate', hovered) ? 'btn-danger' : 'btn-ghost'"
+          :disabled="busy"
+          data-test="token-assassinate"
+          @click.stop="confirmThen('assassinate', hovered)"
+        >
+          {{ isConfirming('assassinate', hovered) ? 'Confirmer ?' : '🗡️ Assassiner' }}
         </button>
         <button
           v-if="hovered.seeable"

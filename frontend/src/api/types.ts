@@ -155,19 +155,35 @@ export interface Loners {
   places: string[]
 }
 
+/** A use of an ability on a player: the day (or the night, numbered like its day) and the target. */
+export interface AbilityUse {
+  day: number
+  playerId: string
+}
+
 /** What a player learnt with their abilities, only shown to them while the game runs. */
 export interface PlayerSecrets {
   seenRoles: RoleSight[]
   protections: Protection[]
   /** Last answer during the current night; `null` if not asked since nightfall. */
   loners: Loners | null
+  /** The players the assassin killed (`ASSASSINATE`); `day` is the night. */
+  kills?: AbilityUse[]
+  /** The players the witch brought back to life (`RESURRECT`). */
+  revivals?: AbilityUse[]
+}
+
+/** A corpse on the map, not reported yet: the werewolves' victim leaves one where they died, for one day. */
+export interface Corpse {
+  playerId: string
+  place: string
 }
 
 /**
  * `WEREWOLVES`: the most marked player, killed at the end of the night. `LEFT`: the player joined another lobby
  * while alive in the game; their role is then announced to everybody.
  */
-export type DeathCause = 'ADMIN' | 'WEREWOLVES' | 'VOTE' | 'LEFT'
+export type DeathCause = 'ADMIN' | 'WEREWOLVES' | 'VOTE' | 'ASSASSIN' | 'LEFT'
 
 export type GameLogType =
   | 'GAME_STARTED'
@@ -176,6 +192,7 @@ export type GameLogType =
   | 'VOTE_RESULT'
   | 'ROLE_ANNOUNCED'
   | 'IDIOT_REVEALED'
+  | 'PLAYER_REVIVED'
   | 'GAME_ENDED'
   | 'GAME_INTERRUPTED'
 
@@ -205,10 +222,17 @@ export interface GameLogEntry {
   team?: string
   /** `VOTE_RESULT`: number of votes against each player who got some. */
   votes?: Record<string, number>
-  /** `GAME_ENDED`: the winners. */
+  /** `GAME_ENDED`: the winners (a single one when `team` is `SOLO`). */
   players?: string[]
   /** `GAME_INTERRUPTED`. */
   reason?: string
+  /** `PLAYER_DIED`: who reported the corpse, which announced the death. */
+  reporterId?: string
+  /**
+   * A secret entry, only told to some players: a death by the werewolves (the victim and the pack) or the assassin
+   * (the victim and the assassin), without the role; a resurrection (the witch and the revived player).
+   */
+  secret?: boolean
 }
 
 /** The marks of the werewolves during the current night (`GET /api/games/{id}/marks`, werewolves only). */
@@ -256,4 +280,10 @@ export interface Game {
   log?: GameLogEntry[]
   /** What each player learnt with their abilities; while the game runs, only the viewer's own entry. */
   secrets?: Record<string, PlayerSecrets>
+  /** The corpses not reported yet; while the game runs, a living player only sees those of their place. */
+  corpses?: Corpse[]
+  /** The full places; while the game runs, a living player only learns it for the places next to theirs. */
+  fullPlaces?: string[]
+  /** Grows with every change: of two states of the game, the one with the higher revision is the latest. */
+  revision?: number
 }

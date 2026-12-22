@@ -278,4 +278,66 @@ describe('MapBoard', () => {
     expect(board.find('[data-place="barn"]').text()).toContain('1/2')
     expect(board.find('[data-place="chapel"]').text()).toContain('?/2')
   })
+
+  it('opens the menu of a corpse of the place: report it, or bring the player back for the witch', async () => {
+    const withCorpse: Game = {
+      ...game,
+      players: [
+        { ...game.players[0]!, role: 'witch', team: 'VILLAGER' },
+        game.players[1]!,
+        { id: 'carol', name: 'Carol', role: null, team: null, alive: false, position: null },
+      ],
+      corpses: [{ playerId: 'carol', place: 'barn' }],
+    }
+    const board = mountBoard({ game: withCorpse })
+    expect(board.find('[data-test="corpse-menu"]').exists()).toBe(false)
+    await board.find('[data-corpse="carol"]').trigger('click')
+    const menu = board.find('[data-test="corpse-menu"]')
+    expect(menu.text()).toContain('Corps de Carol')
+
+    await menu.find('[data-test="corpse-resurrect"]').trigger('click')
+    expect(board.emitted('resurrect')).toEqual([['carol']])
+    expect(board.find('[data-test="corpse-menu"]').exists()).toBe(false)
+
+    await board.find('[data-corpse="carol"]').trigger('click')
+    await board.find('[data-test="corpse-report"]').trigger('click')
+    expect(board.emitted('report')).toEqual([['carol']])
+
+    // A villager can only report it.
+    const villager: Game = { ...withCorpse, players: [{ ...withCorpse.players[0]!, role: 'villager' }, ...withCorpse.players.slice(1)] }
+    const other = mountBoard({ game: villager })
+    await other.find('[data-corpse="carol"]').trigger('click')
+    expect(other.find('[data-test="corpse-report"]').exists()).toBe(true)
+    expect(other.find('[data-test="corpse-resurrect"]').exists()).toBe(false)
+  })
+
+  it('shows a full place next to the player, without saying who is there, and does not go there', async () => {
+    const full: Game = { ...game, fullPlaces: ['well'] }
+    const board = mountBoard({ game: full, movesLeft: 2 })
+    const well = board.find('[data-place="well"]')
+    expect(well.text()).toContain('plein')
+    expect(well.find('title').text()).toContain('plein')
+    expect(well.find('circle').attributes('stroke')).toBe('#b32626')
+    await well.trigger('click')
+    expect(board.emitted('move')).toBeUndefined()
+  })
+
+  it("offers the assassin's murder on the card at night, after a confirmation", async () => {
+    const night: Game = {
+      ...game,
+      phase: 'NIGHT',
+      players: [
+        { ...game.players[0]!, role: 'assassin', team: 'SOLO', position: 'chapel' },
+        game.players[1]!,
+      ],
+    }
+    const board = mountBoard({ game: night, movesLeft: 0 })
+    await board.find('[data-token="bob"]').trigger('mouseenter')
+    const kill = board.find('[data-test="token-assassinate"]')
+    expect(kill.text()).toBe('🗡️ Assassiner')
+    await kill.trigger('click')
+    expect(board.find('[data-test="token-assassinate"]').text()).toBe('Confirmer ?')
+    await board.find('[data-test="token-assassinate"]').trigger('click')
+    expect(board.emitted('assassinate')).toEqual([['bob']])
+  })
 })

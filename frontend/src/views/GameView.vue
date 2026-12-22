@@ -9,14 +9,17 @@ import { session } from '../auth/session'
 import { useLive } from '../composables/useLive'
 import { toast, toastError } from '../composables/useToast'
 import {
+  ASSASSINATE,
   findPlayer,
   formatCountdown,
+  isNewer,
   MARK,
   type MarksByTarget,
   moveCooldownLeftMs,
   phaseLabel,
   phaseLeftMs,
   PROTECT,
+  RESURRECT,
   roleLabel,
   SEE,
   teamColor,
@@ -45,10 +48,18 @@ const { error } = useLive<Game>({
   path: () => api.gameEvents(props.id),
   load: () => api.game(props.id),
   onData: (data) => {
-    game.value = data
+    show(data)
     loadMap()
   },
 })
+
+/**
+ * Shows a state of the game, unless it is older than the one shown: the answer to an action may arrive after a newer
+ * live update (e.g. Warwick's flair, counted again right after his move).
+ */
+function show(data: Game) {
+  if (isNewer(game.value, data)) game.value = data
+}
 
 /** The map is read once, with the first state of the game. */
 let mapRequested = false
@@ -168,7 +179,7 @@ watch(
 async function act(action: () => Promise<Game>): Promise<boolean> {
   busy.value = true
   try {
-    game.value = await action()
+    show(await action())
     return true
   } catch (e) {
     toastError(e)
@@ -204,6 +215,19 @@ async function protect(target: string) {
   }
 }
 
+// The murder and the resurrection are told by the (secret) entry of the log, which pops up like the others.
+async function assassinate(target: string) {
+  await act(() => api.useAbility(props.id, ASSASSINATE, target))
+}
+
+async function resurrect(target: string) {
+  await act(() => api.useAbility(props.id, RESURRECT, target))
+}
+
+async function report(corpse: string) {
+  await act(() => api.report(props.id, corpse))
+}
+
 async function vote(target: string) {
   if (await act(() => api.useAbility(props.id, VOTE, target))) {
     toast(`Tu votes contre ${findPlayer(game.value, target)?.name ?? target}.`)
@@ -225,7 +249,8 @@ async function vote(target: string) {
       data-test="game-over"
     >
       <p class="font-display text-3xl" :class="teamColor(game.winningTeam)">
-        Les {{ teamLabel(game.winningTeam, true) }} ont gagné !
+        <template v-if="game.winningTeam === 'SOLO'">{{ iWon ? 'Tu as' : winnerNames + ' a' }} gagné seul !</template>
+        <template v-else>Les {{ teamLabel(game.winningTeam, true) }} ont gagné !</template>
       </p>
       <p class="mt-2 text-slate-300">
         {{ iWon ? 'Victoire ! 🌕' : me ? 'Défaite…' : '' }}
@@ -273,6 +298,9 @@ async function vote(target: string) {
           @mark="mark"
           @see="see"
           @protect="protect"
+          @assassinate="assassinate"
+          @resurrect="resurrect"
+          @report="report"
         />
         <p v-else class="p-8 text-center text-slate-400">Chargement de la carte…</p>
       </section>
@@ -306,12 +334,12 @@ async function vote(target: string) {
           </nav>
   
           <div ref="panel" class="min-h-0 flex-1 overflow-y-auto p-5" role="tabpanel">
-            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" @see="see" @protect="protect" />
+            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" @see="see" @protect="protect" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
             <div v-else-if="currentTab === 'players'" class="space-y-5">
               <RolesInPlay :game="game" :roles="roles" />
               <div>
                 <h2 class="label">Joueurs</h2>
-                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" @mark="mark" @vote="vote" @see="see" @protect="protect" />
+                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" @mark="mark" @vote="vote" @see="see" @protect="protect" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
               </div>
             </div>
             <GameLog v-else :game="game" :me-id="meId" />

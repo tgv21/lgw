@@ -1,11 +1,17 @@
 <script setup lang="ts">
 // What the viewer needs to play: their role and goal, where they are, and what to do now (the vote by day, the
 // marks of the pack at night for a werewolf, the vision of a seer, the protection of the bodyguard, the loners
-// spotted by Warwick). A spectator is told so.
+// spotted by Warwick, the murders of the assassin, the resurrection of the witch, the corpses found on their place,
+// to report). A spectator is told so.
 import { computed, ref, watch } from 'vue'
 import type { Game, GameRole } from '../api/types'
 import {
+  ASSASSINATE,
+  canAssassinate,
   canProtect,
+  canReport,
+  canResurrect,
+  corpsesOn,
   canSee,
   findPlayer,
   FIRST_VOTE_DAY,
@@ -20,6 +26,7 @@ import {
   NIGHT_SPEED,
   PROTECT,
   protectionOf,
+  RESURRECT,
   roleColor,
   roleHasAbility,
   roleLabel,
@@ -41,7 +48,13 @@ const props = withDefaults(
   }>(),
   { meId: null, roles: null, marks: null, busy: false },
 )
-const emit = defineEmits<{ see: [playerId: string]; protect: [playerId: string] }>()
+const emit = defineEmits<{
+  see: [playerId: string]
+  protect: [playerId: string]
+  assassinate: [playerId: string]
+  resurrect: [playerId: string]
+  report: [playerId: string]
+}>()
 
 /** Who the seer may see, and the bodyguard protect, now (the same rules as the buttons of the list and the map). */
 const seeTargets = computed(() => props.game.players.filter((p) => canSee(props.game, props.meId, p, props.roles)))
@@ -55,6 +68,54 @@ watch(seeTargets, (targets) => {
 watch(protectTargets, (targets) => {
   if (!targets.some((p) => p.id === protectChoice.value)) protectChoice.value = ''
 })
+
+/** Who the assassin may kill now. Confirmed: it cannot be taken back. */
+const assassinateTargets = computed(() =>
+  props.game.players.filter((p) => canAssassinate(props.game, props.meId, p, props.roles)),
+)
+const assassinateChoice = ref('')
+/** The action waiting for a second click: `assassinate`, or `report:<id>` / `resurrect:<id>` for a corpse. */
+const confirming = ref<string | null>(null)
+watch(assassinateTargets, (targets) => {
+  if (!targets.some((p) => p.id === assassinateChoice.value)) assassinateChoice.value = ''
+})
+watch(assassinateChoice, () => (confirming.value = null))
+
+function confirmAssassination() {
+  const target = assassinateChoice.value
+  if (!target) return
+  if (confirming.value !== 'assassinate') {
+    confirming.value = 'assassinate'
+    return
+  }
+  confirming.value = null
+  emit('assassinate', target)
+}
+
+/** The corpses found on the viewer's place, and what they can do with each. */
+const corpsesHere = computed(() => {
+  if (!running.value || !me.value?.alive) return []
+  return corpsesOn(props.game, me.value.position).map((corpse) => {
+    const player = findPlayer(props.game, corpse.playerId)
+    return {
+      id: corpse.playerId,
+      name: player?.name ?? corpse.playerId,
+      reportable: canReport(props.game, props.meId, corpse),
+      resurrectable: canResurrect(props.game, props.meId, player, props.roles),
+    }
+  })
+})
+
+function confirmCorpse(action: 'report' | 'resurrect', id: string) {
+  const key = `${action}:${id}`
+  if (confirming.value !== key) {
+    confirming.value = key
+    return
+  }
+  confirming.value = null
+  if (action === 'report') emit('report', id)
+  else emit('resurrect', id)
+}
 
 const me = computed(() => findPlayer(props.game, props.meId))
 const running = computed(() => props.game.status === 'RUNNING')
@@ -83,6 +144,12 @@ const protectionYesterday = computed(() => protectionOf(props.game, props.meId, 
 const loners = computed(() => secrets.value.loners)
 /** The lonely places, without Warwick's own one. */
 const lonely = computed(() => lonelyPlaces(props.game, props.meId))
+/** Assassin: the murders, the latest first, and whether tonight's (or the coming night's) one is still possible. */
+const kills = computed(() => [...(secrets.value.kills ?? [])].reverse())
+const killedTonight = computed(() => night.value && (secrets.value.kills ?? []).some((k) => k.day === props.game.day))
+const killedLastNight = computed(() => (secrets.value.kills ?? []).some((k) => k.day === props.game.day - 1))
+/** Witch: her one resurrection, if done. */
+const revival = computed(() => secrets.value.revivals?.[0] ?? null)
 const mayHunt = computed(() => Boolean(me.value?.alive && hasAbility(me.value, MARK, props.roles)))
 const voteDay = computed(() => isVoteDay(props.game))
 /**
@@ -117,6 +184,13 @@ const votesToday = computed(() => {
         <template v-else>Tu es mort.</template>
         Tu observes la suite en silence.
       </p>
+      <p v-else-if="me.team === 'SOLO'" class="mt-1 text-sm text-slate-300">
+        Tu joues seul, contre tout le monde : sois le dernier en vie pour gagner.
+        <template v-if="has(ASSASSINATE)">
+          La nuit, tu peux assassiner un joueur de ton lieu, sur-le-champ, en toute discrétion et sans laisser de
+          corps : personne n'est prévenu. Jamais deux nuits de suite. Le salvateur ne protège pas de toi.
+        </template>
+      </p>
       <p v-else-if="me.team === 'WEREWOLF'" class="mt-1 text-sm text-slate-300">
         <template v-if="allies.length">Ta meute : {{ allies.map((p) => p.name).join(', ') }}.</template>
         <template v-else>Tu chasses seul.</template>
@@ -133,6 +207,11 @@ const votesToday = computed(() => {
         <template v-if="has(SEE)">
           Chaque jour, tu peux sonder un joueur pour connaître son rôle<template v-if="has(GOSSIP)"> ; ce rôle est
           annoncé à tout le village, sans dire à qui il appartient</template>.
+        </template>
+        <template v-if="has(RESURRECT)">
+          Une fois dans la partie, de jour comme de nuit, tu peux ramener à la vie, en secret, un joueur dont le corps
+          gît sur ton lieu (un corps reste un jour), s'il y a encore de la place. Face à un corps, choisis : le
+          ressusciter, ou le signaler pour annoncer sa mort.
         </template>
         <template v-if="has(PROTECT)">
           Chaque jour, tu peux protéger un joueur (toi compris) des loups-garous pendant la nuit qui suit, mais jamais
@@ -221,6 +300,85 @@ const votesToday = computed(() => {
       <p v-if="!night && protectionYesterday && !protectionToday" class="text-xs text-slate-400" data-test="protection-yesterday">
         Hier, tu as protégé {{ nameOf(protectionYesterday.playerId) }} : pas deux jours de suite.
       </p>
+    </section>
+
+    <!-- Assassin -->
+    <section v-if="running && me?.alive && has(ASSASSINATE)" class="space-y-2 rounded-xl border border-violet-400/30 bg-violet-400/5 p-3" data-test="assassin-panel">
+      <h2 class="label">Assassinat{{ night ? ` de la nuit ${game.day}` : '' }}</h2>
+      <p v-if="killedTonight" class="text-sm text-violet-200" data-test="killed-tonight">
+        Tu as déjà tué cette nuit. Prochaine occasion dans deux nuits.
+      </p>
+      <p v-else-if="killedLastNight" class="text-sm text-slate-400" data-test="killed-last-night">
+        Tu as tué la nuit dernière : pas deux nuits de suite.<template v-if="night"> Repos cette nuit.</template><template v-else> La nuit qui vient, tu te reposes.</template>
+      </p>
+      <p v-else-if="!night" class="text-sm text-slate-400">La nuit venue, tu pourras assassiner un joueur de ton lieu.</p>
+      <template v-else>
+        <p class="text-sm text-slate-300">
+          Tue sur-le-champ un joueur de ton lieu : ici, depuis la liste des joueurs ou sur la carte (🗡️ Assassiner).
+          Il ne laisse pas de corps, et personne d'autre ne l'apprend.
+        </p>
+        <form v-if="assassinateTargets.length" class="flex gap-2" data-test="assassinate-form" @submit.prevent="confirmAssassination">
+          <select v-model="assassinateChoice" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Joueur à assassiner">
+            <option value="" disabled>Choisir un joueur…</option>
+            <option v-for="p in assassinateTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
+          </select>
+          <button type="submit" class="px-3 py-1.5 text-sm" :class="confirming === 'assassinate' ? 'btn-danger' : 'btn-ghost'" :disabled="busy || !assassinateChoice">
+            {{ confirming === 'assassinate' ? 'Confirmer ?' : '🗡️ Assassiner' }}
+          </button>
+        </form>
+        <p v-else class="text-sm italic text-slate-400">Personne d'autre sur ton lieu.</p>
+      </template>
+      <ul v-if="kills.length" class="space-y-0.5 text-sm" data-test="kills">
+        <li v-for="kill in kills" :key="kill.day + kill.playerId" class="text-slate-400">
+          Nuit {{ kill.day }} : {{ nameOf(kill.playerId) }}
+        </li>
+      </ul>
+    </section>
+
+    <!-- Witch -->
+    <section v-if="running && me?.alive && has(RESURRECT)" class="space-y-2 rounded-xl border border-violet-400/30 bg-violet-400/5 p-3" data-test="witch-panel">
+      <h2 class="label">Résurrection</h2>
+      <p v-if="revival" class="text-sm text-violet-200" data-test="revival">
+        Jour {{ revival.day }} : tu as ramené {{ nameOf(revival.playerId) }} à la vie. Ton pouvoir est épuisé.
+      </p>
+      <p v-else class="text-sm text-slate-300">
+        Ramène à la vie un joueur dont le corps gît sur ton lieu : dans « Corps sur ton lieu », depuis la liste des
+        joueurs, ou en cliquant sur son corps (💀) sur la carte. Une seule fois dans la partie, et seul le joueur
+        ramené le saura.
+      </p>
+    </section>
+
+    <!-- Corpses found here -->
+    <section v-if="corpsesHere.length" class="space-y-2 rounded-xl border border-slate-400/30 bg-slate-400/5 p-3" data-test="corpses-panel">
+      <h2 class="label">Corps sur ton lieu</h2>
+      <p class="text-sm text-slate-300">
+        Personne n'a encore signalé ces morts. Signale un corps pour annoncer la mort à tout le village (avec le rôle).
+      </p>
+      <ul class="space-y-1.5">
+        <li v-for="corpse in corpsesHere" :key="corpse.id" class="flex items-center gap-2 text-sm" :data-corpse="corpse.id">
+          <span class="min-w-0 flex-1 truncate">💀 {{ corpse.name }}</span>
+          <button
+            v-if="corpse.reportable"
+            class="px-3 py-1 text-xs"
+            :class="confirming === `report:${corpse.id}` ? 'btn-danger' : 'btn-ghost'"
+            :disabled="busy"
+            data-test="corpse-report"
+            @click="confirmCorpse('report', corpse.id)"
+          >
+            {{ confirming === `report:${corpse.id}` ? 'Confirmer ?' : '📢 Signaler' }}
+          </button>
+          <button
+            v-if="corpse.resurrectable"
+            class="px-3 py-1 text-xs"
+            :class="confirming === `resurrect:${corpse.id}` ? 'btn-primary' : 'btn-ghost'"
+            :disabled="busy"
+            data-test="corpse-resurrect"
+            @click="confirmCorpse('resurrect', corpse.id)"
+          >
+            {{ confirming === `resurrect:${corpse.id}` ? 'Confirmer ?' : '✨ Ressusciter' }}
+          </button>
+        </li>
+      </ul>
     </section>
 
     <section v-if="seesMarks" class="space-y-2 rounded-xl border border-blood-500/40 bg-blood-500/5 p-3" data-test="marks-panel">

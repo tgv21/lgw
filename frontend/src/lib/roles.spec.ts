@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import type { Game, Player } from '../api/types'
-import { canProtect, canSee, canSpotLoners, describeVoteResult, mySecrets, todaysSight } from './game'
+import {
+  canAssassinate,
+  canMoveTo,
+  canProtect,
+  canReport,
+  canResurrect,
+  canSee,
+  canSpotLoners,
+  corpseOf,
+  corpsesOn,
+  deathLabel,
+  describeVoteResult,
+  isNewer,
+  mySecrets,
+  roleColor,
+  teamLabel,
+  todaysSight,
+} from './game'
 import { describeLogEntry, isAnnouncement } from './log'
 
 const player = (id: string, role: string | null, extra: Partial<Player> = {}): Player => ({
@@ -49,7 +66,7 @@ describe('seers', () => {
   })
 
   it('reads the secrets of the viewer only, empty when none', () => {
-    expect(mySecrets(game(), 'sam')).toEqual({ seenRoles: [], protections: [], loners: null })
+    expect(mySecrets(game(), 'sam')).toEqual({ seenRoles: [], protections: [], loners: null, kills: [], revivals: [] })
     expect(mySecrets(game(), null).seenRoles).toEqual([])
   })
 })
@@ -102,5 +119,151 @@ describe('village idiot and chatty seer in the log', () => {
     const line = describeLogEntry(game(), { at, type: 'ROLE_ANNOUNCED', phase: 'DAY', day: 1, role: 'werewolf' })
     expect(line.text).toBe("La voyante bavarde a vu un joueur : Loup-garou. Elle ne dit pas de qui il s'agit.")
     expect(isAnnouncement({ at, type: 'ROLE_ANNOUNCED', phase: 'DAY', day: 1, role: 'werewolf' })).toBe(true)
+  })
+})
+
+describe('assassin', () => {
+  const night = (overrides: Partial<Game> = {}) =>
+    game({
+      phase: 'NIGHT',
+      day: 2,
+      players: [
+        player('ali', 'assassin', { team: 'SOLO', position: 'Place' }),
+        player('vic', null, { position: 'Place' }),
+        player('far', null, { position: 'Forêt' }),
+        player('dan', null, { alive: false, position: null }),
+      ],
+      ...overrides,
+    })
+  const killed = (day: number) => ({ ali: { seenRoles: [], protections: [], loners: null, kills: [{ day, playerId: 'dan' }] } })
+  const at = (g: Game, id: string) => g.players.find((p) => p.id === id)!
+
+  it('kills at night a living player of their place, never themselves', () => {
+    const g = night()
+    expect(canAssassinate(g, 'ali', at(g, 'vic'))).toBe(true)
+    expect(canAssassinate(g, 'ali', at(g, 'far'))).toBe(false) // elsewhere
+    expect(canAssassinate(g, 'ali', at(g, 'dan'))).toBe(false) // dead
+    expect(canAssassinate(g, 'ali', at(g, 'ali'))).toBe(false)
+    expect(canAssassinate(night({ phase: 'DAY' }), 'ali', at(g, 'vic'))).toBe(false)
+    expect(canAssassinate(g, 'vic', at(g, 'ali'))).toBe(false) // not an assassin
+  })
+
+  it('kills once per night, never two nights in a row', () => {
+    const g = night()
+    expect(canAssassinate(night({ secrets: killed(2) }), 'ali', at(g, 'vic'))).toBe(false) // tonight
+    expect(canAssassinate(night({ secrets: killed(1) }), 'ali', at(g, 'vic'))).toBe(false) // last night
+    expect(canAssassinate(night({ secrets: killed(0) }), 'ali', at(g, 'vic'))).toBe(true)
+    expect(mySecrets(night({ secrets: killed(1) }), 'ali').kills).toEqual([{ day: 1, playerId: 'dan' }])
+  })
+
+  it('plays for the solo team, and the death says it', () => {
+    expect(teamLabel('SOLO')).toBe('Solitaire')
+    expect(roleColor('assassin')).toBe('text-violet-300')
+    const g = night({ log: [{ at: '', type: 'PLAYER_DIED', phase: 'NIGHT', day: 2, playerId: 'dan', cause: 'ASSASSIN' }] })
+    expect(deathLabel(g, { ...at(g, 'dan'), deathCause: 'ASSASSIN' })).toBe('Nuit 2, assassiné')
+  })
+})
+
+describe('witch', () => {
+  const withCorpse = (overrides: Partial<Game> = {}) =>
+    game({
+      players: [
+        player('wit', 'witch', { team: 'VILLAGER', position: 'Place' }),
+        player('dan', 'villager', { alive: false, position: null }),
+        player('eve', 'villager', { alive: false, position: null }),
+        player('vic', null, { position: 'Place' }),
+      ],
+      corpses: [
+        { playerId: 'dan', place: 'Place' },
+        { playerId: 'eve', place: 'Forêt' },
+      ],
+      ...overrides,
+    })
+  const at = (g: Game, id: string) => g.players.find((p) => p.id === id)!
+
+  it('finds the corpses', () => {
+    expect(corpseOf(withCorpse(), 'dan')).toEqual({ playerId: 'dan', place: 'Place' })
+    expect(corpseOf(withCorpse(), 'vic')).toBeNull()
+    expect(corpsesOn(withCorpse(), 'Forêt').map((c) => c.playerId)).toEqual(['eve'])
+  })
+
+  it('brings back, day or night, a dead player whose corpse lies on her place, once per game', () => {
+    const g = withCorpse()
+    expect(canResurrect(g, 'wit', at(g, 'dan'))).toBe(true)
+    expect(canResurrect(withCorpse({ phase: 'NIGHT' }), 'wit', at(g, 'dan'))).toBe(true)
+    expect(canResurrect(g, 'wit', at(g, 'eve'))).toBe(false) // corpse elsewhere
+    expect(canResurrect(g, 'wit', at(g, 'vic'))).toBe(false) // alive
+    expect(canResurrect(withCorpse({ corpses: [] }), 'wit', at(g, 'dan'))).toBe(false) // no corpse any more
+    expect(canResurrect(g, 'vic', at(g, 'dan'))).toBe(false) // not a witch
+    const used = withCorpse({ secrets: { wit: { seenRoles: [], protections: [], loners: null, revivals: [{ day: 1, playerId: 'eve' }] } } })
+    expect(canResurrect(used, 'wit', at(g, 'dan'))).toBe(false)
+  })
+})
+
+describe('corpses, resurrection and solo win in the log', () => {
+  const g = game({ players: [player('ali', 'assassin', { team: 'SOLO' }), player('dan', 'villager')] })
+
+  it('tells an assassination', () => {
+    const line = describeLogEntry(g, { at: '', type: 'PLAYER_DIED', phase: 'NIGHT', day: 2, playerId: 'dan', cause: 'ASSASSIN', role: 'villager' })
+    expect(line.title).toBe('Dan a été assassiné')
+    expect(line.icon).toBe('🗡️')
+  })
+
+  it('tells a resurrection, secret, to the revived player and the witch', () => {
+    const entry = { at: '', type: 'PLAYER_REVIVED' as const, phase: 'DAY' as const, day: 2, playerId: 'dan', secret: true }
+    expect(describeLogEntry(g, entry, 'dan').title).toBe('Tu reviens à la vie')
+    expect(describeLogEntry(g, entry, 'dan').secret).toBe(true)
+    const witch = { ...g, secrets: { wit: { seenRoles: [], protections: [], loners: null, revivals: [{ day: 2, playerId: 'dan' }] } } }
+    expect(describeLogEntry(witch, entry, 'wit').title).toBe('Tu as ramené Dan à la vie')
+    expect(isAnnouncement(entry)).toBe(true)
+  })
+
+  it('tells a murder in the dark to the murderer and the victim only', () => {
+    const killed = game({ players: [player('ali', 'assassin', { team: 'SOLO' }), player('dan', 'villager', { alive: false, killedBy: 'ali' })] })
+    const murder = { at: '', type: 'PLAYER_DIED' as const, phase: 'NIGHT' as const, day: 2, playerId: 'dan', cause: 'ASSASSIN' as const, secret: true }
+    expect(describeLogEntry(killed, murder, 'ali').title).toBe('Tu as assassiné Dan')
+    expect(describeLogEntry(killed, murder, 'dan').title).toBe('Tu as été assassiné')
+    const devoured = { ...murder, cause: 'WEREWOLVES' as const }
+    expect(describeLogEntry(killed, devoured, 'wolf').title).toBe('Dan a été dévoré par la meute')
+    expect(describeLogEntry(killed, devoured, 'wolf').secret).toBe(true)
+  })
+
+  it('tells who reported a corpse, how the player died, and their role', () => {
+    const reported = { at: '', type: 'PLAYER_DIED' as const, phase: 'DAY' as const, day: 2, playerId: 'dan', cause: 'WEREWOLVES' as const, role: 'villager', reporterId: 'ali' }
+    const line = describeLogEntry(g, reported)
+    expect(line.title).toBe('Ali a signalé le corps de Dan')
+    expect(line.detail).toBe('Mort : dévoré par les loups-garous. Son rôle était : Villageois.')
+    expect(describeLogEntry(g, reported, 'ali').title).toBe('Tu as signalé le corps de Dan')
+    expect(line.secret).toBeUndefined()
+  })
+
+  it('tells a solo win', () => {
+    const entry = { at: '', type: 'GAME_ENDED' as const, phase: 'NIGHT' as const, day: 3, team: 'SOLO', players: ['ali'] }
+    expect(describeLogEntry(g, entry).title).toBe('Ali a gagné seul !')
+    expect(describeLogEntry(g, entry, 'ali').title).toBe('Tu as gagné seul !')
+  })
+})
+
+describe('reports, full places and revisions', () => {
+  it('reports a corpse of the viewer\'s own place only, alive', () => {
+    const g = game({ players: [player('sam', 'villager', { position: 'mill' }), player('dan', null, { alive: false })] })
+    expect(canReport(g, 'sam', { playerId: 'dan', place: 'mill' })).toBe(true)
+    expect(canReport(g, 'sam', { playerId: 'dan', place: 'well' })).toBe(false)
+    expect(canReport({ ...g, status: 'ENDED' }, 'sam', { playerId: 'dan', place: 'mill' })).toBe(false)
+    expect(canReport(g, 'dan', { playerId: 'dan', place: 'mill' })).toBe(false)
+  })
+
+  it('does not go to a full place the backend told about', () => {
+    const map = { name: 'm', description: '', playerCounts: [2], nodes: [{ name: 'mill', capacity: 4 }, { name: 'well', capacity: 1 }], edges: [['mill', 'well']] as [string, string][] }
+    const g = game({ players: [player('sam', 'villager', { position: 'mill' })] })
+    expect(canMoveTo(map, g, 'sam', 'well').ok).toBe(true)
+    expect(canMoveTo(map, { ...g, fullPlaces: ['well'] }, 'sam', 'well')).toEqual({ ok: false, reason: 'Ce lieu est plein.' })
+  })
+
+  it('keeps the latest state of a game', () => {
+    expect(isNewer(null, game({ revision: 1 }))).toBe(true)
+    expect(isNewer(game({ revision: 5 }), game({ revision: 4 }))).toBe(false)
+    expect(isNewer(game({ revision: 5 }), game({ revision: 5 }))).toBe(true)
+    expect(isNewer(game({ revision: 5 }), game({ id: 'g2', revision: 1 }))).toBe(true)
   })
 })
