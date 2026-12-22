@@ -39,7 +39,7 @@ public class CoreConfig {
     @Bean
     GameService gameService(CoreSocketClient client, MapService maps, RoleService roles, CoreProperties properties,
                             JsonMapper jsonMapper) {
-        GameService games = new GameService(client::send, maps, properties.responseTimeout());
+        GameService games = new GameService(client::send, maps, roles, properties.responseTimeout());
         client.addListener(new CoreEventDispatcher(new CoreProtocol(jsonMapper), List.of(maps, roles, games)));
         return games;
     }

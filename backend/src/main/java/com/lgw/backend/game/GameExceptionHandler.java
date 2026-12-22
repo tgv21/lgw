@@ -9,14 +9,24 @@ import com.lgw.backend.lobby.LobbyController;
 import com.lgw.backend.map.MapController;
 import com.lgw.backend.map.MapNotFoundException;
 import com.lgw.backend.role.RoleController;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/** Turns game, map, role and lobby errors (shared ones) into {@code application/problem+json} responses. */
+/**
+ * Turns game, map, role and lobby errors (shared ones) into {@code application/problem+json} responses. Comes before
+ * the handler of Spring Boot, so an invalid request body says which field is wrong.
+ */
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(assignableTypes = {GameController.class, MapController.class, LobbyController.class,
         RoleController.class})
 public class GameExceptionHandler {
@@ -46,6 +56,26 @@ public class GameExceptionHandler {
     @ExceptionHandler
     ProblemDetail eventRejected(EventRejectedException e) {
         return problem(HttpStatus.CONFLICT, "Event rejected", e.getMessage());
+    }
+
+    /**
+     * A request body breaking a rule ({@code @Valid}): says which field and why, e.g. {@code phaseDurationSeconds must
+     * be at least 60 seconds}, instead of Spring's "Invalid request content". The fields are listed in
+     * {@code fields} (field name → message), for the frontend.
+     */
+    @ExceptionHandler
+    ProblemDetail invalidRequest(MethodArgumentNotValidException e) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        e.getBindingResult().getFieldErrors()
+                .forEach(error -> fields.putIfAbsent(error.getField(), error.getDefaultMessage()));
+        String detail = fields.isEmpty()
+                ? "invalid request"
+                : fields.entrySet().stream()
+                        .map(field -> field.getKey() + " " + field.getValue())
+                        .collect(Collectors.joining("; "));
+        ProblemDetail problem = problem(HttpStatus.BAD_REQUEST, "Invalid request", detail);
+        problem.setProperty("fields", fields);
+        return problem;
     }
 
     @ExceptionHandler

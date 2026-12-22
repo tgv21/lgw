@@ -2,12 +2,13 @@ package com.lgw.backend.lobby;
 
 import com.lgw.backend.auth.CurrentUser;
 import com.lgw.backend.auth.DiscordUser;
+import com.lgw.backend.game.GameService;
 import com.lgw.backend.live.LiveUpdates;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyNotFoundException;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
@@ -53,7 +54,9 @@ public class LobbyController {
      *                             {@code null}: visible
      */
     public record SettingsRequest(@NotBlank String map, Map<@NotBlank String, @NotNull Integer> roles,
-                                  @Positive Integer phaseDurationSeconds, Boolean compositionVisible) {
+                                  @Min(value = GameService.MIN_PHASE_DURATION_SECONDS,
+                                          message = "must be at least 60 seconds") Integer phaseDurationSeconds,
+                                  Boolean compositionVisible) {
 
         Lobby.Settings toSettings() {
             return new Lobby.Settings(map, roles, phaseDurationSeconds, compositionVisible);

@@ -77,6 +77,7 @@ public record GameView(
      *       {@code null}. A dead player, or someone outside the game (spectator), sees every position;</li>
      *   <li>who killed whom is secret, except for the killer;</li>
      *   <li>against whom a player voted today is secret, except for the voter (everybody sees who voted);</li>
+     *   <li>the speed, moves left and end of the wait after the last move are secret, except for the player;</li>
      *   <li>the roles still in play are hidden if the composition is not visible.</li>
      * </ul>
      * Once the game is over, everything is shown.
@@ -110,6 +111,8 @@ public record GameView(
                     if (seen.votedFor() != null) {
                         seen = seen.withVote(null);
                     }
+                    // A speed that grows at night would betray a werewolf.
+                    seen = seen.withoutMovement();
                     boolean shown = seesEveryPlace || (viewerPlace != null && viewerPlace.equals(player.position()));
                     return shown ? seen : seen.withPosition(null);
                 })
@@ -208,9 +211,17 @@ public record GameView(
      * @param voted     whether the player voted during the current day
      * @param votedFor  against whom the player voted during the current day; {@code null} if they did not vote, or
      *                  hidden from the viewer (only the voter sees it while the game runs)
+     * @param speed      how many times the player may move during the current phase (the default speed of their
+     *                   role, +1 at night for a role with {@code NIGHT_SPEED}); {@code null} if unknown or hidden from
+     *                   the viewer (only the player sees it while the game runs: it would betray a werewolf at night)
+     * @param movesLeft  how many moves the player has left this phase ({@code speed} minus the moves accepted since
+     *                   the phase started); {@code null} like {@code speed}
+     * @param nextMoveAt when the 20 s wait after the last move ends (approximate: the time the backend learnt the move,
+     *                   plus 20 s; it may be past); {@code null} if the player never moved, or hidden from the viewer
      */
     public record PlayerView(String id, String name, String avatarUrl, String role, String team, boolean alive,
-                             String position, String killedBy, String deathCause, boolean voted, String votedFor) {
+                             String position, String killedBy, String deathCause, boolean voted, String votedFor,
+                             Integer speed, Integer movesLeft, Instant nextMoveAt) {
 
         /** A player without death cause nor vote. */
         public PlayerView(String id, String name, String avatarUrl, String role, String team, boolean alive,
@@ -218,24 +229,36 @@ public record GameView(
             this(id, name, avatarUrl, role, team, alive, position, killedBy, null, false, null);
         }
 
+        /** A player whose speed is unknown and who never moved. */
+        public PlayerView(String id, String name, String avatarUrl, String role, String team, boolean alive,
+                          String position, String killedBy, String deathCause, boolean voted, String votedFor) {
+            this(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted, votedFor, null, null,
+                    null);
+        }
+
         PlayerView withRoleAndTeam(String role, String team) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor);
+                    votedFor, speed, movesLeft, nextMoveAt);
         }
 
         PlayerView withPosition(String position) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor);
+                    votedFor, speed, movesLeft, nextMoveAt);
         }
 
         PlayerView withKiller(String killedBy) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor);
+                    votedFor, speed, movesLeft, nextMoveAt);
         }
 
         PlayerView withVote(String votedFor) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor);
+                    votedFor, speed, movesLeft, nextMoveAt);
+        }
+
+        PlayerView withoutMovement() {
+            return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
+                    votedFor, null, null, null);
         }
     }
 }

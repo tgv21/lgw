@@ -123,7 +123,12 @@ class GameEndToEndTest {
                 .andExpect(jsonPath("$[1].abilities[0].name").value("VOTE"))
                 .andExpect(jsonPath("$[2].baseTeam").value("WEREWOLF"))
                 .andExpect(jsonPath("$[2].abilities[0].name").value("MARK"))
-                .andExpect(jsonPath("$[2].abilities[0].limit").value("unlimited"));
+                .andExpect(jsonPath("$[2].abilities[0].limit").value("unlimited"))
+                .andExpect(jsonPath("$[2].abilities[0].passive").value(false))
+                // Every role moves twice per phase; the werewolf once more at night (a passive ability).
+                .andExpect(jsonPath("$[*].defaultSpeed", Matchers.contains(2, 2, 2)))
+                .andExpect(jsonPath("$[2].abilities[2].name").value("NIGHT_SPEED"))
+                .andExpect(jsonPath("$[2].abilities[2].passive").value(true));
     }
 
     @Test
@@ -199,11 +204,14 @@ class GameEndToEndTest {
         assertThat(player(getGame(gameId), "anna").get("position").asString()).isEqualTo(start);
 
         // Adjacent: accepted ("well" is linked to every spawn point of the hamlet and holds 4 players).
+        assertThat(player(game, "anna").get("speed").asInt()).isEqualTo(2);
         move(gameId, "anna", "well")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.players[?(@.id=='anna')].position", Matchers.contains("well")));
+                .andExpect(jsonPath("$.players[?(@.id=='anna')].position", Matchers.contains("well")))
+                .andExpect(jsonPath("$.players[?(@.id=='anna')].movesLeft", Matchers.contains(1)))
+                .andExpect(jsonPath("$.players[?(@.id=='anna')].nextMoveAt", Matchers.hasSize(1)));
 
-        // Moving again right away: refused, a player must wait 5 s between two moves.
+        // Moving again right away: refused, a player must wait 20 s between two moves.
         move(gameId, "anna", start).andExpect(status().isConflict());
 
         // Unknown place, unknown player: refused.
@@ -261,6 +269,10 @@ class GameEndToEndTest {
         postGame("""
                 {"players":["p1","p2"],"roles":{"villager":1,"werewolf":1}}
                 """).andExpect(status().isBadRequest());
+        // A day or a night shorter than a minute: refused by the backend, as the core would.
+        postGame("""
+                {"map":"hamlet","players":["p1","p2"],"roles":{"villager":1,"werewolf":1},"phaseDurationSeconds":59}
+                """).andExpect(status().isBadRequest());
     }
 
     @Test
@@ -287,7 +299,7 @@ class GameEndToEndTest {
     void playersGatherInALobbyThenPlayAsThemselves() throws Exception {
         // 1. Alice creates a lobby, Bob and Carol join; only the host starts.
         JsonNode lobby = asUser(post("/api/lobbies"), "alice", "Alice")
-                .contentType(MediaType.APPLICATION_JSON).content("{\"map\":\"hamlet\",\"phaseDurationSeconds\":3}")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"map\":\"hamlet\",\"phaseDurationSeconds\":60}")
                 .andReturnJson(status().isCreated());
         String lobbyId = lobby.get("id").asString();
         assertThat(strings(lobby.get("problems"))).isNotEmpty(); // alone
@@ -342,28 +354,18 @@ class GameEndToEndTest {
                         .andReturnJson(status().isOk());
             }
         }
-        // The game starts by day: no mark yet, and a villager has no such ability.
+        // The game starts by day (a phase lasts at least a minute, so the test stays in it): no mark yet, and a
+        // villager has no such ability. The night, its marks and its kill are covered with the fake core.
         assertThat(getGame(gameId).get("phase").asString()).isEqualTo("DAY");
         abilityAs(gameId, villagers.get(0), "MARK", werewolf).andReturnJson(status().isConflict());
-        waitForPhase(gameId, "NIGHT");
-        // The werewolf marks their prey: nobody dies right away, and a player is marked once.
-        JsonNode afterMark = abilityAs(gameId, werewolf, "MARK", villagers.get(0)).andReturnJson(status().isOk());
-        assertThat(player(afterMark, villagers.get(0)).get("alive").asBoolean()).isTrue();
         abilityAs(gameId, werewolf, "MARK", villagers.get(0)).andReturnJson(status().isConflict());
-        // Only the werewolves see the marks (GET_MARKS), the mark just accepted included.
+        // Only the werewolves see the marks (GET_MARKS): none by day.
         JsonNode marks = asUser(get("/api/games/{id}/marks", gameId), werewolf, null).andReturnJson(status().isOk());
-        assertThat(marks.get("phase").asString()).isEqualTo("NIGHT");
-        assertThat(strings(marks.get("marks").get(villagers.get(0)))).containsExactly(werewolf);
+        assertThat(marks.get("phase").asString()).isEqualTo("DAY");
+        assertThat(marks.get("marks").isEmpty()).isTrue();
         asUser(get("/api/games/{id}/marks", gameId), villagers.get(1), null).andReturnJson(status().isForbidden());
-        // The night ends: the most marked player dies, killed by the werewolves.
-        waitForPhase(gameId, "DAY");
-        JsonNode morning = getGame(gameId);
-        assertThat(player(morning, villagers.get(0)).get("alive").asBoolean()).isFalse();
-        assertThat(player(morning, villagers.get(0)).get("deathCause").asString()).isEqualTo("WEREWOLVES");
-        assertThat(player(morning, villagers.get(0)).get("killedBy").isNull()).isTrue();
-        assertThat(asUser(get("/api/games/{id}/marks", gameId), werewolf, null).andReturnJson(status().isOk())
-                .get("marks").isEmpty()).as("the marks are cleared").isTrue();
-        abilityAs(gameId, villagers.get(0), "MARK", werewolf).andReturnJson(status().isForbidden()); // dead
+        // The night speed of the werewolf is passive: it cannot be used.
+        abilityAs(gameId, werewolf, "NIGHT_SPEED", villagers.get(0)).andReturnJson(status().isConflict());
         // An administrator (here the dev tools, without logged-in player) kills whatever the phase.
         kill(gameId, werewolf).andExpect(status().isOk());
 
@@ -382,37 +384,20 @@ class GameEndToEndTest {
 
     @Test
     @Order(6)
-    void theVillageEliminatesTheWerewolfByVoteAtTheEndOfTheDay() throws Exception {
+    void thereIsNoVoteOnTheFirstDay() throws Exception {
+        // Votes start on day 2, two phases of at least a minute later: the vote itself is covered with the fake core.
         JsonNode game = createGame("""
-                {"map":"hamlet","players":["vic","val","wes"],"roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":3}
+                {"map":"hamlet","players":["vic","val","wes"],"roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":60}
                 """);
         String gameId = game.get("id").asString();
         String werewolf = playersOfTeam(game, "WEREWOLF").getFirst();
         List<String> villagers = playersOfTeam(game, "VILLAGER");
 
-        // Against oneself: refused by the referee.
-        abilityAs(gameId, villagers.get(0), "VOTE", villagers.get(0)).andReturnJson(status().isConflict());
-        // Votes are secret: the voter sees their target, the others only see that they voted.
-        JsonNode voted = abilityAs(gameId, villagers.get(0), "VOTE", werewolf).andReturnJson(status().isOk());
-        assertThat(player(voted, villagers.get(0)).get("votedFor").asString()).isEqualTo(werewolf);
-        JsonNode seenByOther = asUser(get("/api/games/{id}", gameId), villagers.get(1), null)
-                .andReturnJson(status().isOk());
-        assertThat(player(seenByOther, villagers.get(0)).get("voted").asBoolean()).isTrue();
-        assertThat(player(seenByOther, villagers.get(0)).get("votedFor").isNull()).isTrue();
-        abilityAs(gameId, villagers.get(1), "VOTE", werewolf).andReturnJson(status().isOk());
-        abilityAs(gameId, werewolf, "VOTE", villagers.get(0)).andReturnJson(status().isOk());
-
-        // The day ends: the votes are revealed and the werewolf, most voted, is eliminated; the village wins.
-        JsonNode ended = waitForStatus(gameId, "ENDED");
-        assertThat(ended.get("winningTeam").asString()).isEqualTo("VILLAGER");
-        JsonNode result = ended.get("voteResults").get(0);
-        assertThat(result.get("day").asInt()).isEqualTo(1);
-        assertThat(result.get("votes").get(werewolf).asInt()).isEqualTo(2);
-        assertThat(result.get("votes").get(villagers.get(0)).asInt()).isEqualTo(1);
-        assertThat(result.get("eliminatedId").asString()).isEqualTo(werewolf);
-        assertThat(player(ended, werewolf).get("alive").asBoolean()).isFalse();
-        assertThat(player(ended, werewolf).get("deathCause").asString()).isEqualTo("VOTE");
-        assertThat(player(ended, werewolf).get("killedBy").isNull()).isTrue();
+        JsonNode refused = abilityAs(gameId, villagers.get(0), "VOTE", werewolf).andReturnJson(status().isConflict());
+        assertThat(refused.get("detail").asString()).contains("first day");
+        assertThat(player(getGame(gameId), villagers.get(0)).get("voted").asBoolean()).isFalse();
+        kill(gameId, werewolf).andExpect(status().isOk());
+        assertThat(waitForStatus(gameId, "ENDED").get("voteResults").isEmpty()).isTrue();
     }
 
     @Test
@@ -579,15 +564,6 @@ class GameEndToEndTest {
             game = getGame(gameId);
         }
         return game;
-    }
-
-    /** Polls the game until the core switched to {@code phase}. */
-    private void waitForPhase(String gameId, String phase) throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (!getGame(gameId).get("phase").asString().equals(phase)) {
-            assertThat(System.nanoTime()).as("game %s reaches the %s", gameId, phase).isLessThan(deadline);
-            Thread.sleep(20);
-        }
     }
 
     private static JsonNode player(JsonNode game, String id) {

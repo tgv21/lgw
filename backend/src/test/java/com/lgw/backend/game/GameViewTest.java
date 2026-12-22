@@ -151,6 +151,23 @@ class GameViewTest {
     }
 
     @Test
+    void onlyThePlayerSeesTheirSpeedAndMoves() {
+        Instant next = Instant.parse("2026-12-20T12:00:20Z");
+        GameView game = view(GameStatus.RUNNING,
+                new GameView.PlayerView("alice", "Alice", null, "villager", "VILLAGER", true, "well", null,
+                        null, false, null, 2, 1, next),
+                new GameView.PlayerView("carol", "Carol", null, "werewolf", "WEREWOLF", true, "well", null,
+                        null, false, null, 3, 3, null));
+
+        assertThat(seenBy("alice", game, GameView.PlayerView::speed)).containsExactly(2, null);
+        assertThat(seenBy("alice", game, GameView.PlayerView::movesLeft)).containsExactly(1, null);
+        assertThat(seenBy("alice", game, GameView.PlayerView::nextMoveAt)).containsExactly(next, null);
+        // A werewolf's night speed would betray them, even to the other werewolves it is useless.
+        assertThat(seenBy("carol", game, GameView.PlayerView::speed)).containsExactly(null, 3);
+        assertThat(seenBy(null, game, GameView.PlayerView::speed)).containsExactly(2, 3);
+    }
+
+    @Test
     void theRoleOfEveryDeadPlayerIsAnnouncedToEverybody() {
         GameView game = view(GameStatus.RUNNING,
                 player("alice", "VILLAGER", true, "well"),

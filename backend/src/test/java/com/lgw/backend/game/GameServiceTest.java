@@ -13,6 +13,7 @@ import com.lgw.backend.game.GameExceptions.GameRejectedException;
 import com.lgw.backend.game.GameExceptions.NotAllowedException;
 import com.lgw.backend.map.GameMap;
 import com.lgw.backend.map.MapService;
+import com.lgw.backend.role.GameRole;
 import com.lgw.backend.testsupport.FakeCore;
 import java.io.IOException;
 import java.time.Clock;
@@ -24,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -679,8 +681,70 @@ class GameServiceTest {
         GameView afterMove = service.movePlayer(game.id(), "alice", "well");
 
         assertThat(core.commands).last().isEqualTo(new CoreCommand.MovePlayer("g1", "alice", "well"));
-        assertThat(afterMove.players()).contains(new GameView.PlayerView("alice", "alice", null, "villager", "VILLAGER", true, "well", null));
+        assertThat(afterMove.players().getFirst().position()).isEqualTo("well");
         assertThat(service.getGame(game.id()).players().getFirst().position()).isEqualTo("well");
+        // The next move is possible 20 s after this one (the core enforces it; the backend only shows it).
+        assertThat(afterMove.players().getFirst().nextMoveAt()).isEqualTo(clock.instant().plusSeconds(20));
+        assertThat(afterMove.players().get(1).nextMoveAt()).isNull();
+    }
+
+    @Test
+    void eachPlayerHasTheSpeedGivenByTheCoreAndMovesLeftForThePhase() throws Exception {
+        core.script = command -> command instanceof CoreCommand.CreateGame create
+                ? List.of(new CoreEvent.GameCreated(create.gameId(), MAP, ROLE_OF, TEAM_OF,
+                        Map.of("alice", 2, "bob", 2, "carol", 2), POSITIONS, "DAY", 1, PHASE))
+                : command instanceof CoreCommand.MovePlayer
+                        ? List.of(new CoreEvent.PlayerMoved("g1", "alice", "barn", "well"))
+                        : core.answerMapQuery(command);
+        GameView game = service.createGame(MAP, PLAYERS, ROLES, PHASE, "creator");
+        assertThat(game.players()).allSatisfy(player -> {
+            assertThat(player.speed()).isEqualTo(2);
+            assertThat(player.movesLeft()).isEqualTo(2);
+        });
+
+        GameView afterMove = service.movePlayer(game.id(), "alice", "well");
+        assertThat(afterMove.players().getFirst().movesLeft()).isEqualTo(1);
+        assertThat(afterMove.players().get(1).movesLeft()).isEqualTo(2);
+
+        // A new phase gives every move back.
+        core.push(new CoreEvent.PhaseChanged("g1", "NIGHT", 1));
+        assertThat(service.getGame("g1").players().getFirst().movesLeft()).isEqualTo(2);
+    }
+
+    @Test
+    void aRoleWithNightSpeedMovesOneMoreTimeAtNight() throws Exception {
+        GameRole werewolf = new GameRole("werewolf", "WEREWOLF", 2, List.of(
+                new GameRole.Ability("MARK", "mark", "unlimited"),
+                new GameRole.Ability(GameRole.NIGHT_SPEED, "+1 speed at night", "passive", true)));
+        GameService withRoles = new GameService(core, maps,
+                name -> "werewolf".equals(name) ? Optional.of(werewolf) : Optional.empty(),
+                Duration.ofMillis(500), clock, () -> "w" + ids.incrementAndGet());
+        core.listen(List.<CoreEventListener>of(maps, withRoles));
+        core.script = command -> command instanceof CoreCommand.CreateGame create
+                ? List.of(new CoreEvent.GameCreated(create.gameId(), MAP, ROLE_OF, TEAM_OF,
+                        Map.of("alice", 2, "bob", 2, "carol", 2), POSITIONS, "DAY", 1, PHASE))
+                : core.answerMapQuery(command);
+        String id = withRoles.createGame(MAP, PLAYERS, ROLES, PHASE, "creator").id();
+        assertThat(withRoles.getGame(id).players().get(2).speed()).isEqualTo(2);
+
+        core.push(new CoreEvent.PhaseChanged(id, "NIGHT", 1));
+        GameView night = withRoles.getGame(id);
+        assertThat(night.players().get(2).speed()).isEqualTo(3);
+        assertThat(night.players().get(2).movesLeft()).isEqualTo(3);
+        assertThat(night.players().getFirst().speed()).isEqualTo(2);
+
+        core.push(new CoreEvent.PhaseChanged(id, "DAY", 2));
+        assertThat(withRoles.getGame(id).players().get(2).speed()).isEqualTo(2);
+    }
+
+    @Test
+    void theSpeedIsUnknownFromAnOlderCore() {
+        GameView game = startGame();
+
+        assertThat(game.players()).allSatisfy(player -> {
+            assertThat(player.speed()).isNull();
+            assertThat(player.movesLeft()).isNull();
+        });
     }
 
     @Test

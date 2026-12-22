@@ -143,6 +143,31 @@ class CoreProtocolTest {
     }
 
     @Test
+    void decodesTheSpeedsOfGameCreated() {
+        assertThat(protocol.decode(json("""
+                {"type":"GAME_CREATED","gameId":"g1","map":"hamlet",
+                 "roles":{"p1":"villager","p2":"werewolf"},"teams":{"p1":"VILLAGER","p2":"WEREWOLF"},
+                 "speeds":{"p1":2,"p2":2},
+                 "positions":{"p1":"barn","p2":"chapel"},"phase":"DAY","day":1,"phaseDurationSeconds":120}
+                """))).contains(new CoreEvent.GameCreated("g1", "hamlet",
+                Map.of("p1", "villager", "p2", "werewolf"), Map.of("p1", "VILLAGER", "p2", "WEREWOLF"),
+                Map.of("p1", 2, "p2", 2), Map.of("p1", "barn", "p2", "chapel"), "DAY", 1, 120));
+    }
+
+    @Test
+    void decodesTheDefaultSpeedAndThePassiveAbilitiesOfRoleList() {
+        assertThat(protocol.decode(json("""
+                {"type":"ROLE_LIST","roles":[{"name":"werewolf","baseTeam":"WEREWOLF","defaultSpeed":2,"abilities":[
+                   {"name":"MARK","description":"mark at night","limit":"unlimited","passive":false},
+                   {"name":"NIGHT_SPEED","description":"+1 speed at night","limit":"passive","passive":true}]}]}
+                """))).contains(new CoreEvent.RoleList(List.of(
+                new CoreEvent.RoleList.RoleSummary("werewolf", "WEREWOLF", 2, List.of(
+                        new CoreEvent.RoleList.AbilitySummary("MARK", "mark at night", "unlimited", false),
+                        new CoreEvent.RoleList.AbilitySummary("NIGHT_SPEED", "+1 speed at night", "passive",
+                                true))))));
+    }
+
+    @Test
     void decodesGameRejected() {
         assertThat(protocol.decode(json("""
                 {"type":"GAME_REJECTED","gameId":"g1","reason":"at least 2 teams are required"}
