@@ -33,7 +33,7 @@ describe('RolePanel', () => {
     const panel = mount(RolePanel, { props: { game: seen, meId: 'sam' } })
 
     expect(panel.find('[data-test="see-form"]').exists()).toBe(false)
-    expect(panel.find('[data-test="sight-today"]').text()).toContain('Tu as sondé Bob : Loup-garou')
+    expect(panel.find('[data-test="sight-today"]').text()).toBe('Bob : Loup-Garou Simple')
   })
 
   it('lets the bodyguard protect from the panel, themselves included', async () => {
@@ -41,26 +41,44 @@ describe('RolePanel', () => {
     const panel = mount(RolePanel, { props: { game: bodyguard, meId: 'sam' } })
 
     expect(panel.findAll('[data-test="protect-form"] option').map((o) => o.text())).toEqual(['Choisir un joueur…', 'Sam (toi)', 'Bob'])
+    // The placeholder is not among the choices of the list.
+    expect(panel.find('[data-test="protect-form"] option[value=""]').attributes()).toHaveProperty('hidden')
     await panel.find('[data-test="protect-form"] select').setValue('sam')
     await panel.find('[data-test="protect-form"]').trigger('submit')
     expect(panel.emitted('protect')).toEqual([['sam']])
   })
 
-  it("shows Warwick's flair at night, kept up to date without a button", () => {
+  it('shows the role, its side and what it does; for a werewolf, the whole pack in red', () => {
     const night: Game = {
       ...game,
       phase: 'NIGHT',
-      players: [{ ...game.players[0]!, role: 'warwick', team: 'WEREWOLF' }, ...game.players.slice(1)],
+      day: 2,
+      players: [
+        { ...game.players[0]!, role: 'warwick', team: 'WEREWOLF' },
+        { ...game.players[1]!, role: null, team: 'WEREWOLF' },
+        game.players[2]!,
+      ],
+      secrets: { sam: { seenRoles: [], protections: [], loners: { at: '2026-12-22T22:00:00Z', day: 2, places: ['mill'] } } },
     }
-    const waiting = mount(RolePanel, { props: { game: night, meId: 'sam' } })
-    expect(waiting.find('[data-test="loners-panel"]').text()).toContain("Ton flair s'éveille")
-    expect(waiting.find('[data-test="loners-panel"] button').exists()).toBe(false)
+    const panel = mount(RolePanel, { props: { game: night, meId: 'sam', marks: {} } })
+    expect(panel.find('[data-test="role-name"]').text()).toBe('Warwick')
+    expect(panel.find('[data-test="role-team"]').text()).toContain('Camp : Loup-Garou')
+    expect(panel.find('[data-test="pack"]').text()).toBe('Camp des loups : Sam (toi), Bob')
+    expect(panel.find('[data-test="pack"]').classes()).toContain('text-blood-400')
+    expect(panel.find('[data-test="role-description"]').text()).toContain('ton flair')
+    // Neither the flair, nor the vote, nor the place of the player.
+    expect(panel.find('[data-test="loners-panel"]').exists()).toBe(false)
+    expect(panel.find('[data-test="vote-panel"]').exists()).toBe(false)
+    expect(panel.text()).not.toContain('square')
+    // The marks: a title and the marks only.
+    expect(panel.find('[data-test="marks-panel"] h2').text()).toBe('🐺 Marquer · nuit 2')
 
-    const spotted: Game = { ...night, secrets: { sam: { seenRoles: [], protections: [], loners: { at: '2026-12-22T22:00:00Z', day: 1, places: ['mill'] } } } }
-    expect(mount(RolePanel, { props: { game: spotted, meId: 'sam' } }).find('[data-test="loners"]').text()).toContain('Seul sur : mill')
-    // Warwick alone on his own place: not listed.
-    const alone: Game = { ...spotted, players: [{ ...spotted.players[0]!, position: 'mill' }, ...spotted.players.slice(1)] }
-    expect(mount(RolePanel, { props: { game: alone, meId: 'sam' } }).find('[data-test="loners"]').text()).toContain("Personne n'est seul")
+    const villager: Game = { ...game, day: 2, players: [{ ...game.players[0]!, role: 'villager' }, ...game.players.slice(1)] }
+    const other = mount(RolePanel, { props: { game: villager, meId: 'sam' } })
+    expect(other.find('[data-test="role-name"]').text()).toBe('Simple Villageois')
+    expect(other.find('[data-test="role-team"]').text()).toContain('Camp : Villageois')
+    expect(other.find('[data-test="pack"]').exists()).toBe(false)
+    expect(other.find('[data-test="vote-panel"]').exists()).toBe(false)
   })
 
   it('tells a solo player to stay the last alive, and lets the assassin kill from the panel at night', async () => {
@@ -110,7 +128,7 @@ describe('RolePanel', () => {
     const done = mount(RolePanel, { props: { game: used, meId: 'sam' } })
     expect(done.find('[data-test="corpse-resurrect"]').exists()).toBe(false)
     expect(done.find('[data-test="corpse-report"]').exists()).toBe(true)
-    expect(done.find('[data-test="revival"]').text()).toContain('tu as ramené Bob à la vie')
+    expect(done.find('[data-test="revival"]').text()).toContain('Utilisé : Bob, jour 1')
   })
 
   it('tells the assassin that nobody hears of the murder, and the salvateur does not stop it', () => {

@@ -20,8 +20,8 @@ describe('RolesInPlay', () => {
   it('counts the living players of each role, in French', () => {
     const view = mount(RolesInPlay, { props: { game: game() } })
 
-    expect(view.find('[data-role="villager"]').text()).toBe('2 Villageois')
-    expect(view.find('[data-role="werewolf"]').text()).toBe('1 Loup-garou')
+    expect(view.find('[data-role="villager"]').text()).toBe('2 Simples Villageois')
+    expect(view.find('[data-role="werewolf"]').text()).toBe('1 Loup-Garou Simple')
     expect(view.find('[data-role="idiot"]').exists()).toBe(false)
     expect(view.text()).toContain('Rôles encore en jeu')
   })
@@ -37,6 +37,6 @@ describe('RolesInPlay', () => {
     const view = mount(RolesInPlay, { props: { game: game({ status: 'ENDED', rolesInPlay: { villager: 1 } }) } })
 
     expect(view.text()).toContain('Rôles restants')
-    expect(view.find('[data-role="villager"]').text()).toBe('1 Villageois')
+    expect(view.find('[data-role="villager"]').text()).toBe('1 Simple Villageois')
   })
 })

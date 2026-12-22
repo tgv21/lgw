@@ -47,34 +47,37 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    delay (a reload keeps the place). When the host leaves, another member becomes the host (told by a toast);
    the host can also hand the lobby over ("👑 Donner" next to a member, click twice to confirm). The last
    member leaving deletes the lobby.
-3. **Game** (`/games/:id`): the map as a graph (places sized by capacity, `n/capacity`), your role
-   (werewolves see their pack), the phase ("☀️ Jour 1", "🌙 Nuit 1") and the time left before it changes;
+3. **Game** (`/games/:id`): the map as a graph (places sized by capacity, `n/capacity`), the phase ("☀️ Jour 1", "🌙 Nuit 1") and the time left before it changes;
    the game starts by day, and the map darkens at night. While alive, you only see the players on the same place as you: the other
    places show `?/capacity`, and the player list says "lieu inconnu"; the dead and the spectators see
    everyone. Hover a token to see the player's name.
+   The **role panel** shows your role ("Simple Villageois" and "Loup-Garou Simple" are the roles without power;
+   "Villageois" and "Loup-Garou" are the sides), the side you win with and what the role does; for a werewolf, a red
+   line "Camp des loups : …" lists the pack. Then one block per action you can take: a title with the name of the
+   action ("🛡️ Protéger · jour 2") and only what is needed to use it (whom to choose, what is still possible, what
+   was done). The flair of Warwick (on the map), the vote (in the log) and your place (on the map) are not there.
+   Where the viewer knows a player's side but not the exact role, the list and the map show the side.
    Click a place in dotted lines (linked to yours) to go there, then wait 20 s before the next move. A player
    moves at most `speed` times per day and per night (2, Warwick and the assassin 3; one more at night for the werewolves): the role panel tells it, and
    the line above the map counts the moves left this phase (`movesLeft`) and the wait (`nextMoveAt`). At
    night, a living werewolf marks players on the same place ("Marquer" in the player list, click twice to
    confirm; each player once, a mark cannot be taken back). The werewolves follow the marks of the pack
    (`GET /api/games/{id}/marks`, asked again after each change of the game): "🐺 marqué par …" in the player
-   list and the "Marques de la nuit" panel. At dawn, the player marked by the most werewolves is devoured (drawn
+   list and the "🐺 Marquer" block of the role panel. At dawn, the player marked by the most werewolves is devoured (drawn
    at random on a tie): a toast announces it, and the list shows "dévoré pendant la nuit". By day from day 2
-   (day 1 has no vote: the panel says so), every living
+   (day 1 has no vote; "Le vote est ouvert" is announced in the log at each daybreak from day 2), every living
    player who can still vote (not the revealed idiot) votes against a living player, wherever they are ("Voter" in the
    player list; voting again replaces the vote). Votes are secret: the list shows who voted ("a voté") and
-   your own vote; the "Vote du jour" panel counts the voters. At dusk the result is announced (toast and panel:
-   votes per player, the eliminated player, or nobody on a tie), and the eliminated player is shown "éliminé par
+   your own vote. At dusk the result is announced (toast and log: the eliminated player, or nobody on a tie), and the eliminated player is shown "éliminé par
    le village". The other roles act from the role panel (a player to choose), the player list, or the card of a
    player on the map:
    - **Voyante** / **Voyante bavarde**: by day (day 1 included), once per day, "🔮 Sonder" on a living player
-     shows their role (toast, "Vision du jour" panel, and their role in the list from then on). The role seen by
+     shows their role (toast, "🔮 Sonder" block, and their role in the list from then on). The role seen by
      the chatty seer is announced to everybody in the log, without saying whose.
    - **Salvateur**: by day, once per day, "🛡️ Protéger" on a living player (themselves included), never the same
      two days in a row; the panel, the list ("🛡️ protégé") and the map (🛡️ on the token) say who is protected for
      the coming night.
-   - **Warwick**: a werewolf; at night, the "Flair" panel lists the places where a single player stands, and the
-     map rings them in red ("👤 seul"), even where he does not see who it is; his own place is left out (the core
+   - **Warwick**: a werewolf; at night, the map rings in red the places where a single player stands ("👤 seul"), even where he does not see who it is; his own place is left out (the core
      counts him when he is alone). No button: the backend asks again at
      nightfall and after every move and death of the night, and counts the changed places itself meanwhile.
    - **Idiot du village**: votes; the first time the village designates them, they survive: the log reveals them

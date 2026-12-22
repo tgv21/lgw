@@ -30,15 +30,15 @@ describe('describeLogEntry', () => {
   it('tells the deaths, the role of a player who left, and speaks to the viewer', () => {
     expect(text({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'VOTE' })).toBe('Bob a été éliminé par le village.')
     expect(text({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'VOTE', role: 'villager' })).toBe(
-      'Bob a été éliminé par le village. Son rôle était : Villageois.',
+      'Bob a été éliminé par le village. Son rôle était : Simple Villageois.',
     )
     expect(text({ type: 'PLAYER_DIED', playerId: 'alice', cause: 'WEREWOLVES' })).toBe('Tu as été dévoré par les loups-garous.')
     expect(text({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'ADMIN' })).toBe('Bob a été tué par le meneur.')
     expect(text({ type: 'PLAYER_DIED', playerId: 'carol', cause: 'LEFT', role: 'werewolf', team: 'WEREWOLF' })).toBe(
-      'Carol a quitté la partie et meurt. Son rôle était : Loup-garou.',
+      'Carol a quitté la partie et meurt. Son rôle était : Loup-Garou Simple.',
     )
     expect(text({ type: 'PLAYER_DIED', playerId: 'carol', cause: 'LEFT', role: 'werewolf' }, 'carol')).toBe(
-      'Tu as quitté la partie et meurs. Ton rôle était : Loup-garou.',
+      'Tu as quitté la partie et meurs. Ton rôle était : Loup-Garou Simple.',
     )
   })
 
@@ -52,7 +52,7 @@ describe('describeLogEntry', () => {
 
   it('splits each announcement into a title and a detail, for the cards of the log', () => {
     const death = describeLogEntry(game, entry({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'WEREWOLVES', role: 'villager' }), 'alice')
-    expect([death.title, death.detail, death.tone]).toEqual(['Bob a été dévoré par les loups-garous', 'Son rôle était : Villageois.', 'death'])
+    expect([death.title, death.detail, death.tone]).toEqual(['Bob a été dévoré par les loups-garous', 'Son rôle était : Simple Villageois.', 'death'])
     const vote = describeLogEntry(game, entry({ type: 'VOTE_RESULT', votes: { bob: 2 }, playerId: 'bob' }), 'alice')
     expect([vote.title, vote.detail, vote.tone]).toEqual(['Vote du jour 1', 'Bob est désigné par le village.', 'vote'])
     const tie = describeLogEntry(game, entry({ type: 'VOTE_RESULT', votes: { alice: 1, bob: 1 } }), 'alice')
