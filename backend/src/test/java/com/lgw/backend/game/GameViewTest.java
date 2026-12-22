@@ -110,6 +110,9 @@ class GameViewTest {
         // A werewolf sees the team of the other werewolves, not where they are.
         assertThat(seenBy("carol", game, GameView.PlayerView::position)).containsExactly(null, null, "mill", null);
         assertThat(game.visibleTo("carol").players().get(3).team()).isEqualTo("WEREWOLF");
+        // Only the team of the pack: not the exact role of each werewolf.
+        assertThat(game.visibleTo("carol").players().get(3).role()).isNull();
+        assertThat(game.visibleTo("carol").players().get(2).role()).isEqualTo("werewolf");
     }
 
     @Test

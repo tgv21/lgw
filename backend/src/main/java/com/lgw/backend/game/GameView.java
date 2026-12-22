@@ -141,8 +141,8 @@ public record GameView(
     /**
      * The game as a player sees it. While the game runs:
      * <ul>
-     *   <li>roles and teams are secret: a player sees their own, and a werewolf (team) also sees the role and
-     *       team of the other werewolves; a seer sees the role and team of the players they saw; the others are
+     *   <li>roles and teams are secret: a player sees their own, and a werewolf (team) also sees the team (not the
+     *       role) of the other werewolves; a seer sees the role and team of the players they saw; the others are
      *       {@code null}, except for the dead players (a death announces the role) and the revealed village
      *       idiot;</li>
      *   <li>what a player learnt with their abilities ({@link #secrets()}) is only shown to them;</li>
@@ -187,8 +187,11 @@ public record GameView(
                     boolean announcedDeath = !player.alive() && knowers == null;
                     boolean knowsDeath = knowers == null || seesEveryPlace || knowers.contains(viewerId);
                     boolean revealed = announcedDeath || player.roleRevealed() || seenByViewer.contains(player.id());
-                    PlayerView seen = revealed || (WEREWOLF.equals(viewerTeam) && WEREWOLF.equals(player.team()))
-                            ? player : player.withRoleAndTeam(null, null);
+                    boolean packMate = WEREWOLF.equals(viewerTeam) && WEREWOLF.equals(player.team());
+                    // The pack knows who is in it, not the exact role of each werewolf (Warwick or a simple one).
+                    PlayerView seen = revealed ? player
+                            : packMate ? player.withRoleAndTeam(null, player.team())
+                            : player.withRoleAndTeam(null, null);
                     if (seen.killedBy() != null && !seen.killedBy().equals(viewerId)) {
                         seen = seen.withKiller(null);
                     }
