@@ -297,7 +297,7 @@ default): `rolesInPlay` is then `null` while the game runs, and in the lobby its
 only: the core does not know it. Once the game is over, `rolesInPlay` is always shown.
 
 **Secret roles**: while a game runs, a player sees their own role and team only (a werewolf also sees the
-other werewolves, and a seer the players they saw); the others' `role` and `team` are `null`, except for the
+`team` of the other werewolves, not their exact `role`; a seer sees the players they saw); the others' `role` and `team` are `null`, except for the
 dead (a death announces the role and team of the player to everybody) and the revealed village idiot. `killedBy` is only shown to the killer, and `votedFor` only to the voter. Every role, team and killer
 is shown once the game is over.
 
