@@ -40,4 +40,15 @@ class GameUpdateTest {
         assertEquals(List.of("a"), spotted.places());
         assertThrows(UnsupportedOperationException.class, () -> spotted.places().add("c"));
     }
+
+    @Test
+    void corpseAndRevivalUpdatesRequireTheirFields() {
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CorpseAppeared(null, "a"));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CorpseAppeared(P1, null));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CorpseRemoved(null, "a"));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CorpseRemoved(P1, null));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.PlayerRevived(null, P2, "a"));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.PlayerRevived(P1, null, "a"));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.PlayerRevived(P1, P2, null));
+    }
 }

@@ -7,6 +7,8 @@ import com.lgw.core.game.GameStart;
 import com.lgw.core.game.MarksReport;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
+import com.lgw.core.protocol.CorpseAppearedMessage;
+import com.lgw.core.protocol.CorpseRemovedMessage;
 import com.lgw.core.protocol.EventRejectedMessage;
 import com.lgw.core.protocol.GameCreatedMessage;
 import com.lgw.core.protocol.GameEndedMessage;
@@ -17,6 +19,7 @@ import com.lgw.core.protocol.IdiotRevealedMessage;
 import com.lgw.core.protocol.LonersSpottedMessage;
 import com.lgw.core.protocol.PlayerMarkedMessage;
 import com.lgw.core.protocol.PlayerProtectedMessage;
+import com.lgw.core.protocol.PlayerRevivedMessage;
 import com.lgw.core.protocol.RoleAnnouncedMessage;
 import com.lgw.core.protocol.RoleSeenMessage;
 import com.lgw.core.protocol.PlayerMovedMessage;
@@ -87,6 +90,12 @@ public final class BackendNotifier implements GameListener {
                         new IdiotRevealedMessage(gameId.value(), revealed.player().value());
                 case GameUpdate.LonersSpotted spotted ->
                         new LonersSpottedMessage(gameId.value(), spotted.player().value(), spotted.places());
+                case GameUpdate.CorpseAppeared corpse ->
+                        new CorpseAppearedMessage(gameId.value(), corpse.player().value(), corpse.place());
+                case GameUpdate.CorpseRemoved corpse ->
+                        new CorpseRemovedMessage(gameId.value(), corpse.player().value(), corpse.place());
+                case GameUpdate.PlayerRevived revived -> new PlayerRevivedMessage(gameId.value(),
+                        revived.reviver().value(), revived.player().value(), revived.place());
             });
         }
     }

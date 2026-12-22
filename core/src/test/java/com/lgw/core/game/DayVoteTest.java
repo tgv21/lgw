@@ -85,4 +85,28 @@ class DayVoteTest {
         votes.put(b, countB);
         return votes;
     }
+
+    @Test
+    void forgetsTheBallotOfAPlayerAndTheBallotsAgainstThem() {
+        vote.cast(P1, P2);
+        vote.cast(P2, P3);
+        vote.cast(P3, P2);
+
+        vote.forget(P2);
+
+        assertEquals(java.util.Optional.empty(), vote.ballotOf(P1));
+        assertEquals(java.util.Optional.empty(), vote.ballotOf(P2));
+        assertEquals(java.util.Optional.empty(), vote.ballotOf(P3));
+        assertEquals(Map.of(), vote.count(player -> true, ORDER));
+    }
+
+    @Test
+    void forgettingAPlayerKeepsTheOtherBallots() {
+        vote.cast(P1, P3);
+        vote.cast(P2, P1);
+
+        vote.forget(P2);
+
+        assertEquals(Map.of(P3, 1), vote.count(player -> true, ORDER));
+    }
 }

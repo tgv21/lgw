@@ -108,7 +108,7 @@ class ConfigurationValidatorTest {
 
     @Test
     void rejectsUnknownRoles() {
-        assertRejected(config(players(2), Map.of("villager", 1, "witch", 1)), "unknown role: witch");
+        assertRejected(config(players(2), Map.of("villager", 1, "necromancer", 1)), "unknown role: necromancer");
         assertRejected(config(players(2), Map.of("VILLAGER", 1, "werewolf", 1)), "unknown role: VILLAGER");
     }
 
@@ -209,5 +209,17 @@ class ConfigurationValidatorTest {
     void requiresCatalogs() {
         assertThrows(NullPointerException.class, () -> new ConfigurationValidator(null, RoleCatalog.standard()));
         assertThrows(NullPointerException.class, () -> new ConfigurationValidator(TestMaps.catalog(), null));
+    }
+
+    @Test
+    void everySoloPlayerCountsAsATeamOfTheirOwn() {
+        ConfigurationValidator standard = new ConfigurationValidator(TestMaps.catalog(), RoleCatalog.standard());
+
+        assertDoesNotThrow(() -> standard.validate(config(players(2), Map.of("assassin", 2))),
+                "two assassins are two sides");
+        assertDoesNotThrow(() -> standard.validate(config(players(3), Map.of("assassin", 1, "villager", 2))));
+        InvalidConfigurationException error = assertThrows(InvalidConfigurationException.class,
+                () -> standard.validate(config(players(1), Map.of("assassin", 1))));
+        assertEquals("at least 2 teams are required", error.getMessage());
     }
 }

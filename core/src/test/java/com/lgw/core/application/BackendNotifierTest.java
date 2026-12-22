@@ -1,5 +1,8 @@
 package com.lgw.core.application;
 
+import com.lgw.core.protocol.PlayerRevivedMessage;
+import com.lgw.core.protocol.CorpseRemovedMessage;
+import com.lgw.core.protocol.CorpseAppearedMessage;
 import com.lgw.core.protocol.LonersSpottedMessage;
 import com.lgw.core.protocol.IdiotRevealedMessage;
 import com.lgw.core.protocol.PlayerProtectedMessage;
@@ -264,5 +267,23 @@ class BackendNotifierTest {
     @Test
     void requiresASender() {
         assertThrows(NullPointerException.class, () -> new BackendNotifier(null));
+    }
+
+    @Test
+    void reportsTheCorpsesAndTheRevivals() {
+        notifier.onGameUpdated(GAME_ID, List.of(new GameUpdate.CorpseAppeared(PlayerId.of("p2"), "farm"),
+                new GameUpdate.CorpseRemoved(PlayerId.of("p2"), "farm"),
+                new GameUpdate.PlayerRevived(PlayerId.of("p1"), PlayerId.of("p3"), "mill")));
+
+        assertEquals(List.of(new CorpseAppearedMessage("g1", "p2", "farm"), new CorpseRemovedMessage("g1", "p2", "farm"),
+                new PlayerRevivedMessage("g1", "p1", "p3", "mill")), sent);
+    }
+
+    @Test
+    void reportsTheKillOfAnAssassin() {
+        notifier.onEventAccepted(GAME_ID, new UseAbilityEvent(PlayerId.of("p1"), Ability.ASSASSINATE, PlayerId.of("p2")),
+                List.of(new GameUpdate.PlayerKilled(PlayerId.of("p2"), PlayerId.of("p1"), DeathCause.ASSASSIN)));
+
+        assertEquals(List.of(new PlayerKilledMessage("g1", "p2", "p1", "ASSASSIN")), sent);
     }
 }

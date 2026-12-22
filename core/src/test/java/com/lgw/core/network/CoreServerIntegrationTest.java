@@ -164,6 +164,9 @@ class CoreServerIntegrationTest {
         assertEquals(villagers.get(0), firstKill.get("playerId").asText());
         assertTrue(firstKill.get("killerId").isNull());
         assertEquals("WEREWOLVES", firstKill.get("cause").asText());
+        JsonNode corpse = backend.receive("CORPSE_APPEARED");
+        assertEquals(villagers.get(0), corpse.get("playerId").asText());
+        assertEquals("well", corpse.get("place").asText());
         assertEquals("DAY", backend.receive("PHASE_CHANGED").get("phase").asText());
         backend.getMarks("g1");
         assertEquals(0, backend.receive("MARKS").get("marks").size(), "marks are cleared with the night");
@@ -173,11 +176,15 @@ class CoreServerIntegrationTest {
         JsonNode secondNight = backend.receive("PHASE_CHANGED");
         assertEquals("NIGHT", secondNight.get("phase").asText());
         assertEquals(2, secondNight.get("day").asInt());
+        JsonNode removed = backend.receive("CORPSE_REMOVED");
+        assertEquals(villagers.get(0), removed.get("playerId").asText(), "the corpse lay for one day");
+        assertEquals("well", removed.get("place").asText());
         backend.useAbility("g1", werewolf, "MARK", villagers.get(1));
         backend.receive("PLAYER_MARKED");
 
         scheduler.fire();
         assertEquals(villagers.get(1), backend.receive("PLAYER_KILLED").get("playerId").asText());
+        backend.receive("CORPSE_APPEARED");
 
         JsonNode ended = backend.receive("GAME_ENDED");
         assertEquals("WEREWOLF", ended.get("winningTeam").asText());
@@ -354,6 +361,92 @@ class CoreServerIntegrationTest {
         assertEquals(3, backend.receive("LONERS_SPOTTED").get("places").size(), "Warwick is now alone at the well");
     }
 
+    /** Moves every player of a hamlet game who is not there yet to the well, next to every other place. */
+    private static void gatherAtTheWell(TestBackendClient backend, JsonNode created) throws IOException {
+        for (Map.Entry<String, JsonNode> position : created.get("positions").properties()) {
+            if (!position.getValue().asText().equals("well")) {
+                backend.movePlayer("g1", position.getKey(), "well");
+                assertEquals("well", backend.receive("PLAYER_MOVED").get("to").asText());
+            }
+        }
+    }
+
+    @Test
+    void theAssassinKillsWithoutCorpseAndWinsAlone() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "hamlet", List.of("p1", "p2", "p3"),
+                Map.of("assassin", 1, "villager", 1, "werewolf", 1));
+        JsonNode created = backend.receive("GAME_CREATED");
+        String assassin = playersWithRole(created, "assassin").getFirst();
+        String villager = playersWithRole(created, "villager").getFirst();
+        String werewolf = playersWithRole(created, "werewolf").getFirst();
+        assertEquals("SOLO", created.get("teams").get(assassin).asText());
+        assertEquals(3, created.get("speeds").get(assassin).asInt());
+        scheduler.awaitScheduled(1);
+        gatherAtTheWell(backend, created);
+
+        backend.useAbility("g1", assassin, "ASSASSINATE", villager);
+        assertEquals("ASSASSINATE can only be used during the night",
+                backend.receive("EVENT_REJECTED").get("reason").asText());
+        scheduler.fire();
+        backend.receive("PHASE_CHANGED");
+
+        backend.useAbility("g1", assassin, "ASSASSINATE", villager);
+        JsonNode killed = backend.receive("PLAYER_KILLED");
+        assertEquals(villager, killed.get("playerId").asText());
+        assertEquals(assassin, killed.get("killerId").asText());
+        assertEquals("ASSASSIN", killed.get("cause").asText());
+        backend.useAbility("g1", assassin, "ASSASSINATE", werewolf);
+        assertEquals("ASSASSINATE already used (limit: 1 per phase, not two days in a row)",
+                backend.receive().get("reason").asText(), "no corpse message before the rejection");
+
+        backend.killPlayer("g1", werewolf);
+        backend.receive("PLAYER_KILLED");
+        assertEquals("well", backend.receive("CORPSE_APPEARED").get("place").asText());
+        JsonNode ended = backend.receive("GAME_ENDED");
+        assertEquals("SOLO", ended.get("winningTeam").asText());
+        assertEquals(assassin, ended.get("winners").get(0).asText());
+        assertEquals(1, ended.get("winners").size());
+    }
+
+    @Test
+    void theWitchBringsBackTheVictimOfTheWerewolves() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "hamlet", List.of("p1", "p2", "p3", "p4"),
+                Map.of("witch", 1, "villager", 2, "werewolf", 1));
+        JsonNode created = backend.receive("GAME_CREATED");
+        String witch = playersWithRole(created, "witch").getFirst();
+        String victim = playersWithRole(created, "villager").getFirst();
+        String werewolf = playersWithRole(created, "werewolf").getFirst();
+        assertEquals("VILLAGER", created.get("teams").get(witch).asText());
+        scheduler.awaitScheduled(1);
+        gatherAtTheWell(backend, created);
+
+        scheduler.fire();
+        backend.receive("PHASE_CHANGED");
+        backend.useAbility("g1", werewolf, "MARK", victim);
+        backend.receive("PLAYER_MARKED");
+        scheduler.fire();
+        assertEquals(victim, backend.receive("PLAYER_KILLED").get("playerId").asText());
+        JsonNode corpse = backend.receive("CORPSE_APPEARED");
+        assertEquals(victim, corpse.get("playerId").asText());
+        assertEquals("well", corpse.get("place").asText());
+        backend.receive("PHASE_CHANGED");
+
+        backend.useAbility("g1", witch, "RESURRECT", victim);
+        JsonNode revived = backend.receive("PLAYER_REVIVED");
+        assertEquals(witch, revived.get("reviverId").asText());
+        assertEquals(victim, revived.get("playerId").asText());
+        assertEquals("well", revived.get("place").asText());
+
+        backend.killPlayer("g1", victim);
+        backend.receive("PLAYER_KILLED");
+        backend.receive("CORPSE_APPEARED");
+        backend.useAbility("g1", witch, "RESURRECT", victim);
+        assertEquals("RESURRECT already used (limit: 1 per game)",
+                backend.receive("EVENT_REJECTED").get("reason").asText());
+    }
+
     @Test
     void rejectsMarksRequestsForUnknownGames() throws Exception {
         TestBackendClient backend = connectBackend();
@@ -399,12 +492,17 @@ class CoreServerIntegrationTest {
         JsonNode roles = backend.receive("ROLE_LIST").get("roles");
         Map<String, JsonNode> byName = new LinkedHashMap<>();
         roles.forEach(role -> byName.put(role.get("name").asText(), role));
-        assertEquals(List.of("bodyguard", "chatty_seer", "idiot", "seer", "villager", "warwick", "werewolf"),
-                List.copyOf(byName.keySet()));
+        assertEquals(List.of("assassin", "bodyguard", "chatty_seer", "idiot", "seer", "villager", "warwick", "werewolf",
+                "witch"), List.copyOf(byName.keySet()));
         byName.forEach((name, role) -> {
-            assertEquals(name.equals("warwick") || name.equals("werewolf") ? "WEREWOLF" : "VILLAGER",
-                    role.get("baseTeam").asText(), name);
-            assertEquals(name.equals("warwick") ? 3 : 2, role.get("defaultSpeed").asInt(), name);
+            String team = switch (name) {
+                case "warwick", "werewolf" -> "WEREWOLF";
+                case "assassin" -> "SOLO";
+                default -> "VILLAGER";
+            };
+            assertEquals(team, role.get("baseTeam").asText(), name);
+            assertEquals(name.equals("warwick") || name.equals("assassin") ? 3 : 2, role.get("defaultSpeed").asInt(),
+                    name);
             assertTrue(abilityNames(role).contains("VOTE"), name + " votes");
         });
         assertEquals(List.of("MARK", "VOTE", "NIGHT_SPEED"), abilityNames(byName.get("werewolf")));
@@ -414,6 +512,11 @@ class CoreServerIntegrationTest {
         assertEquals(List.of("PROTECT", "VOTE"), abilityNames(byName.get("bodyguard")));
         assertEquals(List.of("VOTE", "VILLAGE_IDIOT"), abilityNames(byName.get("idiot")));
         assertEquals(List.of("VOTE"), abilityNames(byName.get("villager")));
+        assertEquals(List.of("ASSASSINATE", "VOTE"), abilityNames(byName.get("assassin")));
+        assertEquals(List.of("RESURRECT", "VOTE"), abilityNames(byName.get("witch")));
+        assertEquals("1 per phase, not two days in a row",
+                byName.get("assassin").get("abilities").get(0).get("limit").asText());
+        assertEquals("1 per game", byName.get("witch").get("abilities").get(0).get("limit").asText());
 
         JsonNode see = byName.get("seer").get("abilities").get(0);
         assertEquals("1 per phase", see.get("limit").asText());
@@ -471,6 +574,9 @@ class CoreServerIntegrationTest {
         JsonNode killed = backend.receive("PLAYER_KILLED");
         assertEquals("g1", killed.get("gameId").asText());
         assertEquals(villagers.get(0), killed.get("playerId").asText());
+        JsonNode corpse = backend.receive("CORPSE_APPEARED");
+        assertEquals(villagers.get(0), corpse.get("playerId").asText());
+        assertEquals(created.get("positions").get(villagers.get(0)).asText(), corpse.get("place").asText());
 
         backend.killPlayer("g1", villagers.get(0));
         JsonNode rejected = backend.receive("EVENT_REJECTED");
@@ -479,8 +585,10 @@ class CoreServerIntegrationTest {
 
         backend.killPlayer("g1", werewolves.get(0));
         backend.receive("PLAYER_KILLED");
+        backend.receive("CORPSE_APPEARED");
         backend.killPlayer("g1", werewolves.get(1));
         backend.receive("PLAYER_KILLED");
+        backend.receive("CORPSE_APPEARED");
 
         JsonNode ended = backend.receive("GAME_ENDED");
         assertEquals("g1", ended.get("gameId").asText());
@@ -673,7 +781,7 @@ class CoreServerIntegrationTest {
             backend.killPlayer("game" + i, "a" + i);
         }
         int ended = 0;
-        for (int i = 0; i < gameCount * 2; i++) {
+        for (int i = 0; i < gameCount * 3; i++) { // PLAYER_KILLED, CORPSE_APPEARED, GAME_ENDED
             if (backend.receive().get("type").asText().equals("GAME_ENDED")) {
                 ended++;
             }

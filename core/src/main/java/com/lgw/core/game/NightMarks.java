@@ -62,6 +62,14 @@ final class NightMarks {
     }
 
     /**
+     * Drops the marks of a player and the marks on them (e.g. when they die).
+     */
+    void forget(PlayerId player) {
+        marks.remove(player);
+        marks.values().forEach(targets -> targets.remove(player));
+    }
+
+    /**
      * @return the most marked player, drawn at random among the tied ones; empty if nobody is marked
      */
     static Optional<PlayerId> mostMarked(Map<PlayerId, List<PlayerId>> byTarget, RandomGenerator random) {

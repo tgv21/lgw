@@ -36,13 +36,13 @@ backend). The whole project runs with `docker compose up` from the repository ro
 com.lgw.core
 ├── CoreApplication      # entry point: wires the components, starts the server
 ├── ServerArguments      # command-line parsing (port)
-├── domain/              # value objects: PlayerId, GameId, Team, Phase (DAY / NIGHT), GameTime (day + phase)
+├── domain/              # value objects: PlayerId, GameId, Team (incl. SOLO), Phase (DAY / NIGHT), GameTime (day + phase)
 ├── config/              # GameConfiguration + ConfigurationValidator (legality rules)
 ├── role/                # roles: pure data, no threads, no I/O
 │   ├── Ability          # names + descriptions of what a role may do (active or passive)
 │   ├── Role             # name + base team + default speed + abilities (AbilityGrant: ability + usage limit)
 │   ├── UsageLimit       # how often an ability may be used (polymorphic, see below)
-│   ├── StandardRoles    # villager, werewolf, idiot, seer, chatty_seer, bodyguard, warwick
+│   ├── StandardRoles    # villager, werewolf, idiot, seer, chatty_seer, bodyguard, warwick, assassin, witch
 │   └── RoleCatalog      # every known role, by name
 ├── map/                 # map sets: pure data + rules, no threads, no I/O
 │   ├── MapGraph         # undirected, unweighted, connected graph of places (MapNode + capacity)
@@ -60,8 +60,9 @@ com.lgw.core
 │   ├── DayVote          # secret ballots of the current day, counted when the day ends
 │   ├── NightMarks       # marks of the werewolves during the current night (MarksReport for GET_MARKS)
 │   ├── MovementRules    # movement constants (20 s cooldown)
+│   ├── Corpse           # what a dead player leaves where they died, for one day
 │   ├── GameStart        # roles, teams, starting places, phase
-│   ├── GameResult       # winning team + winners
+│   ├── GameResult       # winning team + winners (a SOLO player wins alone)
 │   ├── ability/         # what each ability does (see "Abilities" below)
 │   └── event/           # GameEvent (sealed: kill, move, ability), EventOutcome, GameUpdate, DeathCause
 ├── session/             # concurrency
@@ -99,17 +100,20 @@ reads the map files).
    day number grows when `DAY` comes back). The first switch happens one period after the start.
    When a `DAY` ends, its vote is counted first: `VOTE_RESULT`, then the `PLAYER_KILLED` of the
    eliminated player (if any), then `PHASE_CHANGED` to the `NIGHT` (unless the elimination ended
-   the game). **Day 1 has no vote**: it ends with `PHASE_CHANGED` alone. When a `NIGHT` ends, the most marked player dies first (`PLAYER_KILLED`), then
-   `PHASE_CHANGED` to the `DAY` (unless that death ended the game).
+   the game). **Day 1 has no vote**: it ends with `PHASE_CHANGED` alone. When a `NIGHT` ends, the
+   most marked player dies first (`PLAYER_KILLED`, `CORPSE_APPEARED`), then `PHASE_CHANGED` to the
+   `DAY` (unless that death ended the game). `PHASE_CHANGED` is followed by a `CORPSE_REMOVED` for
+   every corpse that lay there for one day.
 6. Events (`MOVE_PLAYER`, `USE_ABILITY`, and the admin command `KILL_PLAYER`) are queued and
    applied one by one by the game thread, interleaved with the phase changes. The game, as
-   referee, accepts them (`PLAYER_MOVED`, `PLAYER_KILLED`, `PLAYER_MARKED`, `VOTE_CAST`) or rejects them
+   referee, accepts them (`PLAYER_MOVED`, `PLAYER_KILLED`, `PLAYER_MARKED`, `VOTE_CAST`...) or rejects them
    (`EVENT_REJECTED`).
-7. As soon as a single team has living players, the game is over. The game checks this before
+7. As soon as a single **side** has living players, the game is over (a side is a team, except
+   that every `SOLO` player is a side of their own). The game checks this before
    and after every event (accepted or rejected) and every phase change, so a change of team is
    taken into account at the next event or phase change at the latest; once over, the winner never
    changes. Then `GAME_ENDED` is sent with the
-   winners (every player of that team, dead or alive), then the day/night cycle and the thread
+   winners (every player of that team, dead or alive; only the winner for `SOLO`), then the day/night cycle and the thread
    stop and the game is forgotten (its id can be reused).
 
 ### Configuration rules
@@ -117,7 +121,8 @@ reads the map files).
 - a game id, not already used by a running game;
 - at least one player, no missing nor duplicate id;
 - every role of the composition exists (see `LIST_ROLES`) and its count is strictly positive;
-- the base teams of these roles make at least 2 different teams;
+- the players make at least 2 different sides: the base teams of the roles, each player of a
+  `SOLO` role counting as a team of their own (2 assassins are enough, 1 is not);
 - the composition accounts for exactly the number of players;
 - the phase duration is given, in seconds, and is at least **60** (one minute,
   `ConfigurationValidator.MIN_PHASE_DURATION_SECONDS`);
@@ -134,6 +139,8 @@ reads the map files).
 | `chatty_seer` | `VILLAGER` | 2     | `SEE` (1 per phase), `VOTE`, `GOSSIP` (passive)                           |
 | `bodyguard`   | `VILLAGER` | 2     | `PROTECT` (1 per phase), `VOTE`                                           |
 | `idiot`       | `VILLAGER` | 2     | `VOTE`, `VILLAGE_IDIOT` (passive)                                         |
+| `witch`       | `VILLAGER` | 2     | `RESURRECT` (1 per game), `VOTE`                                          |
+| `assassin`    | `SOLO`     | 3     | `ASSASSINATE` (1 per phase, not two days in a row), `VOTE`                |
 
 Unless stated, an ability is unlimited. Every role votes; every werewolf marks and has `NIGHT_SPEED`.
 Voting is an ability like any other, so each role decides whether (and how often) it votes.
@@ -142,6 +149,11 @@ A player has a **role** (fixed for the whole game), a **team** (initially the ba
 role) and a **speed** (initially the default speed of the role). Team and speed are stored apart
 from the role so that they may change during a game; the winners are computed from the current
 teams.
+
+**Solo team**: `SOLO` is not a real team. Every player of that team plays alone, against everyone
+else, other `SOLO` players included: two assassins are not together. A `SOLO` player wins only if
+they are the last living player (`GAME_ENDED` with `winningTeam` `SOLO` and that player alone as
+winner). It is the base team of the solo roles (the assassin).
 
 ### Abilities
 
@@ -153,13 +165,15 @@ marks, protections) lives in the game, reached through `AbilityContext`.
 ```
 AbilityRule (sealed)
 ├── ActiveAbility            used by the player (USE_ABILITY)
+│   ├── ResurrectAbility     any phase, a corpse on the user's place
 │   └── PhaseAbility         usable during one phase only (+ optional extra condition)
 │       ├── SpotLonersAbility        NIGHT, no target
 │       └── TargetedAbility  + target given, known, alive, not the user (unless allowed)
 │           ├── VoteAbility          DAY, from day 2
 │           ├── SeeAbility           DAY
 │           ├── ProtectAbility       DAY, self allowed, not the same player two days in a row
-│           └── MarkAbility          NIGHT, same place, once per target
+│           ├── MarkAbility          NIGHT, same place, once per target
+│           └── AssassinateAbility   NIGHT, same place, kills at once (no corpse)
 └── PassiveAbility           applied by the game through hooks (no-op by default)
     ├── NightSpeedAbility    onPhaseStarted: +1 speed at nightfall, -1 at daybreak
     ├── GossipAbility        afterUse: a RoleSeen is followed by a RoleAnnounced
@@ -194,6 +208,7 @@ ability, the game asks the limit how many uses remain at the current moment, giv
 | `UsageLimit.unlimited()` | `unlimited`   | never                        |
 | `UsageLimit.perPhase(n)` | `n per phase` | of the current day, or night |
 | `UsageLimit.perGame(n)`  | `n per game`  | of the whole game            |
+| `UsageLimit.everyOtherPhase()` | `1 per phase, not two days in a row` | of the current phase and of the same phase the day before |
 
 `perPhase` and `perGame` extend `CountingLimit` ("at most n uses per window"): a new kind of count
 (per day, every other night...) only defines which past uses fall in the current window. Any other
@@ -205,7 +220,15 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
 - `KILL_PLAYER` is an **administration command** (used by admins during a game, not by players):
   rejected if the game is unknown/over, the target is unknown, or already dead. It ignores the
   phase. A dead player leaves the map (their place is freed). `killerId` is `null`, `cause` is
-  `ADMIN`.
+  `ADMIN`; the player leaves a corpse.
+- **Corpses**: a dead player leaves a **corpse** on the place where they died (`CORPSE_APPEARED`,
+  right after `PLAYER_KILLED`), except when the village votes them out (`VOTE`) or the assassin kills
+  them (`ASSASSIN`) (`DeathCause.leavesCorpse()`). A corpse lies there for **one day**: it disappears
+  when the phase of the death comes back the next day (`CORPSE_REMOVED`, right after that
+  `PHASE_CHANGED`). The victim of the werewolves (who dies when night `n` ends) thus lies there
+  during day `n + 1`. A corpse takes no room on the place. When a player dies, their ballot, their
+  marks and their protection, and those against them, are dropped (so nothing of it counts again if
+  they come back to life).
 - `USE_ABILITY` is how players act in the game. Rejected if the game is unknown/over, the ability
   is unknown, the player is unknown or dead, their role does not have the ability, or its usage
   limit is reached (`<ABILITY> already used (limit: <description>)`).
@@ -236,6 +259,15 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
   - `SPOT_LONERS` (Warwick): only during the `NIGHT`, unlimited, no target (a given one is
     ignored). The answer is `LONERS_SPOTTED` (**for Warwick only**): the places where exactly one
     living player stands at that moment (Warwick included, if alone), in map order.
+  - `ASSASSINATE` (assassin): only during the `NIGHT`, once per night and **never two nights in a
+    row** (`everyOtherPhase`); needs a living target, not the assassin, on the **same place**. The
+    target dies at once: `PLAYER_KILLED` with `cause` `ASSASSIN` and the assassin as `killerId`, and
+    **no corpse**. The bodyguard does not protect from it.
+  - `RESURRECT` (witch): during the `DAY` or the `NIGHT`, **once per game**; needs a dead player
+    whose corpse lies on the **witch's place** (`player <id> is alive`, `player <id> left no
+    corpse`, `the corpse of <id> is not on your place`), and room on that place (`place <p> is
+    full`). The player comes back to life there with their role, team and speed; their corpse is
+    gone. The answer is `PLAYER_REVIVED` (**for the whole village**).
 - **Elimination of the village idiot** (`VILLAGE_IDIOT`): the first time the vote designates the
   idiot, they do not die: `VOTE_RESULT` (with them as `eliminatedId`) is followed by
   `IDIOT_REVEALED` (**for the whole village**) instead of `PLAYER_KILLED`; they stay on the map and
@@ -310,8 +342,9 @@ are dropped).
 {"type":"KILL_PLAYER","gameId":"g1","target":"p3"}
 ```
 
-Role names: `villager`, `werewolf`, `idiot`, `seer`, `chatty_seer`, `bodyguard`, `warwick`. Team
-names: `VILLAGER`, `WEREWOLF`. Ability names: `MARK`, `VOTE`, `SEE`, `PROTECT`, `SPOT_LONERS`
+Role names: `villager`, `werewolf`, `idiot`, `seer`, `chatty_seer`, `bodyguard`, `warwick`,
+`assassin`, `witch`. Team names: `VILLAGER`, `WEREWOLF`, `SOLO`. Ability names: `MARK`, `VOTE`,
+`SEE`, `PROTECT`, `ASSASSINATE`, `RESURRECT`, `SPOT_LONERS`
 (`NIGHT_SPEED`, `GOSSIP` and `VILLAGE_IDIOT` are passive: they cannot be used).
 
 ### Core → backend
@@ -320,7 +353,10 @@ names: `VILLAGER`, `WEREWOLF`. Ability names: `MARK`, `VOTE`, `SEE`, `PROTECT`, 
 |------------------|-----------------------------------------------------|----------------------------------------|
 | `GAME_CREATED`   | `gameId`, `map`, `roles` (player id → role name), `teams` (player id → team name), `speeds` (player id → speed), `positions` (player id → place), `phase`, `day`, `phaseDurationSeconds` | game thread started |
 | `GAME_REJECTED`  | `gameId`, `reason`                                  | illegal configuration                  |
-| `PLAYER_KILLED`  | `gameId`, `playerId`, `killerId` (always `null` for now: admin kill, werewolves, vote), `cause` (`ADMIN`/`WEREWOLVES`/`VOTE`) | a player died (not sent for a protected victim nor for the first elimination of the idiot) |
+| `PLAYER_KILLED`  | `gameId`, `playerId`, `killerId` (the assassin for `ASSASSIN`, otherwise `null`), `cause` (`ADMIN`/`WEREWOLVES`/`VOTE`/`ASSASSIN`) | a player died (not sent for a protected victim nor for the first elimination of the idiot) |
+| `CORPSE_APPEARED` | `gameId`, `playerId`, `place`                      | right after a `PLAYER_KILLED` that leaves a corpse — for the whole village |
+| `CORPSE_REMOVED` | `gameId`, `playerId`, `place`                       | one day after the death, right after `PHASE_CHANGED` — for the whole village |
+| `PLAYER_REVIVED` | `gameId`, `reviverId` (the witch), `playerId`, `place` | `RESURRECT` accepted — for the whole village |
 | `PLAYER_MARKED`  | `gameId`, `playerId` (the werewolf), `target`       | mark accepted                          |
 | `MARKS`          | `gameId`, `phase`, `day`, `marks` (marked player id → werewolf ids, only marked players) | answer to `GET_MARKS` |
 | `QUERY_REJECTED` | `gameId`, `query` (e.g. `GET_MARKS`), `reason`      | query on an unknown/finished game      |
@@ -334,7 +370,7 @@ names: `VILLAGER`, `WEREWOLF`. Ability names: `MARK`, `VOTE`, `SEE`, `PROTECT`, 
 | `PHASE_CHANGED`  | `gameId`, `phase` (`DAY`/`NIGHT`), `day`            | every `phaseDurationSeconds`           |
 | `PLAYER_MOVED`   | `gameId`, `playerId`, `from`, `to`                  | move accepted                          |
 | `EVENT_REJECTED` | `gameId`, `eventType`, `reason`                     | event refused (state unchanged)        |
-| `GAME_ENDED`     | `gameId`, `winningTeam`, `winners` (string[])       | one team left, thread destroyed        |
+| `GAME_ENDED`     | `gameId`, `winningTeam` (`SOLO` for a solo winner), `winners` (string[]) | one side left, thread destroyed |
 | `ERROR`          | `reason`                                            | malformed message / connection refused |
 | `CORE_SHUTDOWN`  | `reason`, `interruptedGames` (string[])             | core stopping: last message, then EOF  |
 | `MAP_LIST`       | `maps` (`name`, `description`, `playerCounts`)[]    | answer to `LIST_MAPS`                  |

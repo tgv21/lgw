@@ -459,4 +459,29 @@ class MessageCodecTest {
         assertEquals("ERROR", json.get("type").asText());
         assertEquals("line 1\nline 2", json.get("reason").asText());
     }
+
+    @Test
+    void encodesCorpseAppearedAndRemoved() throws Exception {
+        JsonNode appeared = encode(new CorpseAppearedMessage("g1", "p2", "farm"));
+        JsonNode removed = encode(new CorpseRemovedMessage("g1", "p2", "farm"));
+
+        assertEquals("CORPSE_APPEARED", appeared.get("type").asText());
+        assertEquals("CORPSE_REMOVED", removed.get("type").asText());
+        for (JsonNode json : List.of(appeared, removed)) {
+            assertEquals("g1", json.get("gameId").asText());
+            assertEquals("p2", json.get("playerId").asText());
+            assertEquals("farm", json.get("place").asText());
+        }
+    }
+
+    @Test
+    void encodesPlayerRevived() throws Exception {
+        JsonNode json = encode(new PlayerRevivedMessage("g1", "p1", "p3", "mill"));
+
+        assertEquals("PLAYER_REVIVED", json.get("type").asText());
+        assertEquals("g1", json.get("gameId").asText());
+        assertEquals("p1", json.get("reviverId").asText());
+        assertEquals("p3", json.get("playerId").asText());
+        assertEquals("mill", json.get("place").asText());
+    }
 }

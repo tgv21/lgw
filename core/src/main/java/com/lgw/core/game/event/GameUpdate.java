@@ -18,7 +18,7 @@ public sealed interface GameUpdate {
      * The player died and left the map.
      *
      * @param player the dead player
-     * @param killer the player whose ability killed them, {@code null} when no single player killed them (administration kill, werewolves, vote)
+     * @param killer the player whose ability killed them, {@code null} when no single player killed them (administration kill, werewolves, vote); the assassin for {@code ASSASSIN}
      * @param cause  why the player died
      */
     record PlayerKilled(PlayerId player, PlayerId killer, DeathCause cause) implements GameUpdate {
@@ -26,6 +26,50 @@ public sealed interface GameUpdate {
         public PlayerKilled {
             Objects.requireNonNull(player, "player");
             Objects.requireNonNull(cause, "cause");
+        }
+    }
+
+    /**
+     * A dead player left a corpse on the place where they died. Public.
+     *
+     * @param player the dead player
+     * @param place  where the corpse lies
+     */
+    record CorpseAppeared(PlayerId player, String place) implements GameUpdate {
+
+        public CorpseAppeared {
+            Objects.requireNonNull(player, "player");
+            Objects.requireNonNull(place, "place");
+        }
+    }
+
+    /**
+     * A corpse disappeared, one day after the death. Public.
+     *
+     * @param player the dead player
+     * @param place  where the corpse lay
+     */
+    record CorpseRemoved(PlayerId player, String place) implements GameUpdate {
+
+        public CorpseRemoved {
+            Objects.requireNonNull(player, "player");
+            Objects.requireNonNull(place, "place");
+        }
+    }
+
+    /**
+     * A dead player came back to life where their corpse lay (their corpse is gone). Public.
+     *
+     * @param reviver the player who used {@code RESURRECT}
+     * @param player  the player back to life
+     * @param place   where they stand
+     */
+    record PlayerRevived(PlayerId reviver, PlayerId player, String place) implements GameUpdate {
+
+        public PlayerRevived {
+            Objects.requireNonNull(reviver, "reviver");
+            Objects.requireNonNull(player, "player");
+            Objects.requireNonNull(place, "place");
         }
     }
 

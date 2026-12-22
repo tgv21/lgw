@@ -6,7 +6,7 @@ import java.util.List;
 
 /**
  * The roles shipped with the core. Every role votes; the werewolves (werewolf, Warwick) also mark at
- * night and move one more time during the night.
+ * night and move one more time during the night. The assassin plays alone ({@link Team#SOLO}).
  */
 public final class StandardRoles {
 
@@ -49,7 +49,19 @@ public final class StandardRoles {
     public static final Role WARWICK = new Role("warwick", Team.WEREWOLF, 3,
             List.of(MARK, AbilityGrant.unlimited(Ability.SPOT_LONERS), VOTE, NIGHT_SPEED));
 
-    public static final List<Role> ALL = List.of(VILLAGER, WEREWOLF, IDIOT, SEER, CHATTY_SEER, BODYGUARD, WARWICK);
+    /**
+     * Plays alone, and fast. Kills a player on their place during the night, but never two nights in a
+     * row; the victim leaves no corpse.
+     */
+    public static final Role ASSASSIN = new Role("assassin", Team.SOLO, 3,
+            List.of(new AbilityGrant(Ability.ASSASSINATE, UsageLimit.everyOtherPhase()), VOTE));
+
+    /** Brings back to life, once a game, a player whose corpse lies on her place. */
+    public static final Role WITCH = new Role("witch", Team.VILLAGER, DEFAULT_SPEED,
+            List.of(new AbilityGrant(Ability.RESURRECT, UsageLimit.perGame(1)), VOTE));
+
+    public static final List<Role> ALL = List.of(VILLAGER, WEREWOLF, IDIOT, SEER, CHATTY_SEER, BODYGUARD, WARWICK,
+            ASSASSIN, WITCH);
 
     private StandardRoles() {
     }

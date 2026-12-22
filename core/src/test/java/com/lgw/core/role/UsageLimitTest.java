@@ -112,4 +112,23 @@ class UsageLimitTest {
     void countingLimitsRequireTheCurrentMoment() {
         assertThrows(NullPointerException.class, () -> UsageLimit.perPhase(1).remainingUses(List.of(), null));
     }
+
+    @Test
+    void everyOtherPhaseAllowsOnceAPhaseButNotTheSamePhaseOfTheNextDay() {
+        UsageLimit limit = UsageLimit.everyOtherPhase();
+        GameTime night3 = new GameTime(3, Phase.NIGHT);
+
+        assertEquals(1, limit.remainingUses(List.of(), NIGHT_1));
+        assertEquals(0, limit.remainingUses(List.of(NIGHT_1), NIGHT_1), "once a phase");
+        assertEquals(0, limit.remainingUses(List.of(NIGHT_1), NIGHT_2), "not two nights in a row");
+        assertEquals(1, limit.remainingUses(List.of(NIGHT_1), night3), "again after a night without it");
+        assertEquals(1, limit.remainingUses(List.of(NIGHT_1), DAY_2), "the days do not count against the nights");
+        assertEquals(1, limit.remainingUses(List.of(DAY_1), NIGHT_1));
+        assertEquals(0, limit.remainingUses(List.of(DAY_1), DAY_2));
+        assertFalse(limit.allows(List.of(DAY_1, NIGHT_2), NIGHT_2));
+        assertEquals("1 per phase, not two days in a row", limit.description());
+        assertEquals("UsageLimit[1 per phase, not two days in a row]", limit.toString());
+        assertSame(UsageLimit.everyOtherPhase(), limit);
+        assertThrows(NullPointerException.class, () -> limit.remainingUses(List.of(), null));
+    }
 }

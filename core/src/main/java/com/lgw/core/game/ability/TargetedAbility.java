@@ -47,6 +47,17 @@ public abstract class TargetedAbility extends PhaseAbility {
     }
 
     /**
+     * @return why the target cannot be reached because it does not stand on the place of the user,
+     *         empty if both stand on the same place
+     */
+    protected static Optional<String> notOnSamePlace(AbilityContext context, Player user, Player target) {
+        Optional<String> place = context.positionOf(user.id());
+        return place.isPresent() && place.equals(context.positionOf(target.id()))
+                ? Optional.empty()
+                : Optional.of("player " + target.id() + " is not on the same place");
+    }
+
+    /**
      * Uses the ability on a valid target.
      */
     protected abstract EventOutcome useOn(AbilityContext context, Player user, Player target);

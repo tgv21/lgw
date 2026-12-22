@@ -32,6 +32,14 @@ public enum Ability {
             + " werewolves are about to kill that player at the end of the following night, nobody dies. You cannot"
             + " protect the same player two days in a row.", false),
 
+    /** Kill a living player on the same place, during the night: they die at once, without a corpse. */
+    ASSASSINATE("Kill a living player standing on the same place as you, during the night: they die at once"
+            + " and leave no corpse. Once a night, and never two nights in a row.", false),
+
+    /** Bring back to life the corpse of a player lying on your place. */
+    RESURRECT("Bring back to life a player whose corpse lies on your place, at any moment: they stand up"
+            + " there, with their role and team. Once a game.", false),
+
     /** List the places where exactly one player stands, during the night. */
     SPOT_LONERS("List the places where exactly one living player stands, during the night.", false),
 

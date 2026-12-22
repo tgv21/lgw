@@ -56,6 +56,14 @@ final class DayVote {
     }
 
     /**
+     * Drops the ballot of a player and the ballots against them (e.g. when they die).
+     */
+    void forget(PlayerId player) {
+        ballots.remove(player);
+        ballots.values().removeIf(player::equals);
+    }
+
+    /**
      * @return the only player with the most votes, empty if nobody got a vote or if several are tied
      */
     static Optional<PlayerId> mostVoted(Map<PlayerId, Integer> votes) {

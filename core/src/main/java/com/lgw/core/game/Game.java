@@ -29,8 +29,8 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,10 +44,11 @@ import java.util.random.RandomGenerator;
  *
  * <p>Not thread-safe: a game is owned by exactly one {@link com.lgw.core.session.GameSession} thread.
  * The game starts on day 1, during the day, and alternates day and night ({@link #advancePhase()},
- * driven by the session). It is over as soon as only one team has living players: this is checked
- * before and after every event and every phase change, so a change of team made outside an event is
- * taken into account at the next one. Every living player stands on a place of the map; dead
- * players leave the map. A player may move at most {@linkplain Player#speed() speed} times per phase,
+ * driven by the session). It is over as soon as only one side has living players (a side is a team,
+ * but every {@link Team#SOLO} player is a side of their own): this is checked before and after every
+ * event and every phase change, so a change of team made outside an event is taken into account at the
+ * next one. Every living player stands on a place of the map; dead players leave the map, and most
+ * deaths leave a {@link Corpse} on the place for one day ({@link DeathCause#leavesCorpse()}). A player may move at most {@linkplain Player#speed() speed} times per phase,
  * and at most once every {@link MovementRules#MOVE_COOLDOWN}. Abilities are limited by the
  * {@link com.lgw.core.role.UsageLimit} their role grants them with; what each ability does is defined by
  * its {@link AbilityRules rule}, and the game calls the hooks of the {@link PassiveAbility passive} ones.
@@ -74,10 +75,12 @@ public final class Game {
     private final Map<PlayerId, PlayerId> protections = new HashMap<>();
     /** Last protection of each bodyguard: the day it was made, and the protected player. */
     private final Map<PlayerId, Map.Entry<Integer, PlayerId>> lastProtections = new HashMap<>();
+    /** Corpses lying on the map, in order of death. */
+    private final Map<PlayerId, Corpse> corpses = new LinkedHashMap<>();
     private final AbilityContext context = new Context();
     private Phase phase = Phase.DAY;
     private int day = 1;
-    private Team winningTeam;
+    private GameResult result;
 
     /**
      * @param setup roles, map, starting places and phase duration
@@ -186,22 +189,22 @@ public final class Game {
         return mapState.occupancy(place);
     }
 
+    /**
+     * @return the corpses lying on the map, in order of death
+     */
+    public List<Corpse> corpses() {
+        return List.copyOf(corpses.values());
+    }
+
     public boolean isOver() {
-        return winningTeam != null;
+        return result != null;
     }
 
     /**
      * @return the result of the game, present once the game is over
      */
     public Optional<GameResult> result() {
-        if (!isOver()) {
-            return Optional.empty();
-        }
-        List<PlayerId> winners = players.values().stream()
-                .filter(player -> player.team() == winningTeam)
-                .map(Player::id)
-                .toList();
-        return Optional.of(new GameResult(id(), winningTeam, winners));
+        return Optional.ofNullable(result);
     }
 
     /**
@@ -209,9 +212,11 @@ public final class Game {
      * vote is counted first (except on day 1, which has no vote): the result is revealed and the most
      * voted player is eliminated (or saved by a passive ability). When a night ends, the most marked
      * player dies, unless protected. If a death ends the game, the next phase does not start. Otherwise
-     * the passive abilities are told that the new phase started (e.g. {@link Ability#NIGHT_SPEED}).
+     * the passive abilities are told that the new phase started (e.g. {@link Ability#NIGHT_SPEED}), and
+     * the corpses lying there for one day disappear.
      *
-     * @return what changed (vote result, deaths, phase change), or nothing if the game is over
+     * @return what changed (vote result, deaths, corpses, phase change, corpses removed), or nothing if
+     *         the game is over
      */
     public List<GameUpdate> advancePhase() {
         evaluateEnd();
@@ -235,7 +240,21 @@ public final class Game {
         startPhase();
         evaluateEnd();
         updates.add(new GameUpdate.PhaseChanged(phase, day));
+        updates.addAll(removeExpiredCorpses());
         return List.copyOf(updates);
+    }
+
+    private List<GameUpdate> removeExpiredCorpses() {
+        GameTime now = time();
+        List<GameUpdate> updates = new ArrayList<>();
+        corpses.values().removeIf(corpse -> {
+            if (!corpse.expiredAt(now)) {
+                return false;
+            }
+            updates.add(new GameUpdate.CorpseRemoved(corpse.player(), corpse.place()));
+            return true;
+        });
+        return updates;
     }
 
     /**
@@ -280,7 +299,7 @@ public final class Game {
                 return instead.get();
             }
         }
-        return List.of(die(player, null, DeathCause.VOTE));
+        return die(player, null, DeathCause.VOTE);
     }
 
     /**
@@ -294,7 +313,7 @@ public final class Game {
         nightMarks.clear();
         protections.clear();
         return victim.filter(unused -> !saved)
-                .<List<GameUpdate>>map(player -> List.of(die(players.get(player), null, DeathCause.WEREWOLVES)))
+                .map(player -> die(players.get(player), null, DeathCause.WEREWOLVES))
                 .orElse(List.of());
     }
 
@@ -334,7 +353,7 @@ public final class Game {
         if (!target.isAlive()) {
             return EventOutcome.rejected("player " + kill.target() + " is already dead");
         }
-        return EventOutcome.applied(die(target, null, DeathCause.ADMIN));
+        return new EventOutcome(true, null, die(target, null, DeathCause.ADMIN));
     }
 
     private EventOutcome applyMove(MovePlayerEvent move) {
@@ -465,28 +484,84 @@ public final class Game {
                     .filter(last -> last.getKey() == day - 1)
                     .map(Map.Entry::getValue);
         }
+
+        @Override
+        public boolean isFull(String place) {
+            return mapState.isFull(place);
+        }
+
+        @Override
+        public List<GameUpdate> kill(PlayerId killer, PlayerId victim, DeathCause cause) {
+            Player player = players.get(victim);
+            if (player == null || !player.isAlive()) {
+                throw new IllegalArgumentException("player " + victim + " is not a living player");
+            }
+            return die(player, killer, cause);
+        }
+
+        @Override
+        public Optional<Corpse> corpseOf(PlayerId player) {
+            return Optional.ofNullable(corpses.get(player));
+        }
+
+        @Override
+        public GameUpdate revive(PlayerId reviver, PlayerId playerId) {
+            Corpse corpse = corpses.get(playerId);
+            if (corpse == null) {
+                throw new IllegalArgumentException("player " + playerId + " has no corpse");
+            }
+            mapState.add(playerId, corpse.place());
+            players.get(playerId).revive();
+            corpses.remove(playerId);
+            return new GameUpdate.PlayerRevived(reviver, playerId, corpse.place());
+        }
     }
 
-    private GameUpdate die(Player victim, PlayerId killer, DeathCause cause) {
+    /**
+     * Kills a player: they leave the map, their ballot, marks and protection (and those against them)
+     * are dropped, so that nothing of it counts again if they come back to life, and they leave a
+     * corpse on their place if the cause leaves one.
+     */
+    private List<GameUpdate> die(Player victim, PlayerId killer, DeathCause cause) {
+        Optional<String> place = mapState.positionOf(victim.id());
         victim.kill();
         mapState.remove(victim.id());
-        return new GameUpdate.PlayerKilled(victim.id(), killer, cause);
+        dayVote.forget(victim.id());
+        nightMarks.forget(victim.id());
+        protections.remove(victim.id());
+        List<GameUpdate> updates = new ArrayList<>();
+        updates.add(new GameUpdate.PlayerKilled(victim.id(), killer, cause));
+        if (cause.leavesCorpse() && place.isPresent()) {
+            corpses.put(victim.id(), new Corpse(victim.id(), place.get(), time()));
+            updates.add(new GameUpdate.CorpseAppeared(victim.id(), place.get()));
+        }
+        return updates;
     }
 
-    /** Once over, the game stays over: the winner never changes. */
+    /**
+     * Once over, the game stays over: the winner never changes. The winners of a team are all its
+     * players, dead or alive; a {@link Team#SOLO} player wins alone.
+     */
     private void evaluateEnd() {
         if (isOver()) {
             return;
         }
-        Set<Team> aliveTeams = EnumSet.noneOf(Team.class);
+        Set<Object> aliveSides = new HashSet<>();
+        Player survivor = null;
         for (Player player : players.values()) {
             if (player.isAlive()) {
-                aliveTeams.add(player.team());
+                aliveSides.add(player.team().isSolo() ? player.id() : player.team());
+                survivor = player;
             }
         }
-        // Players die one at a time, so the last team standing always keeps a living player.
-        if (aliveTeams.size() == 1) {
-            winningTeam = aliveTeams.iterator().next();
+        // Players die one at a time, so the last side standing always keeps a living player.
+        if (aliveSides.size() != 1) {
+            return;
         }
+        Team winningTeam = survivor.team();
+        List<PlayerId> winners = winningTeam.isSolo()
+                ? List.of(survivor.id())
+                : players.values().stream().filter(player -> player.team() == winningTeam).map(Player::id).toList();
+        result = new GameResult(id(), winningTeam, winners);
     }
 }
