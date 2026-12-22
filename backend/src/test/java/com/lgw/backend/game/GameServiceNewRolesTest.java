@@ -148,6 +148,71 @@ class GameServiceNewRolesTest {
         assertThat(service.getGame(game.id()).visibleTo("wolf").secrets()).isEmpty();
     }
 
+    @Test
+    void warwicksLonersAreAskedAgainOnTheirOwnAtNightfallAndAfterEachMove() throws Exception {
+        GameView game = startGame();
+
+        core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1));
+        waitForSpotLoners(1);
+        assertThat(service.getGame(game.id()).visibleTo("wolf").secrets().get("wolf").loners().places())
+                .containsExactly("mill", "well");
+
+        core.push(new CoreEvent.PlayerMoved(game.id(), "vic", "well", "square"));
+        waitForSpotLoners(2);
+        core.push(new CoreEvent.PlayerKilled(game.id(), "sam", null, "ADMIN"));
+        waitForSpotLoners(3);
+    }
+
+    @Test
+    void nothingIsAskedByDayNorForADeadWarwick() throws Exception {
+        GameView game = startGame();
+
+        core.push(new CoreEvent.PlayerMoved(game.id(), "vic", "well", "square"),
+                new CoreEvent.PlayerKilled(game.id(), "wolf", null, "ADMIN"),
+                new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1));
+        Thread.sleep(200);
+
+        assertThat(core.commands).noneMatch(command -> command instanceof CoreCommand.UseAbility);
+    }
+
+    @Test
+    void aRefusedAutomaticRequestDoesNotTakeTheAnswerOfAPlayersEvent() throws Exception {
+        GameView game = startGame();
+        // The core refuses the automatic SPOT_LONERS (e.g. the day came first), then accepts the seer's SEE.
+        core.script = command -> switch (command) {
+            case CoreCommand.UseAbility use when "SPOT_LONERS".equals(use.ability()) ->
+                    List.of(new CoreEvent.EventRejected(use.gameId(), "USE_ABILITY", "night only"));
+            case CoreCommand.UseAbility use when "SEE".equals(use.ability()) ->
+                    List.of(new CoreEvent.RoleSeen(use.gameId(), use.playerId(), use.target(), "warwick"));
+            default -> List.of();
+        };
+        core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1));
+        long deadline = System.nanoTime() + 2_000_000_000L;
+        while (core.commands.stream().noneMatch(c -> c instanceof CoreCommand.UseAbility) && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        Thread.sleep(50);
+
+        GameView after = service.useAbility(game.id(), "sam", "SEE", "wolf");
+
+        assertThat(after.visibleTo("sam").secrets().get("sam").seenRoles()).hasSize(1);
+    }
+
+    /** Waits until the backend asked {@code SPOT_LONERS} for Warwick {@code count} times (on another thread). */
+    private void waitForSpotLoners(int count) throws InterruptedException {
+        CoreCommand spot = new CoreCommand.UseAbility("g1", "wolf", "SPOT_LONERS", null);
+        long deadline = System.nanoTime() + 2_000_000_000L;
+        while (System.nanoTime() < deadline) {
+            if (core.commands.stream().filter(spot::equals).count() >= count) {
+                Thread.sleep(50); // its answer
+                assertThat(core.commands.stream().filter(spot::equals).count()).isEqualTo(count);
+                return;
+            }
+            Thread.sleep(10);
+        }
+        throw new AssertionError("SPOT_LONERS was not asked " + count + " times: " + core.commands);
+    }
+
     // --- Village idiot ---
 
     @Test

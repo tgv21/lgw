@@ -63,6 +63,9 @@ import org.slf4j.LoggerFactory;
  * eliminated by the vote or killed by the werewolves at the end of the night, {@code GAME_ENDED},
  * {@code CORE_SHUTDOWN}) update the games as they come.
  *
+ * <p>At night, after each move, death and at nightfall, the backend asks the core again where a single player
+ * stands ({@code SPOT_LONERS}) for each living Warwick, so their list follows the night on its own.
+ *
  * <p>Every change of a game (creation, move, mark, kill, phase, end, interruption) is announced to the change
  * listeners ({@link #addChangeListener}), e.g. to push it to the players.
  *
@@ -86,10 +89,14 @@ public class GameService implements CoreEventListener {
      * @param target  the target of the ability, if any
      */
     private record PendingEvent(String type, String player, String ability, String target,
-                                CompletableFuture<GameView> result) {
+                                CompletableFuture<GameView> result, boolean unattended) {
 
         PendingEvent(String type, String player) {
-            this(type, player, null, null, new CompletableFuture<>());
+            this(type, player, null, null, new CompletableFuture<>(), false);
+        }
+
+        PendingEvent(String type, String player, String ability, String target, CompletableFuture<GameView> result) {
+            this(type, player, ability, target, result, false);
         }
     }
 
@@ -365,6 +372,50 @@ public class GameService implements CoreEventListener {
                 .toList();
     }
 
+    /**
+     * At night, asks the core again where a single player stands ({@code SPOT_LONERS}) for every living player whose
+     * role has it (Warwick), so that their list follows the moves and deaths of the night without them asking. Sent
+     * on its own thread: never from the thread reading the core's messages.
+     */
+    private void refreshLoners(String gameId) {
+        Game game = games.get(gameId);
+        if (game == null || game.status() != GameStatus.RUNNING || game.phase() != Phase.NIGHT) {
+            return;
+        }
+        List<String> spotters = game.livingRoles().entrySet().stream()
+                .filter(entry -> spotsLoners(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .toList();
+        if (spotters.isEmpty()) {
+            return;
+        }
+        Thread.ofVirtual().name("loners-" + gameId).start(() -> spotters.forEach(player ->
+                sendUnattended(gameId, new PendingEvent(CoreEvent.USE_ABILITY, player, SPOT_LONERS, null,
+                        new CompletableFuture<>(), true), new CoreCommand.UseAbility(gameId, player, SPOT_LONERS, null))));
+    }
+
+    /** Whether the role has {@code SPOT_LONERS}, as far as the stored roles tell ({@code warwick} without them). */
+    private boolean spotsLoners(String role) {
+        return role != null && roles.apply(role).map(found -> found.has(SPOT_LONERS)).orElse("warwick".equals(role));
+    }
+
+    /**
+     * Sends an event nobody waits for, queued like the others so that the core's answers keep matching the events in
+     * order. Its answer only updates the game; a refusal is logged.
+     */
+    private void sendUnattended(String gameId, PendingEvent pending, CoreCommand command) {
+        Deque<PendingEvent> queue = pendingEvents.computeIfAbsent(gameId, id -> new ArrayDeque<>());
+        synchronized (queue) {
+            queue.addLast(pending);
+            try {
+                sender.send(command);
+            } catch (IOException e) {
+                queue.remove(pending);
+                log.debug("Game {}: could not send {}: {}", gameId, command, e.getMessage());
+            }
+        }
+    }
+
     private GameView submitEvent(String gameId, PendingEvent pending, CoreCommand command) {
         Game game = find(gameId);
         if (game.status() != GameStatus.RUNNING) {
@@ -474,6 +525,7 @@ public class GameService implements CoreEventListener {
         }
         game.kill(event.playerId(), event.killerId(), event.cause(), clock.instant());
         changed(event.gameId());
+        refreshLoners(event.gameId());
         if (event.byVote()) {
             // The end of the day eliminates them: no event waits for it.
             log.info("Game {}: player {} eliminated by the vote", event.gameId(), event.playerId());
@@ -639,6 +691,7 @@ public class GameService implements CoreEventListener {
         }
         game.changePhase(phase, event.day(), clock.instant());
         changed(event.gameId());
+        refreshLoners(event.gameId());
         log.info("Game {}: {} {}", event.gameId(), phase, event.day());
     }
 
@@ -650,6 +703,7 @@ public class GameService implements CoreEventListener {
         }
         game.move(event.playerId(), event.to(), clock.instant());
         changed(event.gameId());
+        refreshLoners(event.gameId());
         log.info("Game {}: player {} moved from {} to {}", event.gameId(), event.playerId(), event.from(), event.to());
         completeEvent(event.gameId(), game, pending ->
                 pending.type().equals(CoreEvent.MOVE_PLAYER) && pending.player().equals(event.playerId()));
@@ -734,6 +788,8 @@ public class GameService implements CoreEventListener {
         pendingEvents.values().forEach(queue -> {
             synchronized (queue) {
                 queue.forEach(pending -> pending.result().completeExceptionally(new CoreUnavailableException(reason)));
+                // Nobody waits for them to remove them: they would take the answers of later events.
+                queue.removeIf(PendingEvent::unattended);
             }
         });
         pendingMarks.values().forEach(queue -> {

@@ -249,7 +249,9 @@ alone, or nothing):
   alive), nobody dies.
 - `SPOT_LONERS` (Warwick): at night, no target, as often as they like. The answer comes with `LONERS_SPOTTED`:
   `secrets.<warwick>.loners` is `{"at":"…","day":1,"places":["mill"]}`, the places where exactly one living player
-  stood at that moment (Warwick included); cleared at the next phase change.
+  stood at that moment (Warwick included); cleared at the next phase change. Warwick does not need to ask: at
+  nightfall and after every move and death of the night, the backend sends `SPOT_LONERS` itself for each living
+  Warwick, so `loners` (and the game stream) follows the night on its own.
 - `VILLAGE_IDIOT` (idiot, passive): the first time the vote designates them, they survive: `VOTE_RESULT` is
   followed by `IDIOT_REVEALED` instead of a death. Their role and team are shown to everybody
   (`roleRevealed`: `true`), they lose the vote (`lostAbilities`: `["VOTE"]`) and an `IDIOT_REVEALED` log

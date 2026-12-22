@@ -179,6 +179,21 @@ final class Game {
         return status;
     }
 
+    synchronized Phase phase() {
+        return phase;
+    }
+
+    /** Role of each living player (in the order of the players), {@code null} when unknown. */
+    synchronized Map<String, String> livingRoles() {
+        Map<String, String> living = new LinkedHashMap<>();
+        roles.forEach((player, role) -> {
+            if (Boolean.TRUE.equals(alive.get(player))) {
+                living.put(player, role);
+            }
+        });
+        return living;
+    }
+
     synchronized boolean hasPlayer(String player) {
         return roles.containsKey(player);
     }
@@ -269,6 +284,9 @@ final class Game {
 
     /** The places where a single player stands, as {@code player} asked during the night ({@code LONERS_SPOTTED}). */
     synchronized void spotLoners(String player, List<String> places, Instant at) {
+        if (phase != Phase.NIGHT) {
+            return; // only worth the night it was asked: never kept once the day came
+        }
         loners.put(player, new GameView.Loners(at, day, places));
     }
 
