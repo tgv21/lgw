@@ -2,6 +2,7 @@ package com.lgw.backend.game;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -198,6 +199,12 @@ public record GameView(
 
         public Loners {
             places = places == null ? List.of() : List.copyOf(places);
+        }
+
+        /** The same answer without {@code removed} places. */
+        Loners without(String... removed) {
+            List<String> gone = Arrays.asList(removed);
+            return new Loners(at, day, places.stream().filter(place -> !gone.contains(place)).toList());
         }
     }
 
