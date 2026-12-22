@@ -173,7 +173,7 @@ export interface PlayerSecrets {
   revivals?: AbilityUse[]
 }
 
-/** A corpse on the map (public): a dead player leaves one where they died, for one day. */
+/** A corpse on the map, not reported yet: the werewolves' victim leaves one where they died, for one day. */
 export interface Corpse {
   playerId: string
   place: string
@@ -226,6 +226,13 @@ export interface GameLogEntry {
   players?: string[]
   /** `GAME_INTERRUPTED`. */
   reason?: string
+  /** `PLAYER_DIED`: who reported the corpse, which announced the death. */
+  reporterId?: string
+  /**
+   * A secret entry, only told to some players: a death by the werewolves (the victim and the pack) or the assassin
+   * (the victim and the assassin), without the role; a resurrection (the witch and the revived player).
+   */
+  secret?: boolean
 }
 
 /** The marks of the werewolves during the current night (`GET /api/games/{id}/marks`, werewolves only). */
@@ -273,6 +280,10 @@ export interface Game {
   log?: GameLogEntry[]
   /** What each player learnt with their abilities; while the game runs, only the viewer's own entry. */
   secrets?: Record<string, PlayerSecrets>
-  /** The corpses lying on the map, for everybody. */
+  /** The corpses not reported yet; while the game runs, a living player only sees those of their place. */
   corpses?: Corpse[]
+  /** The full places; while the game runs, a living player only learns it for the places next to theirs. */
+  fullPlaces?: string[]
+  /** Grows with every change: of two states of the game, the one with the higher revision is the latest. */
+  revision?: number
 }

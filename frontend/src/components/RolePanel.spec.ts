@@ -89,21 +89,36 @@ describe('RolePanel', () => {
     expect(after.find('[data-test="kills"]').text()).toContain('Nuit 2 : Dan')
   })
 
-  it('lets the witch bring back a corpse of her place once', async () => {
+  it('lists the corpses of the place: everybody may report them, the witch may bring one back once', async () => {
     const witch: Game = {
       ...game,
       players: [{ ...game.players[0]!, role: 'witch' }, ...game.players.slice(1)],
       corpses: [{ playerId: 'dan', place: 'square' }],
     }
     const panel = mount(RolePanel, { props: { game: witch, meId: 'sam' } })
-    await panel.find('[data-test="resurrect-form"] select').setValue('dan')
-    await panel.find('[data-test="resurrect-form"]').trigger('submit')
-    await panel.find('[data-test="resurrect-form"]').trigger('submit')
+    const corpse = panel.find('[data-test="corpses-panel"] [data-corpse="dan"]')
+    expect(corpse.text()).toContain('Dan')
+    await corpse.find('[data-test="corpse-resurrect"]').trigger('click')
+    expect(panel.emitted('resurrect')).toBeUndefined()
+    await corpse.find('[data-test="corpse-resurrect"]').trigger('click')
     expect(panel.emitted('resurrect')).toEqual([['dan']])
+    await corpse.find('[data-test="corpse-report"]').trigger('click')
+    await corpse.find('[data-test="corpse-report"]').trigger('click')
+    expect(panel.emitted('report')).toEqual([['dan']])
 
     const used: Game = { ...witch, secrets: { sam: { seenRoles: [], protections: [], loners: null, revivals: [{ day: 1, playerId: 'bob' }] } } }
     const done = mount(RolePanel, { props: { game: used, meId: 'sam' } })
-    expect(done.find('[data-test="resurrect-form"]').exists()).toBe(false)
+    expect(done.find('[data-test="corpse-resurrect"]').exists()).toBe(false)
+    expect(done.find('[data-test="corpse-report"]').exists()).toBe(true)
     expect(done.find('[data-test="revival"]').text()).toContain('tu as ramené Bob à la vie')
   })
+
+  it('tells the assassin that nobody hears of the murder, and the salvateur does not stop it', () => {
+    const assassin: Game = { ...game, players: [{ ...game.players[0]!, role: 'assassin', team: 'SOLO' }, ...game.players.slice(1)] }
+    const text = mount(RolePanel, { props: { game: assassin, meId: 'sam' } }).find('[data-test="my-role"]').text()
+    expect(text).toContain('personne n\'est prévenu')
+    expect(text).toContain('salvateur')
+    expect(text).not.toContain('garde du corps')
+  })
+
 })

@@ -209,21 +209,32 @@ describe('PlayerList', () => {
     expect(mount(PlayerList, { props: { game: lastNight, meId: 'alice' } }).find('[data-test="assassinate"]').exists()).toBe(false)
   })
 
-  it('shows where a corpse lies, and lets the witch bring the player back from her place', async () => {
+  it('shows a corpse of the place, to report, and lets the witch bring the player back instead', async () => {
     const withCorpse: Game = {
       ...game,
       players: [{ ...game.players[0]!, role: 'witch', team: 'VILLAGER', position: 'well' }, game.players[1]!, game.players[2]!],
       corpses: [{ playerId: 'carol', place: 'well' }],
     }
     const list = mount(PlayerList, { props: { game: withCorpse, meId: 'alice' } })
-    expect(list.find('[data-player="carol"] [data-test="corpse"]').text()).toBe('💀 corps à well')
+    expect(list.find('[data-player="carol"] [data-test="corpse"]').text()).toBe('💀 corps à well, pas encore signalé')
+
+    const report = list.find('[data-player="carol"] [data-test="report"]')
+    await report.trigger('click')
+    expect(list.emitted('report')).toBeUndefined()
+    await report.trigger('click')
+    expect(list.emitted('report')).toEqual([['carol']])
+
     const revive = list.find('[data-player="carol"] [data-test="resurrect"]')
     await revive.trigger('click')
     expect(list.emitted('resurrect')).toBeUndefined()
     await revive.trigger('click')
     expect(list.emitted('resurrect')).toEqual([['carol']])
 
-    const elsewhere: Game = { ...withCorpse, corpses: [{ playerId: 'carol', place: 'barn' }] }
-    expect(mount(PlayerList, { props: { game: elsewhere, meId: 'alice' } }).find('[data-test="resurrect"]').exists()).toBe(false)
+    // Not a witch: report only.
+    const villager: Game = { ...withCorpse, players: [{ ...withCorpse.players[0]!, role: 'villager' }, ...withCorpse.players.slice(1)] }
+    const other = mount(PlayerList, { props: { game: villager, meId: 'alice' } })
+    expect(other.find('[data-test="report"]').exists()).toBe(true)
+    expect(other.find('[data-test="resurrect"]').exists()).toBe(false)
   })
+
 })

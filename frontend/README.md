@@ -76,21 +76,31 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    - **Warwick**: a werewolf; at night, the "Flair" panel lists the places where a single player stands, and the
      map rings them in red ("👤 seul"), even where he does not see who it is; his own place is left out (the core
      counts him when he is alone). No button: the backend asks again at
-     nightfall and after every move and death of the night.
+     nightfall and after every move and death of the night, and counts the changed places itself meanwhile.
    - **Idiot du village**: votes; the first time the village designates them, they survive: the log reveals them
      to everybody and they lose the vote ("révélé, ne vote plus" in the list).
    - **Assassin**: plays alone (team `SOLO`, "Solitaire"): every solo player is a side of their own and wins
      only as the last one alive ("X a gagné seul !"). At night, "🗡️ Assassiner" (two clicks) kills at once a
-     player on the same place, without a corpse; once per night, never two nights in a row (the panel says when
-     the next one is possible and lists the murders). The bodyguard does not protect from it.
-   - **Sorcière**: once per game, day or night, brings back to life a player whose corpse lies on her place
-     ("✨ Ressusciter" in the list or the panel, or a click on the corpse on the map; two clicks), if the place is
-     not full. The log announces the return to everybody, without naming her; the role of the revived player
-     stays known.
+     player on the same place, in secret and without a corpse: nobody is told (a 🔒 secret entry in the log of the
+     assassin and the victim only). Once per night, never two nights in a row (the panel says when the next one is
+     possible and lists the murders). The salvateur does not protect from it.
+   - **Sorcière**: once per game, day or night, brings back to life a player whose corpse lies on her place (if
+     the place is not full), instead of reporting it: "✨ Ressusciter" in the corpse menu on the map, the "Corps
+     sur ton lieu" panel or the list. Nothing is announced: only she and the revived player are told (🔒).
 
-   **Corpses**: a player who dies otherwise than by the vote or the assassin leaves a corpse where they died, for
-   one day (`corpses` of the game, shown to everybody): a 💀 on the rim of the place on the map, and "💀 corps
-   à …" in the player list. A corpse takes no room on its place.
+   **Secret deaths and corpses**: a death by the werewolves or the assassin is not announced; for the others the
+   victim still looks alive (the backend hides it), only the victim, the werewolves or the assassin, and whoever
+   found the corpse know. The werewolves' victim leaves a corpse where they died, for one day, that only the
+   players of that place see: a 💀 on the rim of the place on the map, "💀 corps à …, pas encore signalé" in the
+   list, and the "Corps sur ton lieu" panel. Anyone there may "📢 Signaler" it (corpse menu on the map, the panel
+   or the list; two clicks outside the map): the death is announced to everybody, with the role, and the corpse
+   is taken away. A corpse takes no room on its place.
+
+   **Full places**: a place next to the player's that is full shows "plein" with a red border (the backend tells
+   it without saying who is there); the player cannot go there.
+
+   **Latest state**: the game carries a `revision`; an answer to an action older than the last live update (e.g.
+   Warwick's flair, counted again right after his move) is ignored.
 
    The "Rôles encore en jeu" card counts the living players of each role (without saying who),
    unless the lobby hid it. The roles are revealed at the end, with the winners.

@@ -1,7 +1,8 @@
-// The log of a game, as the narrator tells it: the public announcements (phases, deaths, votes, end), in French.
+// The log of a game, as the narrator tells it: the public announcements (phases, deaths, votes, end), and the secret
+// entries told to the viewer only (a murder in the dark, a resurrection), in French.
 
 import type { Game, GameLogEntry, Phase } from '../api/types'
-import { findPlayer, phaseLabel, roleLabel, teamLabel } from './game'
+import { findPlayer, mySecrets, phaseLabel, roleLabel, teamLabel } from './game'
 
 /** Color of an announcement. */
 export type LogTone = 'day' | 'night' | 'death' | 'vote' | 'end' | 'info'
@@ -15,6 +16,8 @@ export interface LogLine {
   /** The whole announcement in one sentence (notifications). */
   text: string
   tone: LogTone
+  /** Told to the viewer only (and a few others), not to the village. */
+  secret?: boolean
 }
 
 /** A line whose sentence is its title, then its detail. */
@@ -44,8 +47,25 @@ function nameOf(game: Game | null | undefined, playerId: string | undefined): st
   return findPlayer(game, playerId)?.name ?? playerId
 }
 
+/** "dévoré par les loups-garous": how a reported player died. */
+function howDied(cause: GameLogEntry['cause']): string | null {
+  switch (cause) {
+    case 'WEREWOLVES':
+      return 'dévoré par les loups-garous'
+    case 'ASSASSIN':
+      return 'assassiné'
+    default:
+      return null
+  }
+}
+
 /** What the narrator says for an entry of the log. */
 export function describeLogEntry(game: Game | null | undefined, entry: GameLogEntry, viewerId?: string | null): LogLine {
+  const told = tell(game, entry, viewerId)
+  return entry.secret ? { ...told, secret: true } : told
+}
+
+function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: string | null): LogLine {
   switch (entry.type) {
     case 'GAME_STARTED':
       return line('🎲', 'info', `La partie commence : ${phaseLabel(entry.phase, entry.day).toLowerCase()}`)
@@ -58,6 +78,27 @@ export function describeLogEntry(game: Game | null | undefined, entry: GameLogEn
       const mine = entry.playerId === viewerId
       // Every death announces the role of the dead player.
       const role = entry.role ? `${mine ? 'Ton' : 'Son'} rôle était : ${roleLabel(entry.role)}.` : null
+      const name = nameOf(game, entry.playerId)
+      if (entry.reporterId) {
+        // Found and reported: the death is announced to everybody.
+        const reporter = entry.reporterId === viewerId ? 'Tu as' : `${nameOf(game, entry.reporterId)} a`
+        const how = howDied(entry.cause)
+        const detail = [how ? `Mort : ${how}.` : null, role].filter(Boolean).join(' ') || null
+        return line('📢', 'death', `${reporter} signalé le corps de ${mine ? 'toi' : name}`, detail)
+      }
+      if (entry.secret) {
+        // Nobody else was told: the victim, and the assassin or the pack.
+        if (entry.cause === 'ASSASSIN') {
+          if (mine) return line('🗡️', 'death', 'Tu as été assassiné', "Personne d'autre que l'assassin ne le sait.")
+          if (findPlayer(game, entry.playerId)?.killedBy === viewerId) {
+            return line('🗡️', 'death', `Tu as assassiné ${name}`, "En toute discrétion : personne d'autre ne le sait.")
+          }
+          return line('🗡️', 'death', `${name} a été assassiné`, 'En secret.')
+        }
+        return mine
+          ? line('🐺', 'death', 'Tu as été dévoré par les loups-garous', 'Ta mort reste secrète tant que personne ne signale ton corps.')
+          : line('🐺', 'death', `${name} a été dévoré par la meute`, 'Seule la meute le sait, tant que personne ne signale son corps.')
+      }
       switch (entry.cause) {
         case 'WEREWOLVES':
           return line('🐺', 'death', `${who} été dévoré par les loups-garous`, role)
@@ -95,12 +136,15 @@ export function describeLogEntry(game: Game | null | undefined, entry: GameLogEn
           "Le village l'épargne, mais il ne pourra plus voter.")
     }
     case 'PLAYER_REVIVED': {
-      // The witch is not named: only she knows who brought the player back.
-      const mine = entry.playerId === viewerId
-      const role = entry.role ? `${mine ? 'Ton' : 'Son'} rôle reste connu : ${roleLabel(entry.role)}.` : null
-      return mine
-        ? line('✨', 'info', 'Tu reviens à la vie', role)
-        : line('✨', 'info', `${nameOf(game, entry.playerId)} revient à la vie`, role)
+      // Secret: only the witch and the revived player are told.
+      const name = nameOf(game, entry.playerId)
+      if (entry.playerId === viewerId) {
+        return line('✨', 'info', 'Tu reviens à la vie', "La sorcière t'a ramené ; le village n'en sait rien.")
+      }
+      if ((mySecrets(game, viewerId).revivals ?? []).some((revival) => revival.playerId === entry.playerId)) {
+        return line('✨', 'info', `Tu as ramené ${name} à la vie`, "Personne d'autre ne le sait.")
+      }
+      return line('✨', 'info', `${name} revient à la vie`, 'En secret.')
     }
     case 'GAME_ENDED': {
       const winners = (entry.players ?? []).map((id) => nameOf(game, id)).join(', ')

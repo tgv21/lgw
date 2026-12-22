@@ -239,6 +239,18 @@ export function corpseOf(game: Game | null | undefined, playerId: string | null 
   return game?.corpses?.find((corpse) => corpse.playerId === playerId) ?? null
 }
 
+/** Whether `next` may replace `current`: not an older state of the same game (see `Game.revision`). */
+export function isNewer(current: Game | null | undefined, next: Game): boolean {
+  if (!current || current.id !== next.id) return true
+  return (next.revision ?? 0) >= (current.revision ?? 0)
+}
+
+/** Whether `playerId` can report `corpse` now: alive in a running game, on the place of the corpse. */
+export function canReport(game: Game | null | undefined, playerId: string | null | undefined, corpse: Corpse | null | undefined): boolean {
+  const me = findPlayer(game, playerId)
+  return Boolean(game?.status === 'RUNNING' && me?.alive && corpse && me.position && corpse.place === me.position)
+}
+
 /** The corpses lying on `place`. */
 export function corpsesOn(game: Game | null | undefined, place: string | null | undefined): Corpse[] {
   return (game?.corpses ?? []).filter((corpse) => corpse.place === place)
@@ -441,7 +453,7 @@ export function canMoveTo(
   if (!neighbours(map, me.position).has(place)) return { ok: false, reason: "Ce lieu n'est pas relié au tien." }
   const node = map?.nodes?.find((n) => n.name === place)
   const here = occupants(game)[place]?.length ?? 0
-  if (node && here >= node.capacity) return { ok: false, reason: 'Ce lieu est plein.' }
+  if ((node && here >= node.capacity) || game.fullPlaces?.includes(place)) return { ok: false, reason: 'Ce lieu est plein.' }
   if (me.movesLeft === 0) {
     return { ok: false, reason: `Plus de déplacement avant ${game.phase === 'NIGHT' ? "l'aube" : 'la nuit'}.` }
   }
