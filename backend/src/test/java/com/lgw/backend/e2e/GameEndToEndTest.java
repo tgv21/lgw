@@ -422,22 +422,20 @@ class GameEndToEndTest {
 
     @Test
     @Order(6)
-    void twoAssassinsPlayAloneAndTheLastOneWinsAloneOverACorpse() throws Exception {
+    void twoAssassinsPlayAloneAndTheLastOneWinsAlone() throws Exception {
         JsonNode game = createGame("""
                 {"map":"village","players":["ann","abe"],"roles":{"assassin":2},"phaseDurationSeconds":60}
                 """);
         String gameId = game.get("id").asString();
-        String place = player(game, "abe").get("position").asString();
-
         kill(gameId, "abe").andExpect(status().isOk());
 
         JsonNode ended = waitForStatus(gameId, "ENDED");
         assertThat(ended.get("winningTeam").asString()).isEqualTo("SOLO");
         assertThat(ended.get("winners")).hasSize(1);
         assertThat(ended.get("winners").get(0).asString()).isEqualTo("ann");
-        // An admin kill leaves a corpse where the player died.
-        assertThat(ended.get("corpses").get(0).get("playerId").asString()).isEqualTo("abe");
-        assertThat(ended.get("corpses").get(0).get("place").asString()).isEqualTo(place);
+        // An admin kill is announced at once: its corpse has nothing to report, the backend does not keep it.
+        assertThat(ended.get("corpses").isEmpty()).isTrue();
+        assertThat(ended.get("revision").asLong()).isPositive();
     }
 
     @Test

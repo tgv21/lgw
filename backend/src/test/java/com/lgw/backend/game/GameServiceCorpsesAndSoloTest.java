@@ -1,6 +1,7 @@
 package com.lgw.backend.game;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.lgw.backend.core.CoreEventListener;
 import com.lgw.backend.core.protocol.CoreCommand;
@@ -13,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -66,29 +68,85 @@ class GameServiceCorpsesAndSoloTest {
         return game.players().stream().filter(p -> p.id().equals(id)).findFirst().orElseThrow();
     }
 
-    // --- Corpses ---
+    // --- Corpses and secret deaths ---
 
     @Test
-    void aCorpseLiesWhereThePlayerDiedForEverybodyUntilItIsRemoved() throws Exception {
+    void aDeathByTheWerewolvesIsSecretUntilSomeoneReportsTheCorpse() throws Exception {
         GameView game = startGame();
         core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1),
                 new CoreEvent.PlayerKilled(game.id(), "val", null, "WEREWOLVES"),
                 new CoreEvent.CorpseAppeared(game.id(), "val", "square"),
                 new CoreEvent.PhaseChanged(game.id(), "DAY", 2));
+        GameView now = service.getGame(game.id());
 
-        // Public: even a player on another place sees it.
-        assertThat(service.getGame(game.id()).visibleTo("ana").corpses())
-                .containsExactly(new GameView.Corpse("val", "square"));
+        // Ana, elsewhere, sees neither the corpse nor the death, nor the entry of the log.
+        GameView ana = now.visibleTo("ana");
+        assertThat(ana.corpses()).isEmpty();
+        assertThat(player(ana, "val").alive()).isTrue();
+        assertThat(player(ana, "val").role()).isNull();
+        assertThat(player(ana, "val").deathCause()).isNull();
+        assertThat(ana.log()).noneMatch(entry -> GameView.LogEntry.PLAYER_DIED.equals(entry.type()));
+        assertThat(ana.rolesInPlay()).containsEntry("villager", 2);
+        // The pack knows, without the role; Wendy, on the place of the corpse, found it.
+        assertThat(player(now.visibleTo("wolf"), "val").alive()).isFalse();
+        assertThat(now.visibleTo("wolf").log()).anyMatch(entry -> "val".equals(entry.playerId())
+                && Boolean.TRUE.equals(entry.secret()) && entry.role() == null);
+        GameView wendy = now.visibleTo("wendy");
+        assertThat(wendy.corpses()).containsExactly(new GameView.Corpse("val", "square"));
+        assertThat(player(wendy, "val").alive()).isFalse();
+        assertThat(player(wendy, "val").role()).isNull();
 
-        core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 2),
-                new CoreEvent.CorpseRemoved(game.id(), "val", "square"));
+        GameView reported = service.reportCorpse(game.id(), "wendy", "val");
+
+        assertThat(reported.corpses()).isEmpty();
+        GameView.PlayerView val = player(reported.visibleTo("ana"), "val");
+        assertThat(val.alive()).isFalse();
+        assertThat(val.role()).isEqualTo("villager");
+        GameView.LogEntry announced = reported.visibleTo("ana").log().getLast();
+        assertThat(announced).isEqualTo(GameView.LogEntry.reported(clock.instant(), Phase.DAY, 2, "val", "WEREWOLVES",
+                "villager", "VILLAGER", "wendy"));
+        assertThat(announced.secret()).isNull();
+        // Reported, it can no longer be brought back.
+        assertThatThrownBy(() -> service.useAbility(game.id(), "wendy", "RESURRECT", "val"))
+                .isInstanceOf(GameExceptions.EventRejectedException.class);
+    }
+
+    @Test
+    void onlyAPlayerOnThePlaceOfTheCorpseCanReportIt() throws Exception {
+        GameView game = startGame();
+        core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1),
+                new CoreEvent.PlayerKilled(game.id(), "val", null, "WEREWOLVES"),
+                new CoreEvent.CorpseAppeared(game.id(), "val", "square"));
+
+        assertThatThrownBy(() -> service.reportCorpse(game.id(), "ana", "val"))
+                .isInstanceOf(GameExceptions.EventRejectedException.class);
+        assertThatThrownBy(() -> service.reportCorpse(game.id(), "wendy", "vic"))
+                .isInstanceOf(GameExceptions.EventRejectedException.class);
+        assertThatThrownBy(() -> service.reportCorpse(game.id(), "nobody", "val"))
+                .isInstanceOf(GameExceptions.NotAllowedException.class);
+
+        // Reaching the place, Ana finds the corpse.
+        core.push(new CoreEvent.PlayerMoved(game.id(), "ana", "mill", "square"));
+        assertThat(player(service.getGame(game.id()).visibleTo("ana"), "val").alive()).isFalse();
+        core.push(new CoreEvent.CorpseRemoved(game.id(), "val", "square"));
         assertThat(service.getGame(game.id()).corpses()).isEmpty();
+    }
+
+    @Test
+    void anAnnouncedDeathLeavesNothingToReport() throws Exception {
+        GameView game = startGame();
+        service.killPlayer(game.id(), "val");
+
+        GameView after = service.getGame(game.id());
+        assertThat(after.corpses()).isEmpty();
+        assertThat(player(after.visibleTo("ana"), "val").alive()).isFalse();
+        assertThat(after.visibleTo("ana").log().getLast().secret()).isNull();
     }
 
     // --- Assassin ---
 
     @Test
-    void anAssassinationAnswersTheAssassinAndOnlyTheyKnowWhoKilled() throws Exception {
+    void anAssassinationIsOnlyKnownByTheAssassinAndTheVictim() throws Exception {
         GameView game = startGame();
         core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1));
 
@@ -98,12 +156,18 @@ class GameServiceCorpsesAndSoloTest {
         GameView.PlayerView vic = player(after, "vic");
         assertThat(vic.alive()).isFalse();
         assertThat(vic.deathCause()).isEqualTo("ASSASSIN");
-        assertThat(player(after.visibleTo("ana"), "vic").killedBy()).isEqualTo("ana");
-        assertThat(player(after.visibleTo("wendy"), "vic").killedBy()).isNull();
-        assertThat(after.visibleTo("ana").secrets().get("ana").kills())
-                .containsExactly(new GameView.AbilityUse(1, "vic"));
-        assertThat(after.visibleTo("wendy").secrets()).isEmpty();
-        // No corpse after an assassination.
+        GameView ana = after.visibleTo("ana");
+        assertThat(player(ana, "vic").alive()).isFalse();
+        assertThat(player(ana, "vic").killedBy()).isEqualTo("ana");
+        assertThat(ana.log().getLast().secret()).isTrue();
+        assertThat(ana.secrets().get("ana").kills()).containsExactly(new GameView.AbilityUse(1, "vic"));
+        assertThat(after.visibleTo("vic").log().getLast().cause()).isEqualTo("ASSASSIN");
+        // Nobody else knows: no announcement, still alive for them.
+        GameView wendy = after.visibleTo("wendy");
+        assertThat(player(wendy, "vic").alive()).isTrue();
+        assertThat(player(wendy, "vic").killedBy()).isNull();
+        assertThat(wendy.log()).noneMatch(entry -> GameView.LogEntry.PLAYER_DIED.equals(entry.type()));
+        assertThat(wendy.secrets()).isEmpty();
         assertThat(after.corpses()).isEmpty();
     }
 
@@ -121,26 +185,38 @@ class GameServiceCorpsesAndSoloTest {
     // --- Witch ---
 
     @Test
-    void theWitchBringsAPlayerBackOnTheirCorpseAndOnlySheKnowsItWasHer() throws Exception {
+    void theWitchBringsAPlayerBackSilently() throws Exception {
         GameView game = startGame();
-        service.killPlayer(game.id(), "val");
-        assertThat(service.getGame(game.id()).corpses()).containsExactly(new GameView.Corpse("val", "square"));
+        core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1),
+                new CoreEvent.PlayerKilled(game.id(), "val", null, "WEREWOLVES"),
+                new CoreEvent.CorpseAppeared(game.id(), "val", "square"));
 
         GameView after = service.useAbility(game.id(), "wendy", "RESURRECT", "val");
 
         GameView.PlayerView val = player(after.visibleTo("ana"), "val");
         assertThat(val.alive()).isTrue();
         assertThat(val.deathCause()).isNull();
-        // Her role was announced by her death: it stays known.
-        assertThat(val.roleRevealed()).isTrue();
-        assertThat(val.role()).isEqualTo("villager");
+        assertThat(val.roleRevealed()).isFalse();
+        assertThat(val.role()).isNull();
         assertThat(player(after, "val").position()).isEqualTo("square");
         assertThat(after.corpses()).isEmpty();
-        GameView.LogEntry revived = after.log().getLast();
-        assertThat(revived).isEqualTo(GameView.LogEntry.revived(clock.instant(), Phase.DAY, 1, "val", "villager",
-                "VILLAGER"));
+        // Only the witch and the revived player are told.
+        assertThat(after.visibleTo("ana").log()).noneMatch(entry -> "val".equals(entry.playerId()));
+        assertThat(after.visibleTo("val").log().getLast())
+                .isEqualTo(GameView.LogEntry.revived(clock.instant(), Phase.NIGHT, 1, "val", Set.of("val", "wendy")));
+        assertThat(after.visibleTo("wendy").log().getLast().secret()).isTrue();
         assertThat(after.visibleTo("wendy").secrets().get("wendy").revivals())
                 .containsExactly(new GameView.AbilityUse(1, "val"));
         assertThat(after.visibleTo("ana").secrets()).isEmpty();
+    }
+
+    @Test
+    void theRevisionGrowsWithEveryChange() throws Exception {
+        GameView game = startGame();
+        long before = service.getGame(game.id()).revision();
+        core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1));
+        assertThat(service.getGame(game.id()).revision()).isGreaterThan(before);
+        assertThat(service.getGame(game.id()).visibleTo("ana").revision())
+                .isEqualTo(service.getGame(game.id()).revision());
     }
 }

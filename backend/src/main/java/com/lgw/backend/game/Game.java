@@ -65,8 +65,15 @@ final class Game {
     private final Set<String> revealed = new HashSet<>();
     /** Abilities each player lost during the game (the revealed idiot loses {@code VOTE}). */
     private final Map<String, List<String>> lostAbilities = new HashMap<>();
-    /** Place of the corpse of each dead player who left one, in the order they appeared. */
+    /** Place of each corpse not reported yet (of a secret death), in the order they appeared. */
     private final Map<String, String> corpses = new LinkedHashMap<>();
+    /**
+     * The dead players whose death was not announced yet, and who knows it: the victim, the assassin or the pack, and
+     * the players who saw the corpse.
+     */
+    private final Map<String, Set<String>> hiddenDeaths = new LinkedHashMap<>();
+    /** Grows with every change (see {@link GameView#revision()}). */
+    private long revision;
     /** Players killed by each assassin ({@code ASSASSINATE}), oldest first. */
     private final Map<String, List<GameView.AbilityUse>> kills = new HashMap<>();
     /** Players brought back to life by each witch ({@code RESURRECT}), oldest first. */
@@ -241,7 +248,8 @@ final class Game {
             cause = GameView.LEFT;
         }
         alive.replace(player, false);
-        positions.remove(player);
+        String place = positions.remove(player);
+        updateLoners(place);
         if (killer != null) {
             killers.put(player, killer);
             if ("ASSASSIN".equals(cause) && wasAlive) {
@@ -253,10 +261,66 @@ final class Game {
         }
         // The core drops the vote of a player who dies during the day.
         votes.remove(player);
-        if (wasAlive) {
-            // Every death announces the role of the dead player.
+        if (!wasAlive) {
+            return;
+        }
+        if (WEREWOLVES.equals(cause) || ASSASSIN.equals(cause)) {
+            // A murder in the dark: only the victim and the murderers know it, until the corpse is reported.
+            Set<String> knowers = new HashSet<>();
+            knowers.add(player);
+            if (ASSASSIN.equals(cause) && killer != null) {
+                knowers.add(killer);
+            } else if (WEREWOLVES.equals(cause)) {
+                teams.forEach((member, team) -> {
+                    if (GameView.WEREWOLF.equals(team)) {
+                        knowers.add(member);
+                    }
+                });
+            }
+            hiddenDeaths.put(player, knowers);
+            log.add(GameView.LogEntry.secretDeath(at, phase, day, player, cause, knowers));
+        } else {
+            // The other deaths are announced at once, with the role of the dead player.
+            hiddenDeaths.remove(player);
             log.add(GameView.LogEntry.death(at, phase, day, player, cause, roles.get(player), teams.get(player)));
         }
+    }
+
+    private static final String WEREWOLVES = "WEREWOLVES";
+    private static final String ASSASSIN = "ASSASSIN";
+
+    /**
+     * {@code reporter} reports the corpse of {@code dead}, which lies on their place: the death is announced to
+     * everybody, with the role, and the corpse is taken away (it can no longer be brought back to life).
+     *
+     * @throws GameExceptions.EventRejectedException if the game is over, the reporter is dead, or there is no corpse of
+     *                                               {@code dead} on their place
+     */
+    synchronized void report(String reporter, String dead, Instant at) {
+        if (status != GameStatus.RUNNING) {
+            throw new GameExceptions.EventRejectedException("game is over");
+        }
+        if (!Boolean.TRUE.equals(alive.get(reporter))) {
+            throw new GameExceptions.EventRejectedException("dead players cannot report a corpse");
+        }
+        String place = corpses.get(dead);
+        if (place == null || !place.equals(positions.get(reporter))) {
+            throw new GameExceptions.EventRejectedException("no corpse of this player on your place");
+        }
+        corpses.remove(dead);
+        hiddenDeaths.remove(dead);
+        log.add(GameView.LogEntry.reported(at, phase, day, dead, deathCauses.get(dead), roles.get(dead),
+                teams.get(dead), reporter));
+    }
+
+    /** Whether a corpse of {@code player}, not reported yet, lies on the map. */
+    synchronized boolean hasCorpse(String player) {
+        return corpses.containsKey(player);
+    }
+
+    /** One more change: see {@link GameView#revision()}. */
+    synchronized void touch() {
+        revision++;
     }
 
     /**
@@ -276,11 +340,21 @@ final class Game {
         log.add(GameView.LogEntry.vote(at, phase, day, copy, eliminated));
     }
 
-    /** A dead player left a corpse on {@code place} ({@code CORPSE_APPEARED}). */
+    /**
+     * A dead player left a corpse on {@code place} ({@code CORPSE_APPEARED}). Kept only for a secret death (an
+     * announced one has nothing to report); the players of the place find it at once.
+     */
     synchronized void addCorpse(String player, String place) {
-        if (!Boolean.TRUE.equals(alive.get(player))) {
-            corpses.put(player, place);
+        Set<String> knowers = hiddenDeaths.get(player);
+        if (Boolean.TRUE.equals(alive.get(player)) || knowers == null || place == null) {
+            return;
         }
+        corpses.put(player, place);
+        positions.forEach((other, at) -> {
+            if (place.equals(at)) {
+                knowers.add(other);
+            }
+        });
     }
 
     /** The corpse of {@code player} disappeared ({@code CORPSE_REMOVED}). */
@@ -289,8 +363,8 @@ final class Game {
     }
 
     /**
-     * A witch brought a dead player back to life on {@code place} ({@code PLAYER_REVIVED}): their corpse is gone, and
-     * their role, announced by their death, stays known to everybody.
+     * A witch brought a dead player back to life on {@code place} ({@code PLAYER_REVIVED}): their corpse is gone. Not
+     * announced: their death was secret, only them and the witch are told.
      */
     synchronized void revive(String witch, String player, String place, Instant at) {
         if (!roles.containsKey(player) || Boolean.TRUE.equals(alive.get(player))) {
@@ -301,11 +375,15 @@ final class Game {
         deathCauses.remove(player);
         killers.remove(player);
         corpses.remove(player);
-        revealed.add(player);
+        hiddenDeaths.remove(player);
+        updateLoners(place);
+        Set<String> told = new HashSet<>();
+        told.add(player);
         if (witch != null) {
+            told.add(witch);
             revivals.computeIfAbsent(witch, key -> new ArrayList<>()).add(new GameView.AbilityUse(day, player));
         }
-        log.add(GameView.LogEntry.revived(at, phase, day, player, roles.get(player), teams.get(player)));
+        log.add(GameView.LogEntry.revived(at, phase, day, player, told));
     }
 
     /** A seer saw the role of a player ({@code ROLE_SEEN}), during the current day. */
@@ -348,16 +426,42 @@ final class Game {
     synchronized void move(String player, String to, Instant at) {
         if (Boolean.TRUE.equals(alive.get(player))) {
             String from = positions.put(player, to);
-            GameView.Loners own = loners.get(player);
-            if (own != null) {
-                // Warwick's own list is stale until the core answers again: the place he left is now empty, and the
-                // one he reached holds him plus someone (no loner) or him alone (not shown to him). Neither is a loner
-                // for him, so the answer to his move must not show them.
-                loners.put(player, own.without(from, to));
-            }
+            // The lists of Warwick are stale until the core answers again: the two places are counted again now.
+            updateLoners(from, to);
+            // Whoever reaches a corpse finds it.
+            corpses.forEach((dead, place) -> {
+                if (place.equals(to) && hiddenDeaths.containsKey(dead)) {
+                    hiddenDeaths.get(dead).add(player);
+                }
+            });
             movesThisPhase.merge(player, 1, Integer::sum);
             lastMoves.put(player, at);
         }
+    }
+
+    /** Counts the living players of {@code places} again in the lists of loners of the night. */
+    private void updateLoners(String... places) {
+        if (loners.isEmpty()) {
+            return;
+        }
+        for (String place : places) {
+            if (place == null) {
+                continue;
+            }
+            boolean lonely = occupancy(place) == 1;
+            loners.replaceAll((spotter, list) -> list.with(place, lonely));
+        }
+    }
+
+    /** Living players on {@code place}. */
+    private int occupancy(String place) {
+        int count = 0;
+        for (Map.Entry<String, String> entry : positions.entrySet()) {
+            if (place.equals(entry.getValue()) && Boolean.TRUE.equals(alive.get(entry.getKey()))) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /** Day became night, or night became day, at {@code at}. */
@@ -409,7 +513,49 @@ final class Game {
                 phaseDuration == null ? 0 : phaseDuration.toSeconds(), phaseEndsAt,
                 List.copyOf(players), List.copyOf(voteResults), compositionVisible, rolesInPlay(), winningTeam,
                 winners, interruptionReason, createdBy, createdAt, List.copyOf(log), secrets(),
-                corpses.entrySet().stream().map(entry -> new GameView.Corpse(entry.getKey(), entry.getValue())).toList());
+                corpses.entrySet().stream().map(entry -> new GameView.Corpse(entry.getKey(), entry.getValue())).toList(),
+                fullPlaces(), revision, new GameView.Secrecy(copyOfHiddenDeaths(), fullAround()));
+    }
+
+    private Map<String, Set<String>> copyOfHiddenDeaths() {
+        Map<String, Set<String>> copy = new LinkedHashMap<>();
+        hiddenDeaths.forEach((dead, knowers) -> copy.put(dead, Set.copyOf(knowers)));
+        return Collections.unmodifiableMap(copy);
+    }
+
+    /** The places of the map holding as many living players as their capacity, in map order. */
+    private List<String> fullPlaces() {
+        if (map == null || map.nodes() == null) {
+            return List.of();
+        }
+        return map.nodes().stream()
+                .filter(node -> occupancy(node.name()) >= node.capacity())
+                .map(GameMap.Node::name)
+                .toList();
+    }
+
+    /** For each place, the full places linked to it. */
+    private Map<String, List<String>> fullAround() {
+        if (map == null || map.edges() == null) {
+            return Map.of();
+        }
+        Set<String> full = new HashSet<>(fullPlaces());
+        Map<String, List<String>> around = new HashMap<>();
+        for (List<String> edge : map.edges()) {
+            if (edge == null || edge.size() != 2) {
+                continue;
+            }
+            String a = edge.get(0);
+            String b = edge.get(1);
+            if (full.contains(b)) {
+                around.computeIfAbsent(a, key -> new ArrayList<>()).add(b);
+            }
+            if (full.contains(a)) {
+                around.computeIfAbsent(b, key -> new ArrayList<>()).add(a);
+            }
+        }
+        around.replaceAll((place, list) -> List.copyOf(list));
+        return Collections.unmodifiableMap(around);
     }
 
     /** What each player learnt with their abilities, in the order of the players. */
@@ -441,7 +587,8 @@ final class Game {
     private Map<String, Integer> rolesInPlay() {
         Map<String, Integer> counts = new TreeMap<>();
         roles.forEach((player, role) -> {
-            if (role != null && Boolean.TRUE.equals(alive.get(player))) {
+            // A secret death does not show in the count.
+            if (role != null && (Boolean.TRUE.equals(alive.get(player)) || hiddenDeaths.containsKey(player))) {
                 counts.merge(role, 1, Integer::sum);
             }
         });

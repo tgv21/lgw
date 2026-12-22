@@ -286,9 +286,34 @@ public class GameService implements CoreEventListener {
         if (!game.isAlive(playerId)) {
             throw new NotAllowedException("dead players cannot use abilities");
         }
+        if (RESURRECT.equals(ability) && target != null && !game.hasCorpse(target)) {
+            // The core still knows a reported corpse: the backend took it away.
+            throw new EventRejectedException("there is no corpse of this player to bring back to life");
+        }
         return submitEvent(gameId,
                 new PendingEvent(CoreEvent.USE_ABILITY, playerId, ability, target, new CompletableFuture<>()),
                 new CoreCommand.UseAbility(gameId, playerId, ability, target));
+    }
+
+    /**
+     * {@code reporterId} reports the corpse of {@code dead}, lying on their place: the death is announced to everybody
+     * with the role, and the corpse is taken away. Handled by the backend alone (the core does not know reports).
+     *
+     * @return the game with the announcement
+     * @throws GameNotFoundException  if the game is unknown
+     * @throws NotAllowedException    if the reporter is not a player of the game
+     * @throws EventRejectedException if the game is over, the reporter is dead, or no corpse of {@code dead} lies on
+     *                                their place
+     */
+    public GameView reportCorpse(String gameId, String reporterId, String dead) {
+        Game game = find(gameId);
+        if (!game.hasPlayer(reporterId)) {
+            throw new NotAllowedException("you are not a player of this game");
+        }
+        game.report(reporterId, dead, clock.instant());
+        changed(gameId);
+        log.info("Game {}: {} reported the corpse of {}", gameId, reporterId, dead);
+        return game.view();
     }
 
     /**
@@ -798,6 +823,10 @@ public class GameService implements CoreEventListener {
     }
 
     private void changed(String gameId) {
+        Game game = games.get(gameId);
+        if (game != null) {
+            game.touch();
+        }
         for (Consumer<String> listener : changeListeners) {
             try {
                 listener.accept(gameId);

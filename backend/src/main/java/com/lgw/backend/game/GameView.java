@@ -1,8 +1,8 @@
 package com.lgw.backend.game;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -30,11 +30,18 @@ import java.util.Set;
  * @param interruptionReason   why the game was stopped, once {@link GameStatus#INTERRUPTED}
  * @param createdBy            Discord id of the player who created the game ({@code null} in dev mode)
  * @param createdAt            creation time
- * @param log                  what the narrator announced to everybody, oldest first (see {@link LogEntry})
+ * @param log                  what the narrator announced, oldest first (see {@link LogEntry}); while the game runs,
+ *                             a player only sees the public entries and the secret ones meant for them
  * @param secrets              what each player learnt with their abilities (player id → {@link PlayerSecrets}), only
  *                             players who learnt something; while the game runs, a player only sees their own
- * @param corpses              the corpses lying on the map (public): a dead player leaves one where they died, for one
- *                             day, except after the vote or a kill of the assassin
+ * @param corpses              the corpses lying on the map, not reported yet: a player killed by the werewolves leaves
+ *                             one where they died, for one day. While the game runs, a living player only sees those
+ *                             of their own place
+ * @param fullPlaces           the places where no one else can go (as many living players as their capacity); while
+ *                             the game runs, a living player only learns it for the places next to theirs
+ * @param revision             grows with every change of the game: of two states, the one with the higher revision is
+ *                             the latest (an answer to a request may arrive after a newer live update)
+ * @param secrecy              what the backend needs to hide while the game runs; never sent
  */
 public record GameView(
         String id,
@@ -55,7 +62,10 @@ public record GameView(
         Instant createdAt,
         List<LogEntry> log,
         Map<String, PlayerSecrets> secrets,
-        List<Corpse> corpses) {
+        List<Corpse> corpses,
+        List<String> fullPlaces,
+        long revision,
+        @JsonIgnore Secrecy secrecy) {
 
     /** Team whose members see each other while the game runs. */
     static final String WEREWOLF = "WEREWOLF";
@@ -67,6 +77,36 @@ public record GameView(
         log = log == null ? List.of() : log;
         secrets = secrets == null ? Map.of() : secrets;
         corpses = corpses == null ? List.of() : corpses;
+        fullPlaces = fullPlaces == null ? List.of() : fullPlaces;
+        secrecy = secrecy == null ? Secrecy.NONE : secrecy;
+    }
+
+    /** A game without full places nor secret deaths, at revision 0. */
+    public GameView(String id, GameStatus status, String map, Phase phase, int day, long phaseDurationSeconds,
+                    Instant phaseEndsAt, List<PlayerView> players, List<VoteResultView> voteResults,
+                    boolean compositionVisible, Map<String, Integer> rolesInPlay, String winningTeam,
+                    List<String> winners, String interruptionReason, String createdBy, Instant createdAt,
+                    List<LogEntry> log, Map<String, PlayerSecrets> secrets, List<Corpse> corpses) {
+        this(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, players, voteResults, compositionVisible,
+                rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log, secrets, corpses,
+                List.of(), 0, Secrecy.NONE);
+    }
+
+    /**
+     * What the backend hides while the game runs, beyond the roles.
+     *
+     * @param hiddenDeaths the dead players whose death was not announced (player → who knows it: the victim, their
+     *                     killer or the pack, and whoever found the corpse)
+     * @param fullAround   for each place, the full places next to it
+     */
+    public record Secrecy(Map<String, Set<String>> hiddenDeaths, Map<String, List<String>> fullAround) {
+
+        public static final Secrecy NONE = new Secrecy(Map.of(), Map.of());
+
+        public Secrecy {
+            hiddenDeaths = hiddenDeaths == null ? Map.of() : hiddenDeaths;
+            fullAround = fullAround == null ? Map.of() : fullAround;
+        }
     }
 
     /** A game without corpses. */
@@ -109,6 +149,11 @@ public record GameView(
      *   <li>a living player only sees the players on the same place as them: the position of the others is
      *       {@code null}. A dead player, or someone outside the game (spectator), sees every position;</li>
      *   <li>who killed whom is secret, except for the killer;</li>
+     *   <li>a death is secret until it is announced (the vote, or the report of the corpse): the others still see the
+     *       player alive, at an unknown place. The victim, their killer (the assassin) or the pack (werewolves), and
+     *       whoever found the corpse know it; the role is only revealed by the announcement;</li>
+     *   <li>a living player only sees the corpses of their place, the secret log entries meant for them, and which
+     *       places next to theirs are full;</li>
      *   <li>against whom a player voted today is secret, except for the voter (everybody sees who voted);</li>
      *   <li>the speed, moves left and end of the wait after the last move are secret, except for the player;</li>
      *   <li>the roles still in play are hidden if the composition is not visible.</li>
@@ -131,13 +176,17 @@ public record GameView(
         // The dead and the spectators watch the whole map; a living player only sees their own place.
         boolean seesEveryPlace = viewer == null || !viewer.alive();
         String viewerPlace = seesEveryPlace ? null : viewer.position();
+        Map<String, Set<String>> hiddenDeaths = secrecy.hiddenDeaths();
         List<PlayerView> visible = players.stream()
                 .map(player -> {
                     if (player.id().equals(viewerId)) {
                         return player.killedBy() == null || player.killedBy().equals(viewerId)
                                 ? player : player.withKiller(null);
                     }
-                    boolean revealed = !player.alive() || player.roleRevealed() || seenByViewer.contains(player.id());
+                    Set<String> knowers = hiddenDeaths.get(player.id());
+                    boolean announcedDeath = !player.alive() && knowers == null;
+                    boolean knowsDeath = knowers == null || seesEveryPlace || knowers.contains(viewerId);
+                    boolean revealed = announcedDeath || player.roleRevealed() || seenByViewer.contains(player.id());
                     PlayerView seen = revealed || (WEREWOLF.equals(viewerTeam) && WEREWOLF.equals(player.team()))
                             ? player : player.withRoleAndTeam(null, null);
                     if (seen.killedBy() != null && !seen.killedBy().equals(viewerId)) {
@@ -148,18 +197,30 @@ public record GameView(
                     }
                     // A speed that grows at night would betray a werewolf.
                     seen = seen.withoutMovement();
-                    boolean shown = seesEveryPlace || (viewerPlace != null && viewerPlace.equals(player.position()));
+                    if (!knowsDeath) {
+                        // Nobody told them: still alive, somewhere else.
+                        seen = seen.asAlive();
+                    }
+                    boolean shown = seesEveryPlace || (viewerPlace != null && viewerPlace.equals(seen.position()));
                     return shown ? seen : seen.withPosition(null);
                 })
                 .toList();
+        List<LogEntry> heard = log.stream()
+                .filter(entry -> seesEveryPlace || entry.audience() == null || entry.audience().contains(viewerId))
+                .toList();
+        List<Corpse> found = corpses.stream()
+                .filter(corpse -> seesEveryPlace || corpse.place().equals(viewerPlace))
+                .toList();
+        List<String> full = seesEveryPlace ? fullPlaces : secrecy.fullAround().getOrDefault(viewerPlace, List.of());
         return new GameView(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, visible, voteResults,
                 compositionVisible, compositionVisible ? rolesInPlay : null,
-                winningTeam, winners, interruptionReason, createdBy, createdAt, log,
-                viewerSecrets == null ? Map.of() : Map.of(viewerId, viewerSecrets), corpses);
+                winningTeam, winners, interruptionReason, createdBy, createdAt, heard,
+                viewerSecrets == null ? Map.of() : Map.of(viewerId, viewerSecrets), found, full, revision,
+                Secrecy.NONE);
     }
 
     /**
-     * A corpse lying on the map, public.
+     * A corpse lying on the map, not reported yet: only seen by the players of its place.
      *
      * @param playerId the dead player
      * @param place    where they died
@@ -244,10 +305,18 @@ public record GameView(
             places = places == null ? List.of() : List.copyOf(places);
         }
 
-        /** The same answer without {@code removed} places. */
-        Loners without(String... removed) {
-            List<String> gone = Arrays.asList(removed);
-            return new Loners(at, day, places.stream().filter(place -> !gone.contains(place)).toList());
+        /** The same answer, {@code place} added at the end or removed, as it holds a single player or not. */
+        Loners with(String place, boolean lonely) {
+            if (place == null || lonely == places.contains(place)) {
+                return this;
+            }
+            List<String> updated = new java.util.ArrayList<>(places);
+            if (lonely) {
+                updated.add(place);
+            } else {
+                updated.remove(place);
+            }
+            return new Loners(at, day, updated);
         }
     }
 
@@ -271,36 +340,51 @@ public record GameView(
     }
 
     /**
-     * An announcement of the narrator, public: what every player of the game is told, whatever their role. The
-     * fields that do not apply to its {@code type} are left out of the JSON.
+     * An announcement of the narrator: public (every player of the game is told it, whatever their role), or
+     * {@code secret} (only told to some players, e.g. an assassination to the assassin and the victim). The fields
+     * that do not apply to its {@code type} are left out of the JSON.
      *
      * <ul>
      *   <li>{@link #GAME_STARTED}: the game starts ({@code phase}, {@code day});</li>
      *   <li>{@link #PHASE_CHANGED}: night falls or day breaks ({@code phase}, {@code day}: the new phase);</li>
      *   <li>{@link #PLAYER_DIED}: {@code playerId} died, {@code cause} {@code ADMIN}, {@code WEREWOLVES},
      *       {@code VOTE}, {@code ASSASSIN} or {@link #LEFT}, with their {@code role} and {@code team}, announced (never the
-     *       killer);</li>
+     *       killer). A death by the werewolves or the assassin is secret (told to the victim and the pack, or the
+     *       assassin, without the role) until {@code reporterId} reports the corpse: then it is public;</li>
      *   <li>{@link #VOTE_RESULT}: the votes of {@code day} ({@code votes}: player id → count), {@code playerId} the
      *       eliminated player, {@code null} on a tie or without votes;</li>
      *   <li>{@link #ROLE_ANNOUNCED}: a chatty seer saw a player whose role is {@code role} (neither the player nor
      *       the seer is told);</li>
      *   <li>{@link #IDIOT_REVEALED}: the vote designated {@code playerId}, the village idiot ({@code role},
      *       {@code team}): they survive but lose their vote;</li>
-     *   <li>{@link #PLAYER_REVIVED}: {@code playerId} is alive again (never who brought them back), with their
-     *       {@code role} and {@code team}, already announced by their death;</li>
+     *   <li>{@link #PLAYER_REVIVED}: {@code playerId} is alive again, secret: told to them and to the witch only;</li>
      *   <li>{@link #GAME_ENDED}: {@code team} won ({@code SOLO}: a solo player won alone), {@code players} the
      *       winners;</li>
      *   <li>{@link #GAME_INTERRUPTED}: the game stopped, {@code reason}.</li>
      * </ul>
      *
-     * @param at    when the backend learnt it
-     * @param phase phase of the game at that moment
-     * @param day   day of the game at that moment
+     * @param at         when the backend learnt it
+     * @param phase      phase of the game at that moment
+     * @param day        day of the game at that moment
+     * @param reporterId {@code PLAYER_DIED}: who reported the corpse, which announced the death
+     * @param secret     {@code true} for a secret entry, {@code null} for a public one
+     * @param audience   who is told a secret entry ({@code null}: everybody); never sent
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record LogEntry(Instant at, String type, Phase phase, int day, String playerId, String cause,
                            String role, String team, Map<String, Integer> votes, List<String> players,
-                           String reason) {
+                           String reason, String reporterId, Boolean secret, @JsonIgnore Set<String> audience) {
+
+        public LogEntry {
+            audience = audience == null ? null : Set.copyOf(audience);
+            secret = audience == null ? null : Boolean.TRUE;
+        }
+
+        /** A public entry. */
+        public LogEntry(Instant at, String type, Phase phase, int day, String playerId, String cause, String role,
+                        String team, Map<String, Integer> votes, List<String> players, String reason) {
+            this(at, type, phase, day, playerId, cause, role, team, votes, players, reason, null, null, null);
+        }
 
         public static final String GAME_STARTED = "GAME_STARTED";
         public static final String PHASE_CHANGED = "PHASE_CHANGED";
@@ -333,8 +417,24 @@ public record GameView(
             return new LogEntry(at, IDIOT_REVEALED, phase, day, playerId, null, role, team, null, null, null);
         }
 
-        static LogEntry revived(Instant at, Phase phase, int day, String playerId, String role, String team) {
-            return new LogEntry(at, PLAYER_REVIVED, phase, day, playerId, null, role, team, null, null, null);
+        /** A death by the werewolves or the assassin, only told to {@code audience}, without the role. */
+        static LogEntry secretDeath(Instant at, Phase phase, int day, String playerId, String cause,
+                                    Set<String> audience) {
+            return new LogEntry(at, PLAYER_DIED, phase, day, playerId, cause, null, null, null, null, null, null, null,
+                    audience);
+        }
+
+        /** A death announced by the report of the corpse. */
+        static LogEntry reported(Instant at, Phase phase, int day, String playerId, String cause, String role,
+                                 String team, String reporterId) {
+            return new LogEntry(at, PLAYER_DIED, phase, day, playerId, cause, role, team, null, null, null, reporterId,
+                    null, null);
+        }
+
+        /** A player brought back to life, only told to {@code audience} (them and the witch). */
+        static LogEntry revived(Instant at, Phase phase, int day, String playerId, Set<String> audience) {
+            return new LogEntry(at, PLAYER_REVIVED, phase, day, playerId, null, null, null, null, null, null, null,
+                    null, audience);
         }
 
         static LogEntry end(Instant at, Phase phase, int day, String winningTeam, List<String> winners) {
@@ -422,6 +522,12 @@ public record GameView(
         PlayerView withVote(String votedFor) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
                     votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities);
+        }
+
+        /** Alive for a viewer who does not know they died: no death, no place. */
+        PlayerView asAlive() {
+            return new PlayerView(id, name, avatarUrl, role, team, true, null, null, null, voted, votedFor, speed,
+                    movesLeft, nextMoveAt, false, lostAbilities);
         }
 
         PlayerView withoutMovement() {
