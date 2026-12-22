@@ -25,11 +25,17 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
         @JsonSubTypes.Type(value = VoteResultMessage.class, name = "VOTE_RESULT"),
         @JsonSubTypes.Type(value = PlayerMarkedMessage.class, name = "PLAYER_MARKED"),
         @JsonSubTypes.Type(value = MarksMessage.class, name = "MARKS"),
-        @JsonSubTypes.Type(value = QueryRejectedMessage.class, name = "QUERY_REJECTED")
+        @JsonSubTypes.Type(value = QueryRejectedMessage.class, name = "QUERY_REJECTED"),
+        @JsonSubTypes.Type(value = RoleSeenMessage.class, name = "ROLE_SEEN"),
+        @JsonSubTypes.Type(value = RoleAnnouncedMessage.class, name = "ROLE_ANNOUNCED"),
+        @JsonSubTypes.Type(value = PlayerProtectedMessage.class, name = "PLAYER_PROTECTED"),
+        @JsonSubTypes.Type(value = IdiotRevealedMessage.class, name = "IDIOT_REVEALED"),
+        @JsonSubTypes.Type(value = LonersSpottedMessage.class, name = "LONERS_SPOTTED")
 })
 public sealed interface OutgoingMessage
         permits GameCreatedMessage, GameRejectedMessage, PlayerKilledMessage, PlayerMovedMessage,
         EventRejectedMessage, GameEndedMessage, ErrorMessage, CoreShutdownMessage,
         MapListMessage, MapDetailsMessage, MapNotFoundMessage, RoleListMessage, PhaseChangedMessage,
-        VoteCastMessage, VoteResultMessage, PlayerMarkedMessage, MarksMessage, QueryRejectedMessage {
+        VoteCastMessage, VoteResultMessage, PlayerMarkedMessage, MarksMessage, QueryRejectedMessage,
+        RoleSeenMessage, RoleAnnouncedMessage, PlayerProtectedMessage, IdiotRevealedMessage, LonersSpottedMessage {
 }

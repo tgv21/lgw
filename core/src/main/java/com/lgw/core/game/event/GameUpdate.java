@@ -5,6 +5,7 @@ import com.lgw.core.domain.PlayerId;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -56,6 +57,75 @@ public sealed interface GameUpdate {
      * @param voter the player who voted
      */
     record VoteCast(PlayerId voter) implements GameUpdate {
+    }
+
+    /**
+     * A seer learned the role of a player. Private to the seer.
+     *
+     * @param seer   the player who used {@code SEE}
+     * @param target the seen player
+     * @param role   name of the role of the seen player
+     */
+    record RoleSeen(PlayerId seer, PlayerId target, String role) implements GameUpdate {
+
+        public RoleSeen {
+            Objects.requireNonNull(seer, "seer");
+            Objects.requireNonNull(target, "target");
+            Objects.requireNonNull(role, "role");
+        }
+    }
+
+    /**
+     * A role seen by a chatty seer, announced to every player without saying whose role it is.
+     *
+     * @param role name of the seen role
+     */
+    record RoleAnnounced(String role) implements GameUpdate {
+
+        public RoleAnnounced {
+            Objects.requireNonNull(role, "role");
+        }
+    }
+
+    /**
+     * A bodyguard protects a player from the werewolves of the following night. Private to the bodyguard.
+     *
+     * @param protector the bodyguard
+     * @param target    the protected player
+     */
+    record PlayerProtected(PlayerId protector, PlayerId target) implements GameUpdate {
+
+        public PlayerProtected {
+            Objects.requireNonNull(protector, "protector");
+            Objects.requireNonNull(target, "target");
+        }
+    }
+
+    /**
+     * The village voted out the village idiot, who survives but loses the vote. Public.
+     *
+     * @param player the village idiot
+     */
+    record IdiotRevealed(PlayerId player) implements GameUpdate {
+
+        public IdiotRevealed {
+            Objects.requireNonNull(player, "player");
+        }
+    }
+
+    /**
+     * The places where exactly one living player stands, at the time of the request. Private to the
+     * player who used {@code SPOT_LONERS}.
+     *
+     * @param player the player who asked
+     * @param places the places, in map order
+     */
+    record LonersSpotted(PlayerId player, List<String> places) implements GameUpdate {
+
+        public LonersSpotted {
+            Objects.requireNonNull(player, "player");
+            places = List.copyOf(places);
+        }
     }
 
     /**

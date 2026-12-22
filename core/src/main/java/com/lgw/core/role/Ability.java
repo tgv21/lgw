@@ -3,7 +3,8 @@ package com.lgw.core.role;
 import java.util.Optional;
 
 /**
- * Capabilities a role may grant. The rules of each ability are enforced by the game.
+ * Capabilities a role may grant: their protocol names and descriptions. What each ability does is
+ * defined by the game ({@code com.lgw.core.game.ability.AbilityRules}).
  *
  * <p>An active ability is used by the player ({@code USE_ABILITY}); a passive one is applied by the
  * game on its own and cannot be used.
@@ -23,9 +24,28 @@ public enum Ability {
             + " is eliminated by the village (nobody on a tie). Voting again replaces your vote. There is no"
             + " vote on the first day.", false),
 
+    /** See the role of another living player, during the day. */
+    SEE("Learn the role of another living player, wherever they stand, during the day.", false),
+
+    /** Protect a living player for the next night, during the day. */
+    PROTECT("Protect a living player (yourself included), wherever they stand, during the day. If the"
+            + " werewolves are about to kill that player at the end of the following night, nobody dies. You cannot"
+            + " protect the same player two days in a row.", false),
+
+    /** List the places where exactly one player stands, during the night. */
+    SPOT_LONERS("List the places where exactly one living player stands, during the night.", false),
+
     /** Passive: one more move per phase during the night (speed + 1 at nightfall, - 1 at daybreak). */
     NIGHT_SPEED("Passive: your speed is increased by 1 during the night, so you may move one more time each"
-            + " night.", true);
+            + " night.", true),
+
+    /** Passive: every role seen with {@link #SEE} is announced to every player (without the target). */
+    GOSSIP("Passive: every role you see is announced to every player, without saying whose role it is.",
+            true),
+
+    /** Passive: survives the first elimination by the village, but loses the vote and is revealed. */
+    VILLAGE_IDIOT("Passive: the first time the village votes you out, you do not die: you are revealed as the"
+            + " village idiot and lose your vote. If the village votes you out again, you die.", true);
 
     private final String description;
     private final boolean passive;

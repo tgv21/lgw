@@ -8,6 +8,7 @@ import com.lgw.core.role.Ability;
 import com.lgw.core.role.AbilityGrant;
 import com.lgw.core.role.Role;
 import com.lgw.core.role.RoleCatalog;
+import com.lgw.core.role.StandardRoles;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -18,16 +19,25 @@ class RoleViewsTest {
 
     @Test
     void describesEveryRoleWithItsBaseTeamDefaultSpeedAndAbilities() {
-        RoleListMessage list = RoleViews.list(RoleCatalog.standard());
+        RoleCatalog catalog = RoleCatalog.of(List.of(StandardRoles.IDIOT, StandardRoles.SEER, StandardRoles.WEREWOLF));
+
+        RoleListMessage list = RoleViews.list(catalog);
 
         AbilitySummary vote = new AbilitySummary("VOTE", Ability.VOTE.description(), "unlimited", false);
         assertEquals(new RoleListMessage(List.of(
-                new RoleSummary("idiot", "VILLAGER", 2, List.of()),
-                new RoleSummary("villager", "VILLAGER", 2, List.of(vote)),
+                new RoleSummary("idiot", "VILLAGER", 2, List.of(vote,
+                        new AbilitySummary("VILLAGE_IDIOT", Ability.VILLAGE_IDIOT.description(), "passive", true))),
+                new RoleSummary("seer", "VILLAGER", 2,
+                        List.of(new AbilitySummary("SEE", Ability.SEE.description(), "1 per phase", false), vote)),
                 new RoleSummary("werewolf", "WEREWOLF", 2,
                         List.of(new AbilitySummary("MARK", Ability.MARK.description(), "unlimited", false), vote,
                                 new AbilitySummary("NIGHT_SPEED", Ability.NIGHT_SPEED.description(), "passive",
                                         true))))), list);
+    }
+
+    @Test
+    void describesEveryStandardRole() {
+        assertEquals(StandardRoles.ALL.size(), RoleViews.list(RoleCatalog.standard()).roles().size());
     }
 
     @Test

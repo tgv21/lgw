@@ -8,10 +8,12 @@ import com.lgw.core.role.Role;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * A player of a running game. Mutable: it is owned and confined to the thread of its game.
@@ -20,7 +22,7 @@ import java.util.Objects;
  * default speed of the role but are kept apart from it, as they may change during the game. The speed
  * is the number of moves the player may make during each phase. The player also remembers when they
  * used each ability and when they moved, so that the usage limits of their role and their speed can be
- * enforced.
+ * enforced. An ability of the role may be revoked during the game (e.g. the village idiot loses the vote).
  */
 public final class Player {
 
@@ -31,6 +33,7 @@ public final class Player {
     private boolean alive = true;
     private final Map<Ability, List<GameTime>> abilityUses = new EnumMap<>(Ability.class);
     private final Map<GameTime, Integer> moves = new HashMap<>();
+    private final Set<Ability> revoked = EnumSet.noneOf(Ability.class);
 
     public Player(PlayerId id, Role role) {
         this.id = Objects.requireNonNull(id, "id");
@@ -107,6 +110,27 @@ public final class Player {
             throw new IllegalStateException("player " + id + " is already dead");
         }
         alive = false;
+    }
+
+    /**
+     * @return whether the role of the player grants the ability and it was not revoked
+     */
+    public boolean hasAbility(Ability ability) {
+        return role.has(ability) && !revoked.contains(ability);
+    }
+
+    /**
+     * @return whether the ability was revoked
+     */
+    public boolean isRevoked(Ability ability) {
+        return revoked.contains(Objects.requireNonNull(ability, "ability"));
+    }
+
+    /**
+     * Takes an ability of the role away from the player for the rest of the game.
+     */
+    public void revoke(Ability ability) {
+        revoked.add(Objects.requireNonNull(ability, "ability"));
     }
 
     /**

@@ -1,5 +1,10 @@
 package com.lgw.core.application;
 
+import com.lgw.core.protocol.LonersSpottedMessage;
+import com.lgw.core.protocol.IdiotRevealedMessage;
+import com.lgw.core.protocol.PlayerProtectedMessage;
+import com.lgw.core.protocol.RoleAnnouncedMessage;
+import com.lgw.core.protocol.RoleSeenMessage;
 import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.GameTime;
 import com.lgw.core.domain.Phase;
@@ -93,6 +98,39 @@ class BackendNotifierTest {
                 List.of(new GameUpdate.PlayerMarked(marker, target)));
 
         assertEquals(List.of(new PlayerMarkedMessage("g1", "p1", "p2")), sent);
+    }
+
+    @Test
+    void reportsWhatTheSeersSee() {
+        notifier.onEventAccepted(GAME_ID, new UseAbilityEvent(PlayerId.of("p1"), Ability.SEE, PlayerId.of("p2")),
+                List.of(new GameUpdate.RoleSeen(PlayerId.of("p1"), PlayerId.of("p2"), "werewolf"),
+                        new GameUpdate.RoleAnnounced("werewolf")));
+
+        assertEquals(List.of(new RoleSeenMessage("g1", "p1", "p2", "werewolf"),
+                new RoleAnnouncedMessage("g1", "werewolf")), sent);
+    }
+
+    @Test
+    void reportsAProtection() {
+        notifier.onEventAccepted(GAME_ID, new UseAbilityEvent(PlayerId.of("p1"), Ability.PROTECT, PlayerId.of("p2")),
+                List.of(new GameUpdate.PlayerProtected(PlayerId.of("p1"), PlayerId.of("p2"))));
+
+        assertEquals(List.of(new PlayerProtectedMessage("g1", "p1", "p2")), sent);
+    }
+
+    @Test
+    void reportsTheRevealOfTheVillageIdiot() {
+        notifier.onGameUpdated(GAME_ID, List.of(new GameUpdate.IdiotRevealed(PlayerId.of("p3"))));
+
+        assertEquals(List.of(new IdiotRevealedMessage("g1", "p3")), sent);
+    }
+
+    @Test
+    void reportsTheSpottedLoners() {
+        notifier.onEventAccepted(GAME_ID, new UseAbilityEvent(PlayerId.of("p1"), Ability.SPOT_LONERS, null),
+                List.of(new GameUpdate.LonersSpotted(PlayerId.of("p1"), List.of("farm", "mill"))));
+
+        assertEquals(List.of(new LonersSpottedMessage("g1", "p1", List.of("farm", "mill"))), sent);
     }
 
     @Test

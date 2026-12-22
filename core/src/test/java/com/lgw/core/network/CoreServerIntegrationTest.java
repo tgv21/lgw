@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -202,9 +203,6 @@ class CoreServerIntegrationTest {
         scheduler.fire();
         assertEquals(2, backend.receive("PHASE_CHANGED").get("day").asInt());
 
-        backend.useAbility("g1", idiot, "VOTE", werewolf);
-        assertEquals("role idiot cannot use VOTE", backend.receive("EVENT_REJECTED").get("reason").asText());
-
         // Votes are secret: VOTE_CAST only names the voter.
         for (String villager : villagers) {
             backend.useAbility("g1", villager, "VOTE", werewolf);
@@ -230,6 +228,130 @@ class CoreServerIntegrationTest {
         assertEquals("VILLAGER", ended.get("winningTeam").asText());
         assertEquals(3, ended.get("winners").size(), "the idiot wins with the village");
         Await.until("phase cycle cancelled", () -> scheduler.activeCount() == 0);
+    }
+
+    @Test
+    void theSeersSeeRolesAndTheChattyOneAnnouncesThem() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "hamlet", List.of("p1", "p2", "p3"),
+                Map.of("seer", 1, "chatty_seer", 1, "warwick", 1));
+        JsonNode created = backend.receive("GAME_CREATED");
+        String seer = playersWithRole(created, "seer").getFirst();
+        String chatty = playersWithRole(created, "chatty_seer").getFirst();
+        String warwick = playersWithRole(created, "warwick").getFirst();
+        assertEquals(3, created.get("speeds").get(warwick).asInt());
+
+        backend.useAbility("g1", seer, "SEE", warwick);
+        JsonNode seen = backend.receive("ROLE_SEEN");
+        assertEquals(seer, seen.get("playerId").asText());
+        assertEquals(warwick, seen.get("target").asText());
+        assertEquals("warwick", seen.get("role").asText());
+
+        backend.useAbility("g1", chatty, "SEE", seer);
+        JsonNode chattySeen = backend.receive("ROLE_SEEN");
+        assertEquals(chatty, chattySeen.get("playerId").asText());
+        assertEquals("seer", chattySeen.get("role").asText());
+        JsonNode announced = backend.receive("ROLE_ANNOUNCED");
+        assertEquals("seer", announced.get("role").asText());
+        assertFalse(announced.has("playerId"));
+        assertFalse(announced.has("target"));
+
+        backend.useAbility("g1", seer, "SEE", chatty);
+        assertEquals("SEE already used (limit: 1 per phase)", backend.receive("EVENT_REJECTED").get("reason").asText());
+    }
+
+    @Test
+    void theBodyguardSavesTheVictimOfTheWerewolves() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "hamlet", List.of("p1", "p2", "p3"),
+                Map.of("bodyguard", 1, "villager", 1, "werewolf", 1));
+        JsonNode created = backend.receive("GAME_CREATED");
+        String bodyguard = playersWithRole(created, "bodyguard").getFirst();
+        String villager = playersWithRole(created, "villager").getFirst();
+        String werewolf = playersWithRole(created, "werewolf").getFirst();
+        scheduler.awaitScheduled(1);
+
+        backend.useAbility("g1", bodyguard, "PROTECT", villager);
+        JsonNode protection = backend.receive("PLAYER_PROTECTED");
+        assertEquals(bodyguard, protection.get("playerId").asText());
+        assertEquals(villager, protection.get("target").asText());
+        for (String player : List.of(villager, werewolf)) {
+            backend.movePlayer("g1", player, "well");
+            backend.receive("PLAYER_MOVED");
+        }
+        scheduler.fire();
+        assertEquals("NIGHT", backend.receive("PHASE_CHANGED").get("phase").asText());
+        backend.useAbility("g1", werewolf, "MARK", villager);
+        backend.receive("PLAYER_MARKED");
+
+        scheduler.fire();
+
+        JsonNode day = backend.receive("PHASE_CHANGED");
+        assertEquals("DAY", day.get("phase").asText(), "nobody died during the night");
+        assertEquals(2, day.get("day").asInt());
+
+        backend.useAbility("g1", bodyguard, "PROTECT", villager);
+        assertEquals("player " + villager + " cannot be protected two days in a row",
+                backend.receive("EVENT_REJECTED").get("reason").asText());
+    }
+
+    @Test
+    void theVillageIdiotSurvivesTheVoteButLosesTheVote() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "village", List.of("p1", "p2", "p3", "p4"),
+                Map.of("idiot", 1, "villager", 2, "werewolf", 1));
+        JsonNode created = backend.receive("GAME_CREATED");
+        String idiot = playersWithRole(created, "idiot").getFirst();
+        List<String> villagers = playersWithRole(created, "villager");
+        scheduler.awaitScheduled(1);
+        scheduler.fire();
+        backend.receive("PHASE_CHANGED");
+        scheduler.fire();
+        backend.receive("PHASE_CHANGED");
+
+        for (String villager : villagers) {
+            backend.useAbility("g1", villager, "VOTE", idiot);
+            backend.receive("VOTE_CAST");
+        }
+        scheduler.fire();
+
+        assertEquals(idiot, backend.receive("VOTE_RESULT").get("eliminatedId").asText());
+        assertEquals(idiot, backend.receive("IDIOT_REVEALED").get("playerId").asText());
+        assertEquals("NIGHT", backend.receive("PHASE_CHANGED").get("phase").asText(), "the idiot did not die");
+        scheduler.fire();
+        backend.receive("PHASE_CHANGED");
+        backend.useAbility("g1", idiot, "VOTE", villagers.getFirst());
+        assertEquals("player " + idiot + " can no longer use VOTE",
+                backend.receive("EVENT_REJECTED").get("reason").asText());
+    }
+
+    @Test
+    void warwickSpotsThePlacesWithASinglePlayerAtNight() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "hamlet", List.of("p1", "p2", "p3"), Map.of("villager", 2, "warwick", 1));
+        JsonNode created = backend.receive("GAME_CREATED");
+        String warwick = playersWithRole(created, "warwick").getFirst();
+        scheduler.awaitScheduled(1);
+
+        backend.useAbility("g1", warwick, "SPOT_LONERS", null);
+        assertEquals("SPOT_LONERS can only be used during the night",
+                backend.receive("EVENT_REJECTED").get("reason").asText());
+        scheduler.fire();
+        backend.receive("PHASE_CHANGED");
+
+        // The 3 spawn points of the hamlet are distinct: everyone is alone, listed in map order.
+        backend.useAbility("g1", warwick, "SPOT_LONERS", null);
+        JsonNode spotted = backend.receive("LONERS_SPOTTED");
+        assertEquals(warwick, spotted.get("playerId").asText());
+        List<String> places = new ArrayList<>();
+        spotted.get("places").forEach(place -> places.add(place.asText()));
+        assertEquals(List.of("barn", "orchard", "chapel"), places);
+
+        clock.advance(MovementRules.MOVE_COOLDOWN);
+        backend.movePlayer("g1", warwick, "well");
+        backend.receive("PLAYER_MOVED");
+        backend.useAbility("g1", warwick, "SPOT_LONERS", null);
+        assertEquals(3, backend.receive("LONERS_SPOTTED").get("places").size(), "Warwick is now alone at the well");
     }
 
     @Test
@@ -275,24 +397,37 @@ class CoreServerIntegrationTest {
         backend.listRoles();
 
         JsonNode roles = backend.receive("ROLE_LIST").get("roles");
-        assertEquals(3, roles.size());
-        assertEquals("idiot", roles.get(0).get("name").asText());
-        assertEquals("VILLAGER", roles.get(0).get("baseTeam").asText());
-        assertEquals(0, roles.get(0).get("abilities").size());
-        assertEquals("villager", roles.get(1).get("name").asText());
-        assertEquals("VILLAGER", roles.get(1).get("baseTeam").asText());
-        assertEquals("VOTE", roles.get(1).get("abilities").get(0).get("name").asText());
-        assertEquals("werewolf", roles.get(2).get("name").asText());
-        assertEquals("WEREWOLF", roles.get(2).get("baseTeam").asText());
-        assertEquals("MARK", roles.get(2).get("abilities").get(0).get("name").asText());
-        assertFalse(roles.get(2).get("abilities").get(0).get("description").asText().isBlank());
-        assertEquals("VOTE", roles.get(2).get("abilities").get(1).get("name").asText());
-        JsonNode nightSpeed = roles.get(2).get("abilities").get(2);
-        assertEquals("NIGHT_SPEED", nightSpeed.get("name").asText());
+        Map<String, JsonNode> byName = new LinkedHashMap<>();
+        roles.forEach(role -> byName.put(role.get("name").asText(), role));
+        assertEquals(List.of("bodyguard", "chatty_seer", "idiot", "seer", "villager", "warwick", "werewolf"),
+                List.copyOf(byName.keySet()));
+        byName.forEach((name, role) -> {
+            assertEquals(name.equals("warwick") || name.equals("werewolf") ? "WEREWOLF" : "VILLAGER",
+                    role.get("baseTeam").asText(), name);
+            assertEquals(name.equals("warwick") ? 3 : 2, role.get("defaultSpeed").asInt(), name);
+            assertTrue(abilityNames(role).contains("VOTE"), name + " votes");
+        });
+        assertEquals(List.of("MARK", "VOTE", "NIGHT_SPEED"), abilityNames(byName.get("werewolf")));
+        assertEquals(List.of("MARK", "SPOT_LONERS", "VOTE", "NIGHT_SPEED"), abilityNames(byName.get("warwick")));
+        assertEquals(List.of("SEE", "VOTE"), abilityNames(byName.get("seer")));
+        assertEquals(List.of("SEE", "VOTE", "GOSSIP"), abilityNames(byName.get("chatty_seer")));
+        assertEquals(List.of("PROTECT", "VOTE"), abilityNames(byName.get("bodyguard")));
+        assertEquals(List.of("VOTE", "VILLAGE_IDIOT"), abilityNames(byName.get("idiot")));
+        assertEquals(List.of("VOTE"), abilityNames(byName.get("villager")));
+
+        JsonNode see = byName.get("seer").get("abilities").get(0);
+        assertEquals("1 per phase", see.get("limit").asText());
+        assertFalse(see.get("passive").asBoolean());
+        assertFalse(see.get("description").asText().isBlank());
+        JsonNode nightSpeed = byName.get("werewolf").get("abilities").get(2);
         assertTrue(nightSpeed.get("passive").asBoolean());
         assertEquals("passive", nightSpeed.get("limit").asText());
-        assertFalse(roles.get(2).get("abilities").get(0).get("passive").asBoolean());
-        roles.forEach(role -> assertEquals(2, role.get("defaultSpeed").asInt(), role.get("name").asText()));
+    }
+
+    private static List<String> abilityNames(JsonNode role) {
+        List<String> names = new ArrayList<>();
+        role.get("abilities").forEach(ability -> names.add(ability.get("name").asText()));
+        return names;
     }
 
     @Test

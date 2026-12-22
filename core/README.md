@@ -39,10 +39,10 @@ com.lgw.core
 ├── domain/              # value objects: PlayerId, GameId, Team, Phase (DAY / NIGHT), GameTime (day + phase)
 ├── config/              # GameConfiguration + ConfigurationValidator (legality rules)
 ├── role/                # roles: pure data, no threads, no I/O
-│   ├── Ability          # what a role may do (MARK, VOTE; passive: NIGHT_SPEED)
+│   ├── Ability          # names + descriptions of what a role may do (active or passive)
 │   ├── Role             # name + base team + default speed + abilities (AbilityGrant: ability + usage limit)
 │   ├── UsageLimit       # how often an ability may be used (polymorphic, see below)
-│   ├── StandardRoles    # villager, werewolf, idiot
+│   ├── StandardRoles    # villager, werewolf, idiot, seer, chatty_seer, bodyguard, warwick
 │   └── RoleCatalog      # every known role, by name
 ├── map/                 # map sets: pure data + rules, no threads, no I/O
 │   ├── MapGraph         # undirected, unweighted, connected graph of places (MapNode + capacity)
@@ -54,14 +54,15 @@ com.lgw.core
 ├── game/                # pure rules, no threads, no I/O
 │   ├── Game             # state of a game, applies events, day/night, detects the end
 │   ├── GameFactory      # validated configuration -> GameSetup -> game (roles + spawns + map)
-│   ├── Player           # a role (fixed) + a team (may change during the game) + alive/dead
-│   │                    #   + when each ability was used
+│   ├── Player           # a role (fixed) + a team and a speed (may change during the game) + alive/dead
+│   │                    #   + when each ability was used + revoked abilities
 │   ├── RoleAssigner     # random role distribution following the composition
 │   ├── DayVote          # secret ballots of the current day, counted when the day ends
 │   ├── NightMarks       # marks of the werewolves during the current night (MarksReport for GET_MARKS)
 │   ├── MovementRules    # movement constants (20 s cooldown)
 │   ├── GameStart        # roles, teams, starting places, phase
 │   ├── GameResult       # winning team + winners
+│   ├── ability/         # what each ability does (see "Abilities" below)
 │   └── event/           # GameEvent (sealed: kill, move, ability), EventOutcome, GameUpdate, DeathCause
 ├── session/             # concurrency
 │   ├── GameSession      # one thread per game, event queue, end of thread at game end
@@ -80,7 +81,8 @@ com.lgw.core
     └── BackendLink      # routes notifications to the connected backend
 ```
 
-Dependencies only point inward: `network → application → session → game → config/map/role/domain`.
+`game.ability` belongs to the game layer: the rules act on the game only through `AbilityContext`,
+which `Game` implements. Dependencies only point inward: `network → application → session → game → config/map/role/domain`.
 `game`, `map`, `role` and `config` know nothing about threads, sockets or JSON (except `map.loader`, which
 reads the map files).
 
@@ -123,12 +125,17 @@ reads the map files).
 
 ### Roles and teams
 
-| role       | base team  | default speed | abilities                                                  |
-|------------|------------|---------------|------------------------------------------------------------|
-| `villager` | `VILLAGER` | 2             | `VOTE` (unlimited)                                         |
-| `werewolf` | `WEREWOLF` | 2             | `MARK` (unlimited), `VOTE` (unlimited), `NIGHT_SPEED` (passive) |
-| `idiot`    | `VILLAGER` | 2             | — (plays for the village, cannot vote)                     |
+| role          | base team  | speed | abilities                                                                 |
+|---------------|------------|-------|---------------------------------------------------------------------------|
+| `villager`    | `VILLAGER` | 2     | `VOTE`                                                                    |
+| `werewolf`    | `WEREWOLF` | 2     | `MARK`, `VOTE`, `NIGHT_SPEED` (passive)                                   |
+| `warwick`     | `WEREWOLF` | 3     | `MARK`, `SPOT_LONERS`, `VOTE`, `NIGHT_SPEED` (passive)                    |
+| `seer`        | `VILLAGER` | 2     | `SEE` (1 per phase), `VOTE`                                               |
+| `chatty_seer` | `VILLAGER` | 2     | `SEE` (1 per phase), `VOTE`, `GOSSIP` (passive)                           |
+| `bodyguard`   | `VILLAGER` | 2     | `PROTECT` (1 per phase), `VOTE`                                           |
+| `idiot`       | `VILLAGER` | 2     | `VOTE`, `VILLAGE_IDIOT` (passive)                                         |
 
+Unless stated, an ability is unlimited. Every role votes; every werewolf marks and has `NIGHT_SPEED`.
 Voting is an ability like any other, so each role decides whether (and how often) it votes.
 
 A player has a **role** (fixed for the whole game), a **team** (initially the base team of the
@@ -136,11 +143,44 @@ role) and a **speed** (initially the default speed of the role). Team and speed 
 from the role so that they may change during a game; the winners are computed from the current
 teams.
 
-A **passive** ability (`Ability.passive()`) is applied by the game on its own: it cannot be used
-(`USE_ABILITY` → `<ABILITY> is passive and cannot be used`) and is always granted unlimited
-(`AbilityGrant.passive`). `NIGHT_SPEED` gives +1 speed at nightfall and takes it back at daybreak
-(to every player of a role with it, dead or alive, so the bonus never accumulates): a werewolf
-moves 2 times per day and 3 times per night.
+### Abilities
+
+`Ability` (in `role`) only names an ability; what it does is its **rule**, in `game.ability`.
+`AbilityRules.of(ability)` gives the rule of every ability (an exhaustive `switch`: an ability
+without a rule does not compile). Rules are stateless and shared by every game; the state (ballots,
+marks, protections) lives in the game, reached through `AbilityContext`.
+
+```
+AbilityRule (sealed)
+├── ActiveAbility            used by the player (USE_ABILITY)
+│   └── PhaseAbility         usable during one phase only (+ optional extra condition)
+│       ├── SpotLonersAbility        NIGHT, no target
+│       └── TargetedAbility  + target given, known, alive, not the user (unless allowed)
+│           ├── VoteAbility          DAY, from day 2
+│           ├── SeeAbility           DAY
+│           ├── ProtectAbility       DAY, self allowed, not the same player two days in a row
+│           └── MarkAbility          NIGHT, same place, once per target
+└── PassiveAbility           applied by the game through hooks (no-op by default)
+    ├── NightSpeedAbility    onPhaseStarted: +1 speed at nightfall, -1 at daybreak
+    ├── GossipAbility        afterUse: a RoleSeen is followed by a RoleAnnounced
+    └── VillageIdiotAbility  onVotedOut: survives, revealed, VOTE (and itself) revoked
+```
+
+Before a rule is called, the game checks, in this order: the user exists and is alive, their role
+grants the ability (`role <role> cannot use <ABILITY>`), the ability is not passive
+(`<ABILITY> is passive and cannot be used`), it was not revoked (`player <id> can no longer use
+<ABILITY>`), and its usage limit. The rule then checks the phase (`<ABILITY> can only be used
+during the day|night`), its extra condition, and the target. After an accepted use, the passive
+abilities of the user may add updates (`afterUse`).
+
+Passive hooks: `onPhaseStarted` is called for every player of a role granting the ability, dead or
+alive, revoked or not, so that a temporary effect is always undone as it was done (the night speed
+never accumulates: a werewolf moves 2 times per day and 3 per night, Warwick 3 and 4).
+`afterUse` and `onVotedOut` only apply to a living player whose ability was not revoked.
+
+To add a role, combine existing abilities in `StandardRoles`. To add an ability: a constant in
+`Ability`, a rule extending the right base class, a line in `AbilityRules`, and a `GameUpdate`
+(+ its protocol message) if it reports something new.
 
 ### Usage limits
 
@@ -174,7 +214,7 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
     if the target moves away afterwards). A werewolf may mark **as many players as it likes**, but
     each player only once (`player <id> is already marked by <werewolf>`); another werewolf
     included. The answer is `PLAYER_MARKED`; nobody dies right away.
-  - `VOTE` (every role but the idiot): only during the `DAY`, **from day 2** (`there is no VOTE on
+  - `VOTE` (every role): only during the `DAY`, **from day 2** (`there is no VOTE on
     the first day`; `Game.FIRST_VOTE_DAY`); needs a target that exists, is not
     the player themselves and is alive, **wherever** they stand. Voting again the same day
     replaces the previous vote. The answer is `VOTE_CAST`, which names the voter only: votes stay
@@ -184,10 +224,29 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
   the number of votes against each player who got at least one. The only most voted player is
   eliminated (`PLAYER_KILLED` with `cause` `VOTE`, `killerId` `null`); nobody is eliminated on a tie
   or without votes. The ballots are then cleared for the next day.
+  - `SEE` (seer, chatty seer): only during the `DAY` (day 1 included), once per day; needs a
+    target that exists, is not the player themselves and is alive, wherever they stand. The answer
+    is `ROLE_SEEN` (**for the seer only**: target and role). For the chatty seer (`GOSSIP`), it is
+    followed by `ROLE_ANNOUNCED` (**for every player**: the role only, neither the target nor the seer).
+  - `PROTECT` (bodyguard): only during the `DAY`, once per day; needs a living target, **the
+    bodyguard included**, wherever they stand. The answer is `PLAYER_PROTECTED` (**for the bodyguard
+    only**). The protection holds until the end of the following night. The bodyguard cannot
+    protect the same player (themselves included) **two days in a row** (`player <id> cannot be
+    protected two days in a row`); after a day without protection, they may again.
+  - `SPOT_LONERS` (Warwick): only during the `NIGHT`, unlimited, no target (a given one is
+    ignored). The answer is `LONERS_SPOTTED` (**for Warwick only**): the places where exactly one
+    living player stands at that moment (Warwick included, if alone), in map order.
+- **Elimination of the village idiot** (`VILLAGE_IDIOT`): the first time the vote designates the
+  idiot, they do not die: `VOTE_RESULT` (with them as `eliminatedId`) is followed by
+  `IDIOT_REVEALED` (**for the whole village**) instead of `PLAYER_KILLED`; they stay on the map and
+  lose `VOTE` for the rest of the game. If the village designates them again, they die. Werewolves
+  and admins kill them normally.
 - **Kill of the werewolves**, when the `NIGHT` ends: only the marks of living werewolves on living
   players count. The player marked by the most werewolves dies (`PLAYER_KILLED` with `cause`
   `WEREWOLVES`, `killerId` `null`); on a tie, the victim is **drawn at random** among the tied
-  players; nobody dies if nobody is marked. The marks are then cleared for the next night.
+  players; nobody dies if nobody is marked. **Nobody dies either if the victim is protected** by a
+  bodyguard still alive at the end of the night (no other victim is drawn). The marks and the
+  protections are then cleared for the next night.
 - `MOVE_PLAYER` is rejected if the game is unknown/over, the player is unknown or dead, the
   destination is unknown, not adjacent to the current place (staying is not a move), full, if the
   player already moved as many times as their **speed** during the current phase (`player <id> has
@@ -251,8 +310,9 @@ are dropped).
 {"type":"KILL_PLAYER","gameId":"g1","target":"p3"}
 ```
 
-Role names: `villager`, `werewolf`, `idiot`. Team names: `VILLAGER`, `WEREWOLF`. Ability names:
-`MARK`, `VOTE` (`NIGHT_SPEED` is passive: it cannot be used).
+Role names: `villager`, `werewolf`, `idiot`, `seer`, `chatty_seer`, `bodyguard`, `warwick`. Team
+names: `VILLAGER`, `WEREWOLF`. Ability names: `MARK`, `VOTE`, `SEE`, `PROTECT`, `SPOT_LONERS`
+(`NIGHT_SPEED`, `GOSSIP` and `VILLAGE_IDIOT` are passive: they cannot be used).
 
 ### Core → backend
 
@@ -260,10 +320,15 @@ Role names: `villager`, `werewolf`, `idiot`. Team names: `VILLAGER`, `WEREWOLF`.
 |------------------|-----------------------------------------------------|----------------------------------------|
 | `GAME_CREATED`   | `gameId`, `map`, `roles` (player id → role name), `teams` (player id → team name), `speeds` (player id → speed), `positions` (player id → place), `phase`, `day`, `phaseDurationSeconds` | game thread started |
 | `GAME_REJECTED`  | `gameId`, `reason`                                  | illegal configuration                  |
-| `PLAYER_KILLED`  | `gameId`, `playerId`, `killerId` (always `null` for now: admin kill, werewolves, vote), `cause` (`ADMIN`/`WEREWOLVES`/`VOTE`) | a player died |
+| `PLAYER_KILLED`  | `gameId`, `playerId`, `killerId` (always `null` for now: admin kill, werewolves, vote), `cause` (`ADMIN`/`WEREWOLVES`/`VOTE`) | a player died (not sent for a protected victim nor for the first elimination of the idiot) |
 | `PLAYER_MARKED`  | `gameId`, `playerId` (the werewolf), `target`       | mark accepted                          |
 | `MARKS`          | `gameId`, `phase`, `day`, `marks` (marked player id → werewolf ids, only marked players) | answer to `GET_MARKS` |
 | `QUERY_REJECTED` | `gameId`, `query` (e.g. `GET_MARKS`), `reason`      | query on an unknown/finished game      |
+| `ROLE_SEEN`      | `gameId`, `playerId` (the seer), `target`, `role`   | `SEE` accepted — for the seer only     |
+| `ROLE_ANNOUNCED` | `gameId`, `role` (no player)                        | after the `ROLE_SEEN` of a chatty seer — for every player |
+| `PLAYER_PROTECTED` | `gameId`, `playerId` (the bodyguard), `target`    | `PROTECT` accepted — for the bodyguard only |
+| `IDIOT_REVEALED` | `gameId`, `playerId`                                | village idiot voted out, after `VOTE_RESULT` — for the whole village |
+| `LONERS_SPOTTED` | `gameId`, `playerId`, `places` (string[], map order) | `SPOT_LONERS` accepted — for that player only |
 | `VOTE_CAST`      | `gameId`, `playerId` (the voter; no target)         | vote accepted                          |
 | `VOTE_RESULT`    | `gameId`, `day`, `votes` (player id → count, only players with votes), `eliminatedId` (`null` on a tie / no vote) | end of each day from day 2, before `PHASE_CHANGED` |
 | `PHASE_CHANGED`  | `gameId`, `phase` (`DAY`/`NIGHT`), `day`            | every `phaseDurationSeconds`           |
