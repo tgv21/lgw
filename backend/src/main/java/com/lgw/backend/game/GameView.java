@@ -351,6 +351,7 @@ public record GameView(
      *       {@code VOTE}, {@code ASSASSIN} or {@link #LEFT}, with their {@code role} and {@code team}, announced (never the
      *       killer). A death by the werewolves or the assassin is secret (told to the victim and the pack, or the
      *       assassin, without the role) until {@code reporterId} reports the corpse: then it is public;</li>
+     *   <li>{@link #VOTE_STARTED}: the vote of the day is open (each day from day 2, right after daybreak);</li>
      *   <li>{@link #VOTE_RESULT}: the votes of {@code day} ({@code votes}: player id → count), {@code playerId} the
      *       eliminated player, {@code null} on a tie or without votes;</li>
      *   <li>{@link #ROLE_ANNOUNCED}: a chatty seer saw a player whose role is {@code role} (neither the player nor
@@ -389,6 +390,7 @@ public record GameView(
         public static final String GAME_STARTED = "GAME_STARTED";
         public static final String PHASE_CHANGED = "PHASE_CHANGED";
         public static final String PLAYER_DIED = "PLAYER_DIED";
+        public static final String VOTE_STARTED = "VOTE_STARTED";
         public static final String VOTE_RESULT = "VOTE_RESULT";
         public static final String ROLE_ANNOUNCED = "ROLE_ANNOUNCED";
         public static final String IDIOT_REVEALED = "IDIOT_REVEALED";

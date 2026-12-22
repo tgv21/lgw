@@ -466,6 +466,7 @@ class GameServiceTest {
                 // Secret until the corpse is reported: told to the victim and the pack only, without the role.
                 GameView.LogEntry.secretDeath(later, Phase.NIGHT, 1, "alice", "WEREWOLVES", Set.of("alice", "carol")),
                 GameView.LogEntry.of(later, GameView.LogEntry.PHASE_CHANGED, Phase.DAY, 2),
+                GameView.LogEntry.of(later, GameView.LogEntry.VOTE_STARTED, Phase.DAY, 2),
                 GameView.LogEntry.end(later, Phase.DAY, 2, "VILLAGER", List.of("bob")));
     }
 
