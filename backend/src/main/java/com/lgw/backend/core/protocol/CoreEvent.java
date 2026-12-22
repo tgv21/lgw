@@ -59,14 +59,26 @@ public sealed interface CoreEvent {
      * @param map                  name of the map set of the game
      * @param roles                role name of each player id
      * @param teams                team name of each player id (base team of their role)
+     * @param speeds               speed of each player id (default speed of their role): moves allowed per phase;
+     *                             empty from an older core
      * @param positions            starting place of each player id
      * @param phase                phase at the start ({@code DAY})
      * @param day                  number of the day at the start (1)
      * @param phaseDurationSeconds duration of a day and of a night, in seconds
      */
     record GameCreated(String gameId, String map, Map<String, String> roles, Map<String, String> teams,
-                       Map<String, String> positions, String phase, int day, long phaseDurationSeconds)
-            implements CoreEvent {
+                       Map<String, Integer> speeds, Map<String, String> positions, String phase, int day,
+                       long phaseDurationSeconds) implements CoreEvent {
+
+        public GameCreated {
+            speeds = speeds == null ? Map.of() : speeds;
+        }
+
+        /** Without speeds, as an older core sends it. */
+        public GameCreated(String gameId, String map, Map<String, String> roles, Map<String, String> teams,
+                           Map<String, String> positions, String phase, int day, long phaseDurationSeconds) {
+            this(gameId, map, roles, teams, Map.of(), positions, phase, day, phaseDurationSeconds);
+        }
     }
 
     /**
@@ -153,8 +165,8 @@ public sealed interface CoreEvent {
 
     /**
      * {@code VOTE_RESULT}: the day is over, its votes are revealed. Comes before the {@link PlayerKilled} of the
-     * eliminated player (cause {@link #CAUSE_VOTE}) and the {@link PhaseChanged} to the night; sent every day, even
-     * without votes.
+     * eliminated player (cause {@link #CAUSE_VOTE}) and the {@link PhaseChanged} to the night; sent every day from
+     * day 2, even without votes (day 1 has no vote: it ends with the {@link PhaseChanged} alone).
      *
      * @param day          number of the day that ends
      * @param votes        number of votes against each player who got at least one (player id → count)
@@ -240,19 +252,39 @@ public sealed interface CoreEvent {
     record RoleList(List<RoleSummary> roles) implements CoreEvent {
 
         /**
-         * @param name      name to use in the {@code roles} of {@code CREATE_GAME}
-         * @param baseTeam  team of the player at the start of the game
-         * @param abilities capabilities of the role
+         * @param name         name to use in the {@code roles} of {@code CREATE_GAME}
+         * @param baseTeam     team of the player at the start of the game
+         * @param defaultSpeed speed of the player at the start of the game: moves allowed per phase; {@code null}
+         *                     from an older core
+         * @param abilities    capabilities of the role
          */
-        public record RoleSummary(String name, String baseTeam, List<AbilitySummary> abilities) {
+        public record RoleSummary(String name, String baseTeam, Integer defaultSpeed,
+                                  List<AbilitySummary> abilities) {
+
+            /** Without default speed, as an older core sends it. */
+            public RoleSummary(String name, String baseTeam, List<AbilitySummary> abilities) {
+                this(name, baseTeam, null, abilities);
+            }
         }
 
         /**
          * @param name        name to use in {@code USE_ABILITY}
          * @param description what the ability does
-         * @param limit       how often the role may use it, e.g. {@code 1 per phase}
+         * @param limit       how often the role may use it, e.g. {@code 1 per phase}; {@code passive} for a passive
+         *                    one
+         * @param passive     whether the game applies it on its own (e.g. {@code NIGHT_SPEED}): it cannot be used;
+         *                    {@code false} when missing (older core)
          */
-        public record AbilitySummary(String name, String description, String limit) {
+        public record AbilitySummary(String name, String description, String limit, Boolean passive) {
+
+            public AbilitySummary {
+                passive = Boolean.TRUE.equals(passive);
+            }
+
+            /** An active ability, as an older core sends it. */
+            public AbilitySummary(String name, String description, String limit) {
+                this(name, description, limit, false);
+            }
         }
     }
 }

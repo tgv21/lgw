@@ -11,6 +11,8 @@ import com.lgw.backend.game.GameExceptions.GameRejectedException;
 import com.lgw.backend.game.GameExceptions.NotAllowedException;
 import com.lgw.backend.map.GameMap;
 import com.lgw.backend.map.MapService;
+import com.lgw.backend.role.GameRole;
+import com.lgw.backend.role.RoleService;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
@@ -19,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +33,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -85,6 +90,12 @@ public class GameService implements CoreEventListener {
         }
     }
 
+    /**
+     * Shortest day or night the core accepts, in seconds ({@code ConfigurationValidator.MIN_PHASE_DURATION_SECONDS}
+     * of the core). The API refuses shorter ones before asking the core.
+     */
+    public static final int MIN_PHASE_DURATION_SECONDS = 60;
+
     /** The ability whose acceptance is answered by {@code VOTE_CAST}. */
     static final String VOTE = "VOTE";
     /** The ability of the werewolves, whose acceptance is answered by {@code PLAYER_MARKED}. */
@@ -92,6 +103,7 @@ public class GameService implements CoreEventListener {
 
     private final CoreCommandSender sender;
     private final MapService maps;
+    private final Function<String, Optional<GameRole>> roles;
     private final Duration responseTimeout;
     private final Clock clock;
     private final Supplier<String> idGenerator;
@@ -104,18 +116,38 @@ public class GameService implements CoreEventListener {
     private final Map<String, Deque<CompletableFuture<GameMarks>>> pendingMarks = new ConcurrentHashMap<>();
     private final List<Consumer<String>> changeListeners = new CopyOnWriteArrayList<>();
 
+    /** Without the roles: the night speed of the werewolves ({@code NIGHT_SPEED}) is not shown. */
     public GameService(CoreCommandSender sender, MapService maps, Duration responseTimeout) {
-        this(sender, maps, responseTimeout, Clock.systemUTC(), () -> UUID.randomUUID().toString());
+        this(sender, maps, NO_ROLES, responseTimeout);
+    }
+
+    /** @param roles the stored roles, to apply the passive abilities of each player (e.g. {@code NIGHT_SPEED}) */
+    public GameService(CoreCommandSender sender, MapService maps, RoleService roles, Duration responseTimeout) {
+        this(sender, maps, roles::findStored, responseTimeout, Clock.systemUTC(), () -> UUID.randomUUID().toString());
+    }
+
+    private GameService(CoreCommandSender sender, MapService maps, Function<String, Optional<GameRole>> roles,
+                        Duration responseTimeout) {
+        this(sender, maps, roles, responseTimeout, Clock.systemUTC(), () -> UUID.randomUUID().toString());
     }
 
     GameService(CoreCommandSender sender, MapService maps, Duration responseTimeout, Clock clock,
                 Supplier<String> idGenerator) {
+        this(sender, maps, NO_ROLES, responseTimeout, clock, idGenerator);
+    }
+
+    /** @param roles finds a stored role by name, without asking the core */
+    GameService(CoreCommandSender sender, MapService maps, Function<String, Optional<GameRole>> roles,
+                Duration responseTimeout, Clock clock, Supplier<String> idGenerator) {
         this.sender = sender;
         this.maps = maps;
+        this.roles = roles;
         this.responseTimeout = responseTimeout;
         this.clock = clock;
         this.idGenerator = idGenerator;
     }
+
+    private static final Function<String, Optional<GameRole>> NO_ROLES = name -> Optional.empty();
 
     /**
      * Sends a game configuration to the core, which validates it and starts the game.
@@ -244,7 +276,7 @@ public class GameService implements CoreEventListener {
      * @return the game once the core accepted the move
      * @throws GameNotFoundException    if the game is unknown
      * @throws EventRejectedException   if the game is over, or the core refused the move (not adjacent, place
-     *                                  full, dead player, moved less than 5 s ago…)
+     *                                  full, dead player, no move left this phase, moved less than 20 s ago…)
      * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
      */
     public GameView movePlayer(String gameId, String playerId, String destination) {
@@ -378,8 +410,9 @@ public class GameService implements CoreEventListener {
 
     private void onGameCreated(CoreEvent.GameCreated event) {
         PendingCreation pending = pendingCreations.get(event.gameId());
-        Game.Start start = new Game.Start(event.map(), event.roles(), event.teams(), event.positions(),
-                Phase.of(event.phase()), event.day(), Duration.ofSeconds(event.phaseDurationSeconds()));
+        Game.Start start = new Game.Start(event.map(), event.roles(), event.teams(), event.speeds(),
+                event.positions(), Phase.of(event.phase()), event.day(),
+                Duration.ofSeconds(event.phaseDurationSeconds()), nightRunners(event.roles()));
         Game game = new Game(event.gameId(),
                 pending == null ? null : pending.createdBy(),
                 clock.instant(),
@@ -395,6 +428,20 @@ public class GameService implements CoreEventListener {
         if (pending != null) {
             pending.result().complete(game.view());
         }
+    }
+
+    /** The players whose role has {@code NIGHT_SPEED}, as far as the stored roles tell. */
+    private Set<String> nightRunners(Map<String, String> playerRoles) {
+        if (playerRoles == null) {
+            return Set.of();
+        }
+        Set<String> runners = new HashSet<>();
+        playerRoles.forEach((player, role) -> {
+            if (role != null && roles.apply(role).map(found -> found.has(GameRole.NIGHT_SPEED)).orElse(false)) {
+                runners.add(player);
+            }
+        });
+        return runners;
     }
 
     private void onGameRejected(CoreEvent.GameRejected event) {
@@ -523,7 +570,7 @@ public class GameService implements CoreEventListener {
             log.warn("Player moved in unknown game {}", event.gameId());
             return;
         }
-        game.move(event.playerId(), event.to());
+        game.move(event.playerId(), event.to(), clock.instant());
         changed(event.gameId());
         log.info("Game {}: player {} moved from {} to {}", event.gameId(), event.playerId(), event.from(), event.to());
         completeEvent(event.gameId(), game, pending ->

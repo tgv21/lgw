@@ -230,12 +230,12 @@ class LobbyControllerTest {
     @Test
     void settingsByAnotherPlayerAnswers403() throws Exception {
         when(lobbies.updateSettings(eq("l1"), any(),
-                eq(new Lobby.Settings("duo", Map.of("villager", 1, "werewolf", 1), 30))))
+                eq(new Lobby.Settings("duo", Map.of("villager", 1, "werewolf", 1), 90))))
                 .thenThrow(new NotHostException());
 
         mvc.perform(put("/api/lobbies/l1/settings").with(alice()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"map":"duo","roles":{"villager":1,"werewolf":1},"phaseDurationSeconds":30}
+                                {"map":"duo","roles":{"villager":1,"werewolf":1},"phaseDurationSeconds":90}
                                 """))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.detail").value("only the host can do this"));
@@ -249,6 +249,24 @@ class LobbyControllerTest {
                                 """))
                 .andExpect(status().isBadRequest());
         verify(lobbies, never()).updateSettings(any(), any(), any());
+    }
+
+    @Test
+    void aPhaseShorterThanAMinuteAnswers400() throws Exception {
+        mvc.perform(put("/api/lobbies/l1/settings").with(alice()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"map":"duo","phaseDurationSeconds":59}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("phaseDurationSeconds must be at least 60 seconds"))
+                .andExpect(jsonPath("$.fields.phaseDurationSeconds").value("must be at least 60 seconds"));
+        mvc.perform(post("/api/lobbies").with(alice()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"map":"duo","phaseDurationSeconds":59}
+                                """))
+                .andExpect(status().isBadRequest());
+        verify(lobbies, never()).updateSettings(any(), any(), any());
+        verify(lobbies, never()).create(any(), any());
     }
 
     @Test

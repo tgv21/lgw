@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +47,14 @@ final class Game {
     private final List<GameView.LogEntry> log = new ArrayList<>();
     /** Players killed because they left the game: their admin kill is sent, its answer not received yet. */
     private final Set<String> leaving = new HashSet<>();
+    /** Speed of each player given by the core at the start (moves allowed per phase), when it said it. */
+    private final Map<String, Integer> speeds = new LinkedHashMap<>();
+    /** Players whose role moves one more time during the night ({@code NIGHT_SPEED}). */
+    private final Set<String> nightRunners;
+    /** Moves accepted for each player during the current phase. */
+    private final Map<String, Integer> movesThisPhase = new HashMap<>();
+    /** When the backend learnt the last accepted move of each player. */
+    private final Map<String, Instant> lastMoves = new HashMap<>();
 
     private GameMap map;
     private GameStatus status = GameStatus.RUNNING;
@@ -85,8 +94,12 @@ final class Game {
         }
         start.roles().forEach(roles::putIfAbsent);
         start.teams().keySet().forEach(player -> roles.putIfAbsent(player, null));
+        this.nightRunners = Set.copyOf(start.nightRunners());
         roles.keySet().forEach(player -> {
             teams.put(player, start.teams().get(player));
+            if (start.speeds().get(player) != null) {
+                speeds.put(player, start.speeds().get(player));
+            }
             alive.put(player, true);
             this.profiles.put(player, profileOf(player, profiles));
             if (start.positions().containsKey(player)) {
@@ -99,20 +112,32 @@ final class Game {
     /**
      * How the core started a game ({@code GAME_CREATED}).
      *
-     * @param roles     role of each player
-     * @param teams     team of each player
-     * @param positions starting place of each player
+     * @param roles        role of each player
+     * @param teams        team of each player
+     * @param speeds       speed of each player (moves allowed per phase); may be empty (older core)
+     * @param positions    starting place of each player
+     * @param nightRunners players whose role has {@code NIGHT_SPEED}: +1 speed during the night (the core does not
+     *                     announce speed changes, the backend applies the rule of the role)
      */
-    record Start(String map, Map<String, String> roles, Map<String, String> teams, Map<String, String> positions,
-                 Phase phase, int day, Duration phaseDuration) {
+    record Start(String map, Map<String, String> roles, Map<String, String> teams, Map<String, Integer> speeds,
+                 Map<String, String> positions, Phase phase, int day, Duration phaseDuration,
+                 Set<String> nightRunners) {
 
         Start {
             roles = roles == null ? Map.of() : roles;
             teams = teams == null ? Map.of() : teams;
+            speeds = speeds == null ? Map.of() : speeds;
             positions = positions == null ? Map.of() : positions;
             phase = phase == null ? Phase.DAY : phase;
+            nightRunners = nightRunners == null ? Set.of() : nightRunners;
         }
     }
+
+    /**
+     * Minimum time between two moves of a player, whatever their speed and across phase changes. Mirrors
+     * {@code MovementRules.MOVE_COOLDOWN} of the core, which enforces it: the backend only shows it.
+     */
+    static final Duration MOVE_COOLDOWN = Duration.ofSeconds(20);
 
     private static PlayerProfile profileOf(String player, Map<String, PlayerProfile> profiles) {
         PlayerProfile profile = profiles == null ? null : profiles.get(player);
@@ -217,9 +242,12 @@ final class Game {
         log.add(GameView.LogEntry.vote(at, phase, day, copy, eliminated));
     }
 
-    synchronized void move(String player, String to) {
+    /** The core accepted a move of the player, learnt at {@code at}: it counts against their speed this phase. */
+    synchronized void move(String player, String to, Instant at) {
         if (Boolean.TRUE.equals(alive.get(player))) {
             positions.put(player, to);
+            movesThisPhase.merge(player, 1, Integer::sum);
+            lastMoves.put(player, at);
         }
     }
 
@@ -228,6 +256,8 @@ final class Game {
         this.phase = phase;
         this.day = day;
         this.phaseStartedAt = at;
+        // Moves are counted per phase (the cooldown goes on across the change).
+        movesThisPhase.clear();
         // Votes only last a day (VOTE_RESULT already cleared them, unless it was lost).
         votes.clear();
         log.add(GameView.LogEntry.of(at, GameView.LogEntry.PHASE_CHANGED, phase, day));
@@ -252,9 +282,13 @@ final class Game {
         List<GameView.PlayerView> players = new ArrayList<>(roles.size());
         roles.forEach((player, role) -> {
             PlayerProfile profile = profiles.get(player);
+            Integer speed = speedOf(player);
+            Integer movesLeft = speed == null ? null : Math.max(0, speed - movesThisPhase.getOrDefault(player, 0));
+            Instant lastMove = lastMoves.get(player);
             players.add(new GameView.PlayerView(player, profile.name(), profile.avatarUrl(), role, teams.get(player),
                     alive.get(player), positions.get(player), killers.get(player), deathCauses.get(player),
-                    votes.containsKey(player), votes.get(player)));
+                    votes.containsKey(player), votes.get(player), speed, movesLeft,
+                    lastMove == null ? null : lastMove.plus(MOVE_COOLDOWN)));
         });
         Instant phaseEndsAt = status == GameStatus.RUNNING && phaseDuration != null && phaseStartedAt != null
                 ? phaseStartedAt.plus(phaseDuration) : null;
@@ -262,6 +296,15 @@ final class Game {
                 phaseDuration == null ? 0 : phaseDuration.toSeconds(), phaseEndsAt,
                 List.copyOf(players), List.copyOf(voteResults), compositionVisible, rolesInPlay(), winningTeam,
                 winners, interruptionReason, createdBy, createdAt, List.copyOf(log));
+    }
+
+    /** Speed of the player during the current phase, {@code null} if the core did not give it. */
+    private Integer speedOf(String player) {
+        Integer speed = speeds.get(player);
+        if (speed == null) {
+            return null;
+        }
+        return phase == Phase.NIGHT && nightRunners.contains(player) ? speed + 1 : speed;
     }
 
     /** Number of living players of each role, the roles sorted by name (a role nobody alive has is left out). */

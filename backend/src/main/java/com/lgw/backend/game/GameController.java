@@ -6,10 +6,10 @@ import com.lgw.backend.game.GameExceptions.NotAllowedException;
 import com.lgw.backend.live.LiveUpdates;
 import com.lgw.backend.map.GameMap;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
@@ -69,7 +69,8 @@ public class GameController {
             @NotBlank String map,
             @NotEmpty List<@NotBlank String> players,
             @NotEmpty Map<@NotBlank String, @NotNull Integer> roles,
-            @Positive Integer phaseDurationSeconds) {
+            @Min(value = GameService.MIN_PHASE_DURATION_SECONDS, message = "must be at least 60 seconds")
+            Integer phaseDurationSeconds) {
     }
 
     /** @param target id of the player to kill */

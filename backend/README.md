@@ -108,7 +108,8 @@ A lobby is `WAITING`, `STARTING` (with the core), `STARTED`, then `CLOSED` once 
 interrupted): a closed lobby leaves `GET /api/lobbies` and is forgotten, the game stays readable. Without chosen `roles`, the
 composition follows the number of players: one werewolf per 4 players (at least one), the others
 villagers (`customRoles: false`); without a chosen `phaseDurationSeconds`, a day and a night last
-`LGW_PHASE_DURATION_SECONDS`. `problems` lists what prevents the start, e.g.
+`LGW_PHASE_DURATION_SECONDS`. A day or a night lasts at least 60 s: a shorter `phaseDurationSeconds` is
+refused with 400 (here and in `POST /api/games`), as the core would. `problems` lists what prevents the start, e.g.
 `"the map hamlet is for 2 to 4 players, there is 1 player"`, `"the roles account for 3 players, there
 are 2"`, `"unknown role seer"` or `"the roles must make at least 2 teams"`: the host can start once it is
 empty. Roles chosen with 0 players are left out of the game. The players of the game are the members (Discord ids),
@@ -137,7 +138,7 @@ from that copy.
 
 | Endpoint          | Answer                                                                              |
 |-------------------|-------------------------------------------------------------------------------------|
-| `GET /api/roles`  | every role: `name` (lowercase, e.g. `werewolf`), `baseTeam` (`WEREWOLF`), `abilities` (`name`, `description`, `limit`, e.g. `MARK`, `unlimited`) |
+| `GET /api/roles`  | every role: `name` (lowercase, e.g. `werewolf`), `baseTeam` (`WEREWOLF`), `defaultSpeed` (moves per phase at the start, 2), `abilities` (`name`, `description`, `limit`, `passive`, e.g. `MARK`, `unlimited`, `false`; `NIGHT_SPEED`, `passive`, `true`) |
 
 ## Maps
 
@@ -172,11 +173,11 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 |----------------------------------|------------------------------------------------------|----------------------------------------------------------|
 | `POST /api/games`                | `{"map":"village","players":["a","b",…],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}` (`phaseDurationSeconds` optional) | 201 + game: the core validated the configuration, started the game by day, gave the roles and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
-| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`), `voteResults`, `compositionVisible`, `rolesInPlay`, winners, `log`. 404 if unknown |
+| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`, `speed`, `movesLeft`, `nextMoveAt`), `voteResults`, `compositionVisible`, `rolesInPlay`, winners, `log`. 404 if unknown |
 | `GET /api/games/{id}/events`     |                                                      | the game live, as this player sees it (Server-Sent Events, see below). 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
-| `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, or the player moved less than 5 s ago |
-| `POST /api/games/{id}/abilities` | `{"ability":"MARK","target":"a"}`, `{"ability":"VOTE","target":"a"}` | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, wrong phase, target elsewhere or dead, already marked by this werewolf, limit reached |
+| `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, no move left this phase, or the player moved less than 20 s ago |
+| `POST /api/games/{id}/abilities` | `{"ability":"MARK","target":"a"}`, `{"ability":"VOTE","target":"a"}` | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, passive ability (`NIGHT_SPEED`), wrong phase, vote on day 1, target elsewhere or dead, already marked by this werewolf, limit reached |
 | `GET /api/games/{id}/marks`      |                                                      | the marks of the current night, asked to the core (`GET_MARKS`): `{"gameId":"g1","phase":"NIGHT","day":1,"marks":{"a":["w1","w2"]}}` (marked player → werewolves who marked them; only marked players). Werewolves only (dead or alive), 403 for the other players. 409 once the game is over, 404 if unknown |
 | `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game: **administration**, kills `target` whatever the phase (`killedBy` stays null). Administrators only (`LGW_ADMINS`), 403 for the other players. 409 if the referee refuses (unknown or dead target, game over) |
 
@@ -185,6 +186,14 @@ Games are normally started from a lobby; `POST /api/games` is for tools and test
 **Day and night**: a game starts on day 1, then the core switches between `DAY` and `NIGHT` every
 `phaseDurationSeconds` (`PHASE_CHANGED`); `phaseEndsAt` is when the current phase ends, computed by the
 backend.
+
+**Speed**: a player moves at most `speed` times per day and per night, and waits 20 s between two moves
+(also across a phase change); the core enforces both. `speed` starts at the `defaultSpeed` of the role
+(`GAME_CREATED` gives it, 2 for every role today); a role with the passive `NIGHT_SPEED` (the werewolf) has
++1 at night: the backend applies it from the stored roles, as the core does not announce speed changes.
+`movesLeft` is `speed` minus the moves accepted since the phase started, and `nextMoveAt` the end of the
+wait after the last move (the time the backend learnt it, plus 20 s; it may be past). These three fields are
+only shown to the player while the game runs (a speed growing at night would betray a werewolf).
 
 **Marks of the werewolves**: at night only, a werewolf marks a living player standing on the same place at
 that moment (`{"ability":"MARK","target":"a"}`); the answer comes once the core accepted it (`PLAYER_MARKED`),
@@ -197,11 +206,12 @@ other werewolves can ask again. When the night ends, the player marked by the mo
 then cleared. This death answers no request: it comes on its own, before the `PHASE_CHANGED` to the day (or
 `GAME_ENDED` if it ends the game).
 
-**Vote**: by day, every living player whose role has `VOTE` (villager, werewolf; not the `idiot`) votes against
+**Vote**: by day **from day 2** (the core refuses a vote on day 1, `there is no VOTE on the first day`, and
+sends no `VOTE_RESULT` at its end), every living player whose role has `VOTE` (villager, werewolf; not the `idiot`) votes against
 another living player, wherever they stand (`{"ability":"VOTE","target":"a"}`); voting again the same day
 replaces the vote. The answer comes once the core accepted it (`VOTE_CAST`): `voted` is `true` for the voter,
 seen by everybody, and `votedFor` (the target) is only shown to the voter. When the day ends, the core reveals
-the votes: `voteResults` gets `{"day":1,"votes":{"a":2,"b":1},"eliminatedId":"a"}` (`votes`: only the players
+the votes: `voteResults` gets `{"day":2,"votes":{"a":2,"b":1},"eliminatedId":"a"}` (`votes`: only the players
 who got some; `eliminatedId`: the only most voted player, `null` on a tie or without votes), the eliminated
 player dies (`deathCause` `VOTE`, no `killedBy`), and the votes of the day are cleared. `deathCause` (`ADMIN`,
 `WEREWOLVES`, `VOTE`, `LEFT` for a player who joined another lobby, see Lobbies) is public.
@@ -368,7 +378,7 @@ The console shows only the test results; what each test class prints (Spring and
 `target/surefire-reports/<test class>-output.txt`, next to the reports of the failures.
 
 The end-to-end test (`e2e/GameEndToEndTest`) is skipped without `-Dlgw.core.jar`. It checks the map sets
-the backend stored, plays whole games (villagers win, werewolves win, the village eliminates the werewolf by vote, moves on the map), checks the
+the backend stored, plays whole games (villagers win, werewolves win, moves on the map, no vote on day 1), checks the
 configurations and moves the core rejects, runs games at the same time, and kills the core to check the
 stored maps are still served and the backend reconnects to it once restarted.
 
