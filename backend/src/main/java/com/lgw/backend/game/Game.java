@@ -476,7 +476,16 @@ final class Game {
         // The places of the loners are only worth the night they were asked.
         loners.clear();
         log.add(GameView.LogEntry.of(at, GameView.LogEntry.PHASE_CHANGED, phase, day));
+        if (phase == Phase.DAY && day >= FIRST_VOTE_DAY) {
+            log.add(GameView.LogEntry.of(at, GameView.LogEntry.VOTE_STARTED, phase, day));
+        }
     }
+
+    /**
+     * The first day with a vote: the core refuses {@code VOTE} on day 1. Mirrors its rule, to announce the opening of
+     * the vote.
+     */
+    static final int FIRST_VOTE_DAY = 2;
 
     synchronized void end(String winningTeam, List<String> winners, Instant at) {
         status = GameStatus.ENDED;

@@ -227,6 +227,7 @@ that do not apply are left out:
 |--------------------|----------------------------------------------------------------------------|
 | `GAME_STARTED`     | —                                                                          |
 | `PHASE_CHANGED`    | `phase` and `day` are the new phase                                        |
+| `VOTE_STARTED`     | the vote of `day` is open: each day from day 2, right after its `PHASE_CHANGED` |
 | `VOTE_RESULT`      | `votes` (player id → count), `playerId` the eliminated player (absent on a tie or without votes); `day` is the day voted |
 | `PLAYER_DIED`      | `playerId`, `cause` (`ADMIN`, `WEREWOLVES`, `VOTE`, `ASSASSIN`, `LEFT`), `role` and `team` of the dead player; `reporterId` when the report of the corpse announced it. Never the killer. Secret, without `role` nor `team`, for a death by the werewolves (told to the victim and the werewolves) or the assassin (the victim and the assassin) |
 | `PLAYER_REVIVED`   | `playerId` back to life. Secret: told to them and the witch only |
