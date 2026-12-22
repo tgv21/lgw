@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// The players of a game: name, role when known, place when seen, alive or dead (and how, when known), who
-// voted today; the "Voter" buttons by day and the werewolf's "Marquer" buttons at night, with the marks of the
+// The players of a game, the living first: name, role when known (the role of the dead is announced), place when
+// seen, when the dead died (and how, for the vote only), who voted today; the "Voter" buttons by day and the
+// werewolf's "Marquer" buttons at night, with the marks of the
 // pack (only given to the werewolves).
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { Game, GameRole, Player } from '../api/types'
 import PlayerToken from './PlayerToken.vue'
 import { canMark, canVote, deathLabel, findPlayer, isHidden, roleColor, roleLabel, type MarksByTarget } from '../lib/game'
@@ -33,6 +34,20 @@ function onMark(player: Player) {
 /** Against whom the viewer voted today. */
 const myVote = () => findPlayer(props.game, props.meId)?.votedFor ?? null
 
+/** The living first (in the order of the game), then the dead, in the order they died. */
+const ordered = computed(() => {
+  const deaths = (props.game.log ?? [])
+    .filter((entry) => entry.type === 'PLAYER_DIED' && entry.playerId)
+    .map((entry) => entry.playerId!)
+  const deathRank = (id: string) => {
+    const rank = deaths.indexOf(id)
+    return rank < 0 ? deaths.length : rank
+  }
+  const living = props.game.players.filter((p) => p.alive)
+  const dead = props.game.players.filter((p) => !p.alive).sort((a, b) => deathRank(a.id) - deathRank(b.id))
+  return [...living, ...dead]
+})
+
 /** "toi, Dave": the werewolves who marked the player tonight. */
 function markedBy(player: Player): string | null {
   const by = props.marks?.[player.id] ?? []
@@ -43,7 +58,7 @@ function markedBy(player: Player): string | null {
 
 <template>
   <ul class="divide-y divide-night-700/70">
-    <li v-for="player in game.players" :key="player.id" class="flex items-center gap-3 py-2.5" :data-player="player.id">
+    <li v-for="player in ordered" :key="player.id" class="flex items-center gap-3 py-2.5" :data-player="player.id">
       <PlayerToken :id="player.id" :name="player.name" :avatar-url="player.avatarUrl" :dead="!player.alive" />
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm font-semibold" :class="!player.alive && 'text-slate-500 line-through'">
@@ -56,7 +71,7 @@ function markedBy(player: Player): string | null {
           ·
           <span v-if="isHidden(player)" class="italic">lieu inconnu</span>
           <span v-else-if="player.alive">{{ player.position }}</span>
-          <span v-else class="text-blood-400">mort<template v-if="deathLabel(game, player, meId)"> ({{ deathLabel(game, player, meId) }})</template></span>
+          <span v-else class="text-blood-400">mort<template v-if="deathLabel(game, player)"> · {{ deathLabel(game, player) }}</template></span>
           <template v-if="game.status === 'RUNNING' && game.phase === 'DAY' && player.alive && player.voted">
             · <span class="text-moon-300" data-test="voted">a voté</span>
           </template>

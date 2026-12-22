@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The log of a game: what the narrator announced to everybody (phases, votes, deaths, end), by phase, the
-// current phase first.
+// The log of a game: what the narrator announced to everybody (phases, votes, deaths, end), by phase,
+// oldest first: the latest announcements come at the bottom (the panel scrolls down to them).
 import { computed } from 'vue'
 import type { Game } from '../api/types'
 import { phaseLabel } from '../lib/game'
@@ -17,8 +17,7 @@ const sections = computed(() =>
         time: formatTime(entry.at),
         ...describeLogEntry(props.game, entry, props.meId),
       })),
-    }))
-    .reverse(),
+    })),
 )
 
 const tones: Record<LogTone, string> = {

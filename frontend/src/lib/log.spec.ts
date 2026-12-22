@@ -29,6 +29,9 @@ describe('describeLogEntry', () => {
 
   it('tells the deaths, the role of a player who left, and speaks to the viewer', () => {
     expect(text({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'VOTE' })).toBe('Bob a été éliminé par le village.')
+    expect(text({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'VOTE', role: 'villager' })).toBe(
+      'Bob a été éliminé par le village. Son rôle était : Villageois.',
+    )
     expect(text({ type: 'PLAYER_DIED', playerId: 'alice', cause: 'WEREWOLVES' })).toBe('Tu as été dévoré par les loups-garous.')
     expect(text({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'ADMIN' })).toBe('Bob a été tué par le meneur.')
     expect(text({ type: 'PLAYER_DIED', playerId: 'carol', cause: 'LEFT', role: 'werewolf', team: 'WEREWOLF' })).toBe(
@@ -39,13 +42,11 @@ describe('describeLogEntry', () => {
     )
   })
 
-  it('tells the votes, most voted first', () => {
+  it('tells the outcome of the votes, not how many votes each player got', () => {
     expect(text({ type: 'VOTE_RESULT', votes: { alice: 1, bob: 3 }, playerId: 'bob' })).toBe(
-      'Vote du jour 1 : Bob (3), Alice (1). Bob est désigné par le village.',
+      'Vote du jour 1 : Bob est désigné par le village.',
     )
-    expect(text({ type: 'VOTE_RESULT', votes: { alice: 1, bob: 1 } })).toBe(
-      "Vote du jour 1 : Alice (1), Bob (1). Égalité, personne n'est éliminé.",
-    )
+    expect(text({ type: 'VOTE_RESULT', votes: { alice: 1, bob: 1 } })).toBe("Vote du jour 1 : égalité, personne n'est éliminé.")
     expect(text({ type: 'VOTE_RESULT', votes: {} })).toBe("Vote du jour 1 : personne n'a voté, personne n'est éliminé.")
   })
 

@@ -118,16 +118,15 @@ export function describeVoteResult(game: Game | null | undefined, result: VoteRe
   return Object.keys(result.votes).length ? "Égalité : personne n'est éliminé." : "Personne n'a voté : personne n'est éliminé."
 }
 
-/** How a dead player died, as shown to the viewer; `null` without details. */
-export function deathLabel(game: Game | null | undefined, player: Player, viewerId?: string | null): string | null {
-  if (player.killedBy) {
-    const killer = player.killedBy === viewerId ? 'toi' : (findPlayer(game, player.killedBy)?.name ?? player.killedBy)
-    return `tué par ${killer}`
-  }
-  if (player.deathCause === 'VOTE') return 'éliminé par le village'
-  if (player.deathCause === 'WEREWOLVES') return 'dévoré pendant la nuit'
-  if (player.deathCause === 'LEFT') return 'a quitté la partie'
-  return null
+/**
+ * When a dead player died ("Nuit 1", from the log of the game), and how only for the vote ("Jour 1, éliminé par
+ * le village"): the other causes are not told. `null` without details.
+ */
+export function deathLabel(game: Game | null | undefined, player: Player): string | null {
+  const death = game?.log?.find((entry) => entry.type === 'PLAYER_DIED' && entry.playerId === player.id)
+  const moment = death ? phaseLabel(death.phase, death.day) : null
+  const cause = player.deathCause === 'VOTE' ? 'éliminé par le village' : null
+  return [moment, cause].filter(Boolean).join(', ') || null
 }
 
 /** "Jour 2", "Nuit 2". */

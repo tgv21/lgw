@@ -66,9 +66,9 @@ describe('PlayerList', () => {
     expect(list.find('[data-player="dave"] [data-test="marked"]').exists()).toBe(false)
   })
 
-  it('names the killer when known', () => {
+  it('does not name the killer, even to them', () => {
     const killed: Game = { ...game, players: [game.players[0]!, { ...game.players[2]!, killedBy: 'alice' }] }
-    expect(mount(PlayerList, { props: { game: killed, meId: 'alice' } }).find('[data-player="carol"]').text()).toContain('tué par toi')
+    expect(mount(PlayerList, { props: { game: killed, meId: 'alice' } }).find('[data-player="carol"]').text()).not.toContain('tué')
   })
 
   it('says where a hidden player is not known', () => {
@@ -112,15 +112,46 @@ describe('PlayerList', () => {
     expect(mount(PlayerList, { props: { game: idiot, meId: 'alice' } }).find('[data-test="vote"]').exists()).toBe(false)
   })
 
-  it('says a player was eliminated by the village', () => {
-    const eliminated: Game = { ...game, players: [game.players[0]!, { ...game.players[2]!, deathCause: 'VOTE' }] }
+  it('says when a player died, and that the village eliminated them', () => {
+    const at = '2026-12-22T14:05:00Z'
+    const eliminated: Game = {
+      ...game,
+      players: [game.players[0]!, { ...game.players[2]!, deathCause: 'VOTE' }],
+      log: [{ at, type: 'PLAYER_DIED', phase: 'DAY', day: 1, playerId: 'carol', cause: 'VOTE' }],
+    }
     expect(mount(PlayerList, { props: { game: eliminated, meId: 'alice' } }).find('[data-player="carol"]').text())
-      .toContain('éliminé par le village')
+      .toContain('mort · Jour 1, éliminé par le village')
   })
 
-  it('says a player was devoured by the werewolves', () => {
-    const devoured: Game = { ...game, players: [game.players[0]!, { ...game.players[2]!, deathCause: 'WEREWOLVES' }] }
-    expect(mount(PlayerList, { props: { game: devoured, meId: 'alice' } }).find('[data-player="carol"]').text())
-      .toContain('dévoré pendant la nuit')
+  it('does not say how a player died other than by the vote', () => {
+    const at = '2026-12-22T14:05:00Z'
+    const devoured: Game = {
+      ...game,
+      players: [game.players[0]!, { ...game.players[2]!, deathCause: 'WEREWOLVES', role: 'villager', team: 'VILLAGER' }],
+      log: [{ at, type: 'PLAYER_DIED', phase: 'NIGHT', day: 1, playerId: 'carol', cause: 'WEREWOLVES', role: 'villager' }],
+    }
+    const carol = mount(PlayerList, { props: { game: devoured, meId: 'alice' } }).find('[data-player="carol"]').text()
+    expect(carol).toContain('mort · Nuit 1')
+    expect(carol).not.toContain('dévoré')
+    expect(carol).toContain('Villageois') // the role of the dead is announced
+  })
+
+  it('lists the living first, then the dead in the order they died', () => {
+    const at = '2026-12-22T14:05:00Z'
+    const g: Game = {
+      ...game,
+      players: [
+        { ...game.players[0]!, alive: false, position: null },
+        game.players[2]!,
+        game.players[1]!,
+        { id: 'dave', name: 'Dave', role: null, team: null, alive: true, position: null },
+      ],
+      log: [
+        { at, type: 'PLAYER_DIED', phase: 'DAY', day: 1, playerId: 'carol', cause: 'VOTE' },
+        { at, type: 'PLAYER_DIED', phase: 'NIGHT', day: 1, playerId: 'alice', cause: 'WEREWOLVES' },
+      ],
+    }
+    const order = mount(PlayerList, { props: { game: g, meId: 'bob' } }).findAll('[data-player]').map((li) => li.attributes('data-player'))
+    expect(order).toEqual(['bob', 'dave', 'carol', 'alice'])
   })
 })

@@ -33,14 +33,6 @@ function nameOf(game: Game | null | undefined, playerId: string | undefined): st
   return findPlayer(game, playerId)?.name ?? playerId
 }
 
-/** "Bob (3), Alice (1)": most voted first. */
-function voteCounts(game: Game | null | undefined, votes: Record<string, number>): string {
-  return Object.entries(votes)
-    .sort(([a, x], [b, y]) => y - x || nameOf(game, a).localeCompare(nameOf(game, b)))
-    .map(([id, count]) => `${nameOf(game, id)} (${count})`)
-    .join(', ')
-}
-
 /** What the narrator says for an entry of the log. */
 export function describeLogEntry(game: Game | null | undefined, entry: GameLogEntry, viewerId?: string | null): LogLine {
   switch (entry.type) {
@@ -53,30 +45,30 @@ export function describeLogEntry(game: Game | null | undefined, entry: GameLogEn
     case 'PLAYER_DIED': {
       const who = subject(game, entry.playerId, viewerId)
       const mine = entry.playerId === viewerId
+      // Every death announces the role of the dead player.
+      const role = entry.role ? ` ${mine ? 'Ton' : 'Son'} rôle était : ${roleLabel(entry.role)}.` : ''
       switch (entry.cause) {
         case 'WEREWOLVES':
-          return { icon: '🐺', text: `${who} été dévoré par les loups-garous.`, tone: 'death' }
+          return { icon: '🐺', text: `${who} été dévoré par les loups-garous.${role}`, tone: 'death' }
         case 'VOTE':
-          return { icon: '⚖️', text: `${who} été éliminé par le village.`, tone: 'death' }
+          return { icon: '⚖️', text: `${who} été éliminé par le village.${role}`, tone: 'death' }
         case 'ADMIN':
-          return { icon: '☠️', text: `${who} été tué par le meneur.`, tone: 'death' }
-        case 'LEFT': {
-          const role = entry.role ? ` ${mine ? 'Ton' : 'Son'} rôle était : ${roleLabel(entry.role)}.` : ''
+          return { icon: '☠️', text: `${who} été tué par le meneur.${role}`, tone: 'death' }
+        case 'LEFT':
           return { icon: '🚪', text: `${who} quitté la partie et ${mine ? 'meurs' : 'meurt'}.${role}`, tone: 'death' }
-        }
         default:
-          return { icon: '☠️', text: `${who} trouvé la mort.`, tone: 'death' }
+          return { icon: '☠️', text: `${who} trouvé la mort.${role}`, tone: 'death' }
       }
     }
     case 'VOTE_RESULT': {
-      const votes = entry.votes ?? {}
-      if (!Object.keys(votes).length) {
+      // How many votes each player got is not told: only the outcome.
+      if (!Object.keys(entry.votes ?? {}).length) {
         return { icon: '🗳️', text: `Vote du jour ${entry.day} : personne n'a voté, personne n'est éliminé.`, tone: 'vote' }
       }
       const outcome = entry.playerId
         ? `${nameOf(game, entry.playerId)} est désigné par le village.`
         : "égalité, personne n'est éliminé."
-      return { icon: '🗳️', text: `Vote du jour ${entry.day} : ${voteCounts(game, votes)}. ${capitalize(outcome)}`, tone: 'vote' }
+      return { icon: '🗳️', text: `Vote du jour ${entry.day} : ${outcome}`, tone: 'vote' }
     }
     case 'GAME_ENDED': {
       const winners = (entry.players ?? []).map((id) => nameOf(game, id)).join(', ')
@@ -91,10 +83,6 @@ export function describeLogEntry(game: Game | null | undefined, entry: GameLogEn
     default:
       return { icon: '•', text: String((entry as GameLogEntry).type), tone: 'info' }
   }
-}
-
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
 /**

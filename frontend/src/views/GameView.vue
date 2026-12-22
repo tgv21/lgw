@@ -2,7 +2,7 @@
 // A game, as the logged-in player sees it: the map on the left (where they move, and act on the players of their
 // place), and on the right a panel with tabs: their role and what to do now, the players, and the log of the
 // narrator. The announcements (deaths, votes, end) also pop up as they come.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/lgw'
 import type { Game, GameMap, GameRole } from '../api/types'
 import { session } from '../auth/session'
@@ -127,6 +127,18 @@ const tabs = computed(() => [
   { id: 'log' as const, label: 'Journal', badge: unread.value ? String(unread.value) : null },
 ])
 
+// The log shows the latest announcements at the bottom: opening it scrolls down to them, and so does a new one,
+// unless the player scrolled up to read older ones.
+const panel = ref<HTMLElement | null>(null)
+watch([logLength, currentTab], ([, current], [, previous]) => {
+  if (current !== 'log' || !panel.value) return
+  const el = panel.value
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+  if (previous !== 'log' || atBottom) {
+    nextTick(() => panel.value?.scrollTo({ top: panel.value.scrollHeight }))
+  }
+})
+
 // --- Announcements, as they come (not those already there when the page opens) ---
 
 let announced: number | null = null
@@ -242,7 +254,8 @@ async function vote(target: string) {
       </section>
 
       <!-- Side panel: follows the page on large screens -->
-      <aside class="card flex flex-col p-0 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)]" data-test="side-panel">
+      <!-- Fixed height, whatever the tab and its content: the content scrolls inside. -->
+      <aside class="card flex h-[34rem] flex-col p-0 lg:sticky lg:top-20 lg:h-[calc(100vh-6rem)]" data-test="side-panel">
         <nav class="flex shrink-0 border-b border-night-700" role="tablist">
           <button
             v-for="t in tabs"
@@ -265,7 +278,7 @@ async function vote(target: string) {
           </button>
         </nav>
 
-        <div class="min-h-0 flex-1 overflow-y-auto p-5" role="tabpanel">
+        <div ref="panel" class="min-h-0 flex-1 overflow-y-auto p-5" role="tabpanel">
           <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" />
           <div v-else-if="currentTab === 'players'" class="space-y-5">
             <RolesInPlay :game="game" :roles="roles" />
