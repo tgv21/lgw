@@ -118,22 +118,26 @@ class GameEndToEndTest {
     void theRolesOfTheCoreAreServed() throws Exception {
         mvc.perform(get("/api/roles"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].name", Matchers.contains("bodyguard", "chatty_seer", "idiot", "seer",
-                        "villager", "warwick", "werewolf")))
-                .andExpect(jsonPath("$[2].abilities[*].name", Matchers.contains("VOTE", "VILLAGE_IDIOT")))
-                .andExpect(jsonPath("$[3].abilities[0].name").value("SEE"))
-                .andExpect(jsonPath("$[3].abilities[0].limit").value("1 per phase"))
-                .andExpect(jsonPath("$[4].abilities[0].name").value("VOTE"))
-                .andExpect(jsonPath("$[5].abilities[*].name", Matchers.contains("MARK", "SPOT_LONERS", "VOTE",
+                .andExpect(jsonPath("$[*].name", Matchers.contains("assassin", "bodyguard", "chatty_seer", "idiot",
+                        "seer", "villager", "warwick", "werewolf", "witch")))
+                .andExpect(jsonPath("$[0].baseTeam").value("SOLO"))
+                .andExpect(jsonPath("$[0].abilities[0].name").value("ASSASSINATE"))
+                .andExpect(jsonPath("$[3].abilities[*].name", Matchers.contains("VOTE", "VILLAGE_IDIOT")))
+                .andExpect(jsonPath("$[4].abilities[0].name").value("SEE"))
+                .andExpect(jsonPath("$[4].abilities[0].limit").value("1 per phase"))
+                .andExpect(jsonPath("$[5].abilities[0].name").value("VOTE"))
+                .andExpect(jsonPath("$[6].abilities[*].name", Matchers.contains("MARK", "SPOT_LONERS", "VOTE",
                         "NIGHT_SPEED")))
-                .andExpect(jsonPath("$[6].baseTeam").value("WEREWOLF"))
-                .andExpect(jsonPath("$[6].abilities[0].name").value("MARK"))
-                .andExpect(jsonPath("$[6].abilities[0].limit").value("unlimited"))
-                .andExpect(jsonPath("$[6].abilities[0].passive").value(false))
-                // Every role moves twice per phase but Warwick (3); the werewolves once more at night (passive).
-                .andExpect(jsonPath("$[*].defaultSpeed", Matchers.contains(2, 2, 2, 2, 2, 3, 2)))
-                .andExpect(jsonPath("$[6].abilities[2].name").value("NIGHT_SPEED"))
-                .andExpect(jsonPath("$[6].abilities[2].passive").value(true));
+                .andExpect(jsonPath("$[7].baseTeam").value("WEREWOLF"))
+                .andExpect(jsonPath("$[7].abilities[0].name").value("MARK"))
+                .andExpect(jsonPath("$[7].abilities[0].limit").value("unlimited"))
+                .andExpect(jsonPath("$[7].abilities[0].passive").value(false))
+                .andExpect(jsonPath("$[8].abilities[0].name").value("RESURRECT"))
+                .andExpect(jsonPath("$[8].abilities[0].limit").value("1 per game"))
+                // Every role moves twice per phase but Warwick and the assassin (3); the werewolves once more at night.
+                .andExpect(jsonPath("$[*].defaultSpeed", Matchers.contains(3, 2, 2, 2, 2, 2, 3, 2, 2)))
+                .andExpect(jsonPath("$[7].abilities[2].name").value("NIGHT_SPEED"))
+                .andExpect(jsonPath("$[7].abilities[2].passive").value(true));
     }
 
     @Test
@@ -414,6 +418,26 @@ class GameEndToEndTest {
 
         kill(gameId, werewolf).andExpect(status().isOk());
         waitForStatus(gameId, "ENDED");
+    }
+
+    @Test
+    @Order(6)
+    void twoAssassinsPlayAloneAndTheLastOneWinsAloneOverACorpse() throws Exception {
+        JsonNode game = createGame("""
+                {"map":"village","players":["ann","abe"],"roles":{"assassin":2},"phaseDurationSeconds":60}
+                """);
+        String gameId = game.get("id").asString();
+        String place = player(game, "abe").get("position").asString();
+
+        kill(gameId, "abe").andExpect(status().isOk());
+
+        JsonNode ended = waitForStatus(gameId, "ENDED");
+        assertThat(ended.get("winningTeam").asString()).isEqualTo("SOLO");
+        assertThat(ended.get("winners")).hasSize(1);
+        assertThat(ended.get("winners").get(0).asString()).isEqualTo("ann");
+        // An admin kill leaves a corpse where the player died.
+        assertThat(ended.get("corpses").get(0).get("playerId").asString()).isEqualTo("abe");
+        assertThat(ended.get("corpses").get(0).get("place").asString()).isEqualTo(place);
     }
 
     @Test

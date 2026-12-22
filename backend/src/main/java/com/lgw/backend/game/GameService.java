@@ -52,14 +52,15 @@ import org.slf4j.LoggerFactory;
  *   <li>an event waits for its outcome ({@code PLAYER_KILLED} of its target with cause {@code ADMIN} for an admin
  *       kill, {@code PLAYER_MARKED} of its player for a mark, {@code VOTE_CAST} of its player for a vote,
  *       {@code ROLE_SEEN} for {@code SEE}, {@code PLAYER_PROTECTED} for {@code PROTECT}, {@code LONERS_SPOTTED} for
- *       {@code SPOT_LONERS}, {@code PLAYER_MOVED} of its player), or the next {@code EVENT_REJECTED} of its type in
+ *       {@code SPOT_LONERS}, {@code PLAYER_KILLED} with cause {@code ASSASSIN} of its killer for {@code ASSASSINATE},
+ *       {@code PLAYER_REVIVED} of its witch for {@code RESURRECT}, {@code PLAYER_MOVED} of its player), or the next {@code EVENT_REJECTED} of its type in
  *       its game: the core
  *       answers the events of a game in the order it received them;</li>
  *   <li>a query of the marks ({@code GET_MARKS}) waits for the next {@code MARKS} / {@code QUERY_REJECTED} of its
  *       game: the core answers them in order too.</li>
  * </ul>
  * Messages nobody waits for ({@code PHASE_CHANGED}, {@code VOTE_RESULT}, {@code IDIOT_REVEALED},
- * {@code ROLE_ANNOUNCED}, the {@code PLAYER_KILLED} of a player
+ * {@code ROLE_ANNOUNCED}, {@code CORPSE_APPEARED}, {@code CORPSE_REMOVED}, the {@code PLAYER_KILLED} of a player
  * eliminated by the vote or killed by the werewolves at the end of the night, {@code GAME_ENDED},
  * {@code CORE_SHUTDOWN}) update the games as they come.
  *
@@ -116,6 +117,10 @@ public class GameService implements CoreEventListener {
     static final String PROTECT = "PROTECT";
     /** The ability of Warwick, whose acceptance is answered by {@code LONERS_SPOTTED}. */
     static final String SPOT_LONERS = "SPOT_LONERS";
+    /** The ability of the assassin, whose acceptance is answered by {@code PLAYER_KILLED} with cause {@code ASSASSIN}. */
+    static final String ASSASSINATE = "ASSASSINATE";
+    /** The ability of the witch, whose acceptance is answered by {@code PLAYER_REVIVED}. */
+    static final String RESURRECT = "RESURRECT";
 
     private final CoreCommandSender sender;
     private final MapService maps;
@@ -458,6 +463,9 @@ public class GameService implements CoreEventListener {
             case CoreEvent.PlayerProtected protection -> onPlayerProtected(protection);
             case CoreEvent.IdiotRevealed revealed -> onIdiotRevealed(revealed);
             case CoreEvent.LonersSpotted spotted -> onLonersSpotted(spotted);
+            case CoreEvent.CorpseAppeared corpse -> onCorpseAppeared(corpse);
+            case CoreEvent.CorpseRemoved corpse -> onCorpseRemoved(corpse);
+            case CoreEvent.PlayerRevived revived -> onPlayerRevived(revived);
             case CoreEvent.EventRejected rejected -> onEventRejected(rejected);
             case CoreEvent.GameEnded ended -> onGameEnded(ended);
             case CoreEvent.Error error -> log.warn("Core reported an error: {}", error.reason());
@@ -529,6 +537,11 @@ public class GameService implements CoreEventListener {
         if (event.byVote()) {
             // The end of the day eliminates them: no event waits for it.
             log.info("Game {}: player {} eliminated by the vote", event.gameId(), event.playerId());
+        } else if (event.byAssassin()) {
+            log.info("Game {}: player {} killed by the assassin {}", event.gameId(), event.playerId(), event.killerId());
+            if (event.killerId() != null) {
+                completeAbility(event.gameId(), game, event.killerId(), ASSASSINATE);
+            }
         } else if (event.byWerewolves()) {
             // The end of the night kills the most marked player: no event waits for it.
             log.info("Game {}: player {} killed by the werewolves", event.gameId(), event.playerId());
@@ -670,6 +683,44 @@ public class GameService implements CoreEventListener {
         changed(event.gameId());
         log.info("Game {}: {} spotted loners on {}", event.gameId(), event.playerId(), event.places());
         completeAbility(event.gameId(), game, event.playerId(), SPOT_LONERS);
+    }
+
+    private void onCorpseAppeared(CoreEvent.CorpseAppeared event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Corpse in unknown game {}", event.gameId());
+            return;
+        }
+        game.addCorpse(event.playerId(), event.place());
+        changed(event.gameId());
+        log.info("Game {}: corpse of {} on {}", event.gameId(), event.playerId(), event.place());
+    }
+
+    private void onCorpseRemoved(CoreEvent.CorpseRemoved event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Corpse removed in unknown game {}", event.gameId());
+            return;
+        }
+        game.removeCorpse(event.playerId());
+        changed(event.gameId());
+        log.info("Game {}: corpse of {} removed from {}", event.gameId(), event.playerId(), event.place());
+    }
+
+    private void onPlayerRevived(CoreEvent.PlayerRevived event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Player revived in unknown game {}", event.gameId());
+            return;
+        }
+        game.revive(event.reviverId(), event.playerId(), event.place(), clock.instant());
+        changed(event.gameId());
+        refreshLoners(event.gameId());
+        log.info("Game {}: {} brought {} back to life on {}", event.gameId(), event.reviverId(), event.playerId(),
+                event.place());
+        if (event.reviverId() != null) {
+            completeAbility(event.gameId(), game, event.reviverId(), RESURRECT);
+        }
     }
 
     /** Completes the oldest {@code USE_ABILITY} of {@code player} with {@code ability} still waiting. */

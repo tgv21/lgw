@@ -253,6 +253,27 @@ class CoreProtocolTest {
     }
 
     @Test
+    void decodesTheCorpsesTheRevivalAndTheKillOfTheAssassin() {
+        assertThat(protocol.decode(json("""
+                {"type":"CORPSE_APPEARED","gameId":"g1","playerId":"p2","place":"mill"}
+                """))).contains(new CoreEvent.CorpseAppeared("g1", "p2", "mill"));
+        assertThat(protocol.decode(json("""
+                {"type":"CORPSE_REMOVED","gameId":"g1","playerId":"p2","place":"mill"}
+                """))).contains(new CoreEvent.CorpseRemoved("g1", "p2", "mill"));
+        assertThat(protocol.decode(json("""
+                {"type":"PLAYER_REVIVED","gameId":"g1","reviverId":"p1","playerId":"p2","place":"mill"}
+                """))).contains(new CoreEvent.PlayerRevived("g1", "p1", "p2", "mill"));
+        CoreEvent killed = protocol.decode(json("""
+                {"type":"PLAYER_KILLED","gameId":"g1","playerId":"p2","killerId":"p3","cause":"ASSASSIN"}
+                """)).orElseThrow();
+        assertThat(killed).isEqualTo(new CoreEvent.PlayerKilled("g1", "p2", "p3", "ASSASSIN"));
+        assertThat(((CoreEvent.PlayerKilled) killed).byAssassin()).isTrue();
+        assertThat(protocol.decode(json("""
+                {"type":"GAME_ENDED","gameId":"g1","winningTeam":"SOLO","winners":["p3"]}
+                """))).contains(new CoreEvent.GameEnded("g1", "SOLO", List.of("p3")));
+    }
+
+    @Test
     void decodesVoteResult() {
         Map<String, Integer> votes = new LinkedHashMap<>();
         votes.put("p4", 3);

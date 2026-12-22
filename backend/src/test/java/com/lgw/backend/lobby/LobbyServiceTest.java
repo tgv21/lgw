@@ -418,6 +418,22 @@ class LobbyServiceTest {
     }
 
     @Test
+    void everySoloPlayerIsASideOfTheirOwn() {
+        loadMaps();
+        lobbies.create(ALICE, settings("duo", Map.of("assassin", 2)));
+        lobbies.join("l1", BOB);
+        // Two assassins play against each other: enough to start, as the core counts it.
+        assertThat(lobbies.get("l1").problems()).isEmpty();
+
+        lobbies.updateSettings("l1", ALICE, settings("duo", Map.of("assassin", 1, "villager", 1)));
+        assertThat(lobbies.get("l1").problems()).isEmpty();
+
+        lobbies.join("l1", CAROL);
+        lobbies.updateSettings("l1", ALICE, settings("hamlet", Map.of("villager", 3)));
+        assertThat(lobbies.get("l1").problems()).containsExactly("the roles must make at least 2 teams");
+    }
+
+    @Test
     void aRoleWithoutPlayerIsLeftOutOfTheConfiguration() {
         loadMaps();
         coreAcceptsGames();

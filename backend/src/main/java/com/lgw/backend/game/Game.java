@@ -65,6 +65,12 @@ final class Game {
     private final Set<String> revealed = new HashSet<>();
     /** Abilities each player lost during the game (the revealed idiot loses {@code VOTE}). */
     private final Map<String, List<String>> lostAbilities = new HashMap<>();
+    /** Place of the corpse of each dead player who left one, in the order they appeared. */
+    private final Map<String, String> corpses = new LinkedHashMap<>();
+    /** Players killed by each assassin ({@code ASSASSINATE}), oldest first. */
+    private final Map<String, List<GameView.AbilityUse>> kills = new HashMap<>();
+    /** Players brought back to life by each witch ({@code RESURRECT}), oldest first. */
+    private final Map<String, List<GameView.AbilityUse>> revivals = new HashMap<>();
 
     private GameMap map;
     private GameStatus status = GameStatus.RUNNING;
@@ -238,6 +244,9 @@ final class Game {
         positions.remove(player);
         if (killer != null) {
             killers.put(player, killer);
+            if ("ASSASSIN".equals(cause) && wasAlive) {
+                kills.computeIfAbsent(killer, key -> new ArrayList<>()).add(new GameView.AbilityUse(day, player));
+            }
         }
         if (cause != null) {
             deathCauses.put(player, cause);
@@ -265,6 +274,38 @@ final class Game {
         voteResults.add(new GameView.VoteResultView(day, copy, eliminated));
         votes.clear();
         log.add(GameView.LogEntry.vote(at, phase, day, copy, eliminated));
+    }
+
+    /** A dead player left a corpse on {@code place} ({@code CORPSE_APPEARED}). */
+    synchronized void addCorpse(String player, String place) {
+        if (!Boolean.TRUE.equals(alive.get(player))) {
+            corpses.put(player, place);
+        }
+    }
+
+    /** The corpse of {@code player} disappeared ({@code CORPSE_REMOVED}). */
+    synchronized void removeCorpse(String player) {
+        corpses.remove(player);
+    }
+
+    /**
+     * A witch brought a dead player back to life on {@code place} ({@code PLAYER_REVIVED}): their corpse is gone, and
+     * their role, announced by their death, stays known to everybody.
+     */
+    synchronized void revive(String witch, String player, String place, Instant at) {
+        if (!roles.containsKey(player) || Boolean.TRUE.equals(alive.get(player))) {
+            return;
+        }
+        alive.put(player, true);
+        positions.put(player, place);
+        deathCauses.remove(player);
+        killers.remove(player);
+        corpses.remove(player);
+        revealed.add(player);
+        if (witch != null) {
+            revivals.computeIfAbsent(witch, key -> new ArrayList<>()).add(new GameView.AbilityUse(day, player));
+        }
+        log.add(GameView.LogEntry.revived(at, phase, day, player, roles.get(player), teams.get(player)));
     }
 
     /** A seer saw the role of a player ({@code ROLE_SEEN}), during the current day. */
@@ -367,7 +408,8 @@ final class Game {
         return new GameView(id, status, mapName, phase, day,
                 phaseDuration == null ? 0 : phaseDuration.toSeconds(), phaseEndsAt,
                 List.copyOf(players), List.copyOf(voteResults), compositionVisible, rolesInPlay(), winningTeam,
-                winners, interruptionReason, createdBy, createdAt, List.copyOf(log), secrets());
+                winners, interruptionReason, createdBy, createdAt, List.copyOf(log), secrets(),
+                corpses.entrySet().stream().map(entry -> new GameView.Corpse(entry.getKey(), entry.getValue())).toList());
     }
 
     /** What each player learnt with their abilities, in the order of the players. */
@@ -377,8 +419,10 @@ final class Game {
             List<GameView.RoleSight> seen = seenRoles.get(player);
             List<GameView.Protection> guarded = protections.get(player);
             GameView.Loners spotted = loners.get(player);
-            if (seen != null || guarded != null || spotted != null) {
-                result.put(player, new GameView.PlayerSecrets(seen, guarded, spotted));
+            List<GameView.AbilityUse> killed = kills.get(player);
+            List<GameView.AbilityUse> revived = revivals.get(player);
+            if (seen != null || guarded != null || spotted != null || killed != null || revived != null) {
+                result.put(player, new GameView.PlayerSecrets(seen, guarded, spotted, killed, revived));
             }
         });
         return Collections.unmodifiableMap(result);
