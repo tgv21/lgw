@@ -52,12 +52,15 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    the game starts by day, and the map darkens at night. While alive, you only see the players on the same place as you: the other
    places show `?/capacity`, and the player list says "lieu inconnu"; the dead and the spectators see
    everyone. Hover a token to see the player's name.
-   Click a place in dotted lines (linked to yours) to go there, then wait 5 s before the next move. At
+   Click a place in dotted lines (linked to yours) to go there, then wait 20 s before the next move. A player
+   moves at most `speed` times per day and per night (2; a werewolf 3 at night): the role panel tells it, and
+   the line above the map counts the moves left this phase (`movesLeft`) and the wait (`nextMoveAt`). At
    night, a living werewolf marks players on the same place ("Marquer" in the player list, click twice to
    confirm; each player once, a mark cannot be taken back). The werewolves follow the marks of the pack
    (`GET /api/games/{id}/marks`, asked again after each change of the game): "🐺 marqué par …" in the player
    list and the "Marques de la nuit" panel. At dawn, the player marked by the most werewolves is devoured (drawn
-   at random on a tie): a toast announces it, and the list shows "dévoré pendant la nuit". By day, every living
+   at random on a tie): a toast announces it, and the list shows "dévoré pendant la nuit". By day from day 2
+   (day 1 has no vote: the panel says so), every living
    player whose role votes (not the idiot) votes against a living player, wherever they are ("Voter" in the
    player list; voting again replaces the vote). Votes are secret: the list shows who voted ("a voté") and
    your own vote; the "Vote du jour" panel counts the voters. At dusk the result is announced (toast and panel:

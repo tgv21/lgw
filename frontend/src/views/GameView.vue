@@ -13,7 +13,7 @@ import {
   formatCountdown,
   MARK,
   type MarksByTarget,
-  MOVE_COOLDOWN_MS,
+  moveCooldownLeftMs,
   phaseLabel,
   phaseLeftMs,
   teamColor,
@@ -71,8 +71,10 @@ onBeforeUnmount(() => clearInterval(clock))
 const meId = computed(() => session.user?.id ?? null)
 const me = computed(() => findPlayer(game.value, meId.value))
 const running = computed(() => game.value?.status === 'RUNNING')
-const cooldownLeft = computed(() => Math.max(0, lastMoveAt.value + MOVE_COOLDOWN_MS - now.value))
+const cooldownLeft = computed(() => moveCooldownLeftMs(me.value, now.value, lastMoveAt.value))
 const night = computed(() => game.value?.phase === 'NIGHT')
+/** Moves the player has left this phase; `null` when the backend does not say. */
+const movesLeft = computed(() => me.value?.movesLeft ?? null)
 const phaseLeft = computed(() => phaseLeftMs(game.value?.phaseEndsAt, now.value))
 /** A werewolf (dead or alive) follows the marks of the pack, at night. */
 const seesMarks = computed(() => running.value && night.value && me.value?.team === 'WEREWOLF')
@@ -233,8 +235,9 @@ async function vote(target: string) {
             <p class="shrink-0 text-sm text-slate-400">{{ alive }} vivant{{ alive > 1 ? 's' : '' }}</p>
           </div>
           <p v-if="running && me?.alive" class="h-5 truncate text-sm" data-test="move-hint">
-            <span v-if="cooldownLeft > 0" class="text-moon-300 tabular-nums">Déplacement possible dans {{ Math.ceil(cooldownLeft / 1000) }} s</span>
-            <span v-else class="text-slate-400">Clique sur un lieu en pointillés pour t'y rendre, passe sur un joueur pour agir.</span>
+            <span v-if="movesLeft === 0" class="text-moon-300">Plus de déplacement avant {{ night ? "l'aube" : 'la nuit' }}. Passe sur un joueur pour agir.</span>
+            <span v-else-if="cooldownLeft > 0" class="text-moon-300 tabular-nums">Déplacement possible dans {{ Math.ceil(cooldownLeft / 1000) }} s<template v-if="movesLeft !== null"> · encore {{ movesLeft }} cette {{ night ? 'nuit' : 'journée' }}</template></span>
+            <span v-else class="text-slate-400"><template v-if="movesLeft !== null">{{ movesLeft }} déplacement{{ movesLeft > 1 ? 's' : '' }} possible{{ movesLeft > 1 ? 's' : '' }} cette {{ night ? 'nuit' : 'journée' }} : clique</template><template v-else>Clique</template> sur un lieu en pointillés pour t'y rendre, passe sur un joueur pour agir.</span>
           </p>
         </div>
         <MapBoard
@@ -243,6 +246,7 @@ async function vote(target: string) {
           :game="game"
           :me-id="meId"
           :cooldown-left="cooldownLeft"
+          :moves-left="movesLeft"
           :busy="busy"
           :marks="marks"
           :roles="roles"

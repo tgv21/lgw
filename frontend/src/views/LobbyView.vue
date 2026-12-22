@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { api } from '../api/lgw'
 import type { GameRole, Lobby, LobbySettings, LobbyStatus, MapSummary } from '../api/types'
 import { session } from '../auth/session'
 import { useLive } from '../composables/useLive'
 import { toast, toastError } from '../composables/useToast'
-import { describePlayerCounts, roleColor, roleLabel, ROLES } from '../lib/game'
+import { describePlayerCounts, FIRST_VOTE_DAY, MIN_PHASE_DURATION_SECONDS, roleColor, roleLabel, ROLES } from '../lib/game'
 import PlayerToken from '../components/PlayerToken.vue'
 
 const props = defineProps<{ id: string }>()
@@ -109,18 +109,35 @@ watch(
   },
 )
 
-/** Sends the current settings, with `changes`. */
-function update(changes: Partial<LobbySettings>) {
+/**
+ * Sends the current settings, with `changes`. A saved duration the server no longer accepts (shorter than a minute)
+ * is not sent back: the server's default replaces it, so changing the map or the roles still works.
+ */
+async function update(changes: Partial<LobbySettings>) {
   const current = lobby.value
   if (!current) return
+  const savedDuration = current.phaseDurationSeconds >= MIN_PHASE_DURATION_SECONDS ? current.phaseDurationSeconds : null
   const settings: LobbySettings = {
     map: current.map,
     roles: current.customRoles ? current.roles : null,
-    phaseDurationSeconds: current.phaseDurationSeconds,
+    phaseDurationSeconds: savedDuration,
     compositionVisible: current.compositionVisible,
     ...changes,
   }
-  run(() => api.updateLobby(props.id, settings))
+  busy.value = true
+  try {
+    lobby.value = await api.updateLobby(props.id, settings)
+  } catch (e) {
+    const fields = (e as { fields?: Record<string, string> } | null)?.fields
+    if (fields?.phaseDurationSeconds && 'phaseDurationSeconds' in changes) {
+      // Refused by the server all the same: the field goes back to the saved duration, said plainly.
+      refusePhaseDuration(changes.phaseDurationSeconds ?? null)
+    } else {
+      toastError(e)
+    }
+  } finally {
+    busy.value = false
+  }
 }
 
 const changeMap = (map: string) => update({ map })
@@ -147,15 +164,36 @@ watch(
   { immediate: true },
 )
 
-/** Sends the typed duration (on Enter or when leaving the field); an invalid one is replaced by the saved one. */
+/** Why the last typed duration was refused, shown under the field; `null` when there is nothing to say. */
+const phaseNotice = ref<string | null>(null)
+let phaseNoticeTimer: ReturnType<typeof setTimeout> | undefined
+
+/** Puts the saved duration back in the field and says why the typed one (`typed` seconds, if a number) was refused. */
+function refusePhaseDuration(typed: number | null) {
+  const saved = lobby.value?.phaseDurationSeconds
+  if (saved != null) phaseDraft.value = saved
+  const what = typed != null && Number.isFinite(typed) ? `${describeDuration(Math.max(0, typed))}, c'est trop court` : 'Durée invalide'
+  const back = saved != null ? ` La durée reste à ${describeDuration(saved)}.` : ''
+  phaseNotice.value = `${what} : un jour et une nuit durent au moins ${describeDuration(MIN_PHASE_DURATION_SECONDS)}.${back}`
+  clearTimeout(phaseNoticeTimer)
+  phaseNoticeTimer = setTimeout(() => (phaseNotice.value = null), 8000)
+}
+onBeforeUnmount(() => clearTimeout(phaseNoticeTimer))
+
+/**
+ * Sends the typed duration (on Enter or when leaving the field). One that is not a number, or shorter than a minute
+ * (the core would refuse it), is not sent: the field goes back to the saved duration, and a line under it says why.
+ */
 function commitPhaseDuration() {
   editingPhase.value = false
   const saved = lobby.value?.phaseDurationSeconds
-  const seconds = Math.round(Number(phaseDraft.value))
-  if (!Number.isFinite(seconds) || seconds <= 0) {
-    if (saved != null) phaseDraft.value = saved
+  const text = String(phaseDraft.value).trim()
+  const seconds = Math.round(Number(text))
+  if (text === '' || !Number.isFinite(seconds) || seconds < MIN_PHASE_DURATION_SECONDS) {
+    refusePhaseDuration(text === '' ? null : seconds)
     return
   }
+  phaseNotice.value = null
   phaseDraft.value = seconds
   if (seconds !== saved) {
     update({ phaseDurationSeconds: seconds })
@@ -247,7 +285,7 @@ const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.bas
         </p>
         <p class="mt-3 text-sm text-slate-300" data-test="phase-duration">
           La partie commence de jour ; jour et nuit durent {{ describeDuration(lobby.phaseDurationSeconds) }} chacun.
-          Le village vote le jour pour éliminer un suspect, les loups-garous dévorent la nuit.
+          Le village vote le jour pour éliminer un suspect (à partir du jour {{ FIRST_VOTE_DAY }}), les loups-garous dévorent la nuit.
         </p>
         <p class="mt-2 text-sm text-slate-400" data-test="composition">
           <template v-if="lobby.compositionVisible">Pendant la partie, chacun voit combien de joueurs vivants ont chaque rôle.</template>
@@ -275,8 +313,9 @@ const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.bas
           Cacher la composition
         </label>
         <div>
-          <label class="label" for="lobby-phase">Durée d'un jour et d'une nuit (secondes)</label>
-          <input id="lobby-phase" type="number" min="1" step="1" class="input" v-model="phaseDraft" :disabled="busy" @focus="editingPhase = true" @input="editingPhase = true" @blur="editingPhase = false" @change="commitPhaseDuration" />
+          <label class="label" for="lobby-phase">Durée d'un jour et d'une nuit (secondes, au moins {{ MIN_PHASE_DURATION_SECONDS }})</label>
+          <input id="lobby-phase" type="number" :min="MIN_PHASE_DURATION_SECONDS" step="1" class="input" v-model="phaseDraft" :disabled="busy" @focus="editingPhase = true" @input="editingPhase = true" @blur="editingPhase = false" @change="commitPhaseDuration" />
+          <p v-if="phaseNotice" class="mt-1 text-xs text-moon-300" role="status" data-test="phase-notice">{{ phaseNotice }}</p>
         </div>
       </div>
 

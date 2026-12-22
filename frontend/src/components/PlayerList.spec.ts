@@ -8,7 +8,7 @@ const game: Game = {
   map: 'hamlet',
   status: 'RUNNING',
   phase: 'DAY',
-  day: 1,
+  day: 2,
   phaseDurationSeconds: 60,
   players: [
     { id: 'alice', name: 'Alice', avatarUrl: 'https://cdn/alice.png', role: 'werewolf', team: 'WEREWOLF', alive: true, position: 'barn' },

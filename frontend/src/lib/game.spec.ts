@@ -9,6 +9,8 @@ import {
   lastVoteResult,
   roleHasAbility,
   canMoveTo,
+  isVoteDay,
+  moveCooldownLeftMs,
   describePlayerCounts,
   formatCountdown,
   initials,
@@ -42,7 +44,7 @@ const game = (overrides: Partial<Game> = {}): Game => ({
   map: 'hamlet',
   status: 'RUNNING',
   phase: 'DAY',
-  day: 1,
+  day: 2,
   phaseDurationSeconds: 60,
   players: [
     { id: 'alice', name: 'Alice', role: 'villager', team: 'VILLAGER', alive: true, position: 'barn' },
@@ -80,6 +82,28 @@ describe('canMoveTo', () => {
     expect(canMoveTo(MAP, game(), 'carol', 'well').ok).toBe(false)
     expect(canMoveTo(MAP, game(), 'mallory', 'well').ok).toBe(false)
     expect(canMoveTo(MAP, game({ status: 'ENDED' }), 'alice', 'well').ok).toBe(false)
+  })
+
+  it('refuses once the player has no move left this phase', () => {
+    const g = game()
+    const tired = game({ players: [{ ...g.players[0]!, speed: 2, movesLeft: 0 }, ...g.players.slice(1)] })
+    expect(canMoveTo(MAP, tired, 'alice', 'well')).toEqual({ ok: false, reason: 'Plus de déplacement avant la nuit.' })
+    expect(canMoveTo(MAP, { ...tired, phase: 'NIGHT' }, 'alice', 'well').reason).toBe("Plus de déplacement avant l'aube.")
+    const rested = game({ players: [{ ...g.players[0]!, speed: 2, movesLeft: 1 }, ...g.players.slice(1)] })
+    expect(canMoveTo(MAP, rested, 'alice', 'well')).toEqual({ ok: true })
+  })
+})
+
+describe('moveCooldownLeftMs', () => {
+  const now = Date.parse('2026-12-20T12:00:00Z')
+  const alice = { id: 'alice', name: 'Alice', role: null, team: null, alive: true, position: 'barn' }
+
+  it('waits until the end given by the backend, or 20 s after a move made on this page', () => {
+    expect(moveCooldownLeftMs(alice, now)).toBe(0)
+    expect(moveCooldownLeftMs({ ...alice, nextMoveAt: '2026-12-20T12:00:15Z' }, now)).toBe(15000)
+    expect(moveCooldownLeftMs({ ...alice, nextMoveAt: '2026-12-20T11:59:00Z' }, now)).toBe(0) // past
+    expect(moveCooldownLeftMs(alice, now, now - 5000)).toBe(15000)
+    expect(moveCooldownLeftMs({ ...alice, nextMoveAt: '2026-12-20T12:00:05Z' }, now, now - 5000)).toBe(15000)
   })
 })
 
@@ -174,6 +198,26 @@ describe('vote', () => {
     expect(canVote(idiot, 'alice', idiot.players[1], roles)).toBe(false)
     const voted = game({ players: [{ ...g.players[0]!, voted: true, votedFor: 'bob' }, g.players[1]!] })
     expect(canVote(voted, 'alice', voted.players[1], roles)).toBe(false) // already their vote
+  })
+
+  it('has no vote on the first day', () => {
+    const g = game({ day: 1 })
+    expect(isVoteDay(g)).toBe(false)
+    expect(canVote(g, 'alice', g.players[1], roles)).toBe(false)
+    expect(isVoteDay(game({ day: 2 }))).toBe(true)
+    expect(isVoteDay(game({ day: 2, phase: 'NIGHT' }))).toBe(false)
+  })
+
+  it('knows the werewolf is faster at night, from the core or by default', () => {
+    const werewolf = {
+      name: 'werewolf',
+      baseTeam: 'WEREWOLF',
+      defaultSpeed: 2,
+      abilities: [{ name: 'NIGHT_SPEED', description: '', limit: 'passive', passive: true }],
+    }
+    expect(roleHasAbility([werewolf], 'werewolf', 'NIGHT_SPEED')).toBe(true)
+    expect(roleHasAbility(null, 'werewolf', 'NIGHT_SPEED')).toBe(true)
+    expect(roleHasAbility(null, 'villager', 'NIGHT_SPEED')).toBe(false)
   })
 
   it('describes the result of a vote and the death it caused', () => {

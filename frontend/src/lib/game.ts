@@ -3,8 +3,30 @@
 
 import type { Game, GameMap, GameRole, Phase, Player, VoteResult } from '../api/types'
 
-/** Time between two moves of a player, as enforced by the core. */
-export const MOVE_COOLDOWN_MS = 5000
+/** Time between two moves of a player, whatever their speed, as enforced by the core. */
+export const MOVE_COOLDOWN_MS = 20000
+
+/** Shortest day or night the core accepts, in seconds. */
+export const MIN_PHASE_DURATION_SECONDS = 60
+
+/** The village votes from this day on: there is no vote on the first day. */
+export const FIRST_VOTE_DAY = 2
+
+/** Whether the village may vote during the current phase: by day, from day 2. */
+export function isVoteDay(game: Game | null | undefined): boolean {
+  return game?.phase === 'DAY' && (game.day ?? 1) >= FIRST_VOTE_DAY
+}
+
+/**
+ * Time before `player` may move again, in ms, never negative: from the end of the wait sent by the backend
+ * (`nextMoveAt`) and from the last move made on this page (`lastMoveAt`, epoch ms), whichever ends later.
+ */
+export function moveCooldownLeftMs(player: Player | null | undefined, now: number, lastMoveAt = 0): number {
+  const next = player?.nextMoveAt ? Date.parse(player.nextMoveAt) : NaN
+  const fromServer = Number.isNaN(next) ? 0 : next - now
+  const fromPage = lastMoveAt ? lastMoveAt + MOVE_COOLDOWN_MS - now : 0
+  return Math.max(0, fromServer, fromPage)
+}
 
 export interface TeamInfo {
   label: string
@@ -67,6 +89,9 @@ export const MARK = 'MARK'
 /** By day, vote against a living player, wherever they are; the most voted one is eliminated at dusk. */
 export const VOTE = 'VOTE'
 
+/** Passive ability of the werewolves: one more move during the night. */
+export const NIGHT_SPEED = 'NIGHT_SPEED'
+
 /**
  * Whether `role` has `ability`, according to the roles of the core. Without them (not loaded yet, or unknown
  * role), the known rules: every role but the idiot votes, only the werewolf marks.
@@ -76,13 +101,14 @@ export function roleHasAbility(roles: GameRole[] | null | undefined, role: strin
   const known = roles?.find((r) => r.name === role)
   if (known) return known.abilities.some((a) => a.name === ability)
   if (ability === VOTE) return role !== 'idiot'
-  if (ability === MARK) return role === 'werewolf'
+  if (ability === MARK || ability === NIGHT_SPEED) return role === 'werewolf'
   return false
 }
 
 /**
- * Whether `voterId` can vote against `target` now: by day, a living player whose role votes, against another
- * living player (wherever they are). Voting again replaces the vote; voting for the same player again is useless.
+ * Whether `voterId` can vote against `target` now: by day from day 2, a living player whose role votes, against
+ * another living player (wherever they are). Voting again replaces the vote; voting for the same player again is
+ * useless.
  */
 export function canVote(
   game: Game | null | undefined,
@@ -93,7 +119,7 @@ export function canVote(
   const voter = findPlayer(game, voterId)
   return Boolean(
     game?.status === 'RUNNING' &&
-      game.phase === 'DAY' &&
+      isVoteDay(game) &&
       voter?.alive &&
       roleHasAbility(roles, voter.role, VOTE) &&
       target?.alive &&
@@ -214,6 +240,9 @@ export function canMoveTo(
   const node = map?.nodes?.find((n) => n.name === place)
   const here = occupants(game)[place]?.length ?? 0
   if (node && here >= node.capacity) return { ok: false, reason: 'Ce lieu est plein.' }
+  if (me.movesLeft === 0) {
+    return { ok: false, reason: `Plus de déplacement avant ${game.phase === 'NIGHT' ? "l'aube" : 'la nuit'}.` }
+  }
   if (cooldownLeftMs > 0) {
     return { ok: false, reason: `Encore ${Math.ceil(cooldownLeftMs / 1000)} s avant de pouvoir bouger.` }
   }

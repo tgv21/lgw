@@ -38,8 +38,10 @@ export interface Ability {
   /** e.g. `MARK`. */
   name: string
   description: string
-  /** Usage limit as described by the core, e.g. `1 per phase`. */
+  /** Usage limit as described by the core, e.g. `1 per phase`; `passive` for a passive ability. */
   limit: string
+  /** Applied by the game on its own (e.g. `NIGHT_SPEED`): it cannot be used. */
+  passive?: boolean
 }
 
 /** A role of the core (`GET /api/roles`). */
@@ -48,6 +50,8 @@ export interface GameRole {
   name: string
   /** Team the role starts in, uppercase, e.g. `WEREWOLF`. */
   baseTeam: string
+  /** How many times a player of this role may move per day and per night at the start (2 today). */
+  defaultSpeed?: number | null
   abilities: Ability[]
 }
 
@@ -114,6 +118,15 @@ export interface Player {
   voted?: boolean
   /** Against whom the player voted today: only shown to the voter while the game runs. */
   votedFor?: string | null
+  /**
+   * How many times the player may move during the current phase (+1 at night for a werewolf): only shown to the
+   * player while the game runs; `null` when hidden or unknown.
+   */
+  speed?: number | null
+  /** Moves the player has left this phase; `null` like `speed`. */
+  movesLeft?: number | null
+  /** When the 20 s wait after the last move ends (ISO date, may be past); `null` if never moved, or hidden. */
+  nextMoveAt?: string | null
 }
 
 /**
