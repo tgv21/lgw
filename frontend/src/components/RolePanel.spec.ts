@@ -139,4 +139,12 @@ describe('RolePanel', () => {
     expect(text).not.toContain('garde du corps')
   })
 
+  it('keeps a square frame for the picture of the role, next to its name', () => {
+    const panel = mount(RolePanel, { props: { game, meId: 'sam' } })
+    const frame = panel.find('[data-test="my-role"] [data-test="role-image"]')
+    expect(frame.exists()).toBe(true)
+    expect(frame.classes()).toContain('size-24')
+    expect(frame.attributes('aria-label')).toBe('Image du rôle Voyante')
+  })
+
 })

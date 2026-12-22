@@ -225,13 +225,26 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
   <div class="space-y-5">
     <!-- The role -->
     <section v-if="me" data-test="my-role">
-      <p class="label">Ton rôle</p>
-      <p class="font-display text-2xl" :class="roleColor(me.role, me.team)" data-test="role-name">{{ roleLabel(me.role) }}</p>
-      <p v-if="me.team" class="mt-1 text-sm text-slate-300" data-test="role-team">
-        Camp : <span class="font-semibold" :class="teamColor(me.team)">{{ teamLabel(me.team) }}</span><template v-if="goal"> — {{ goal }}.</template>
-      </p>
-      <p v-if="pack.length" class="mt-1 text-sm text-blood-400" data-test="pack">Camp des loups : {{ pack.join(', ') }}</p>
-      <p v-if="description.length" class="mt-2 text-sm text-slate-300" data-test="role-description">{{ description.join(' ') }}</p>
+      <!-- The name, the side and the pack on the left; the picture of the role in the top right corner. -->
+      <div class="flex items-start gap-3">
+        <div class="min-w-0 flex-1">
+          <p class="label">Ton rôle</p>
+          <p class="font-display text-2xl" :class="roleColor(me.role, me.team)" data-test="role-name">{{ roleLabel(me.role) }}</p>
+          <p v-if="me.team" class="mt-1 text-sm text-slate-300" data-test="role-team">
+            Camp : <span class="font-semibold" :class="teamColor(me.team)">{{ teamLabel(me.team) }}</span><template v-if="goal"> — {{ goal }}.</template>
+          </p>
+          <p v-if="pack.length" class="mt-1 text-sm text-blood-400" data-test="pack">Camp des loups : {{ pack.join(', ') }}</p>
+        </div>
+        <!-- Picture of the role: an empty frame for now. -->
+        <div
+          class="size-24 shrink-0 rounded-xl border-2 border-night-600"
+          :data-role="me.role"
+          role="img"
+          :aria-label="`Image du rôle ${roleLabel(me.role)}`"
+          data-test="role-image"
+        />
+      </div>
+      <p v-if="description.length" class="mt-4 text-sm text-slate-300" data-test="role-description">{{ description.join(' ') }}</p>
       <p v-if="alive && speedText" class="mt-1 text-sm text-slate-400" data-test="my-speed">{{ speedText }}</p>
       <p v-if="running && !me.alive" class="mt-2 text-sm text-blood-400" data-test="dead">
         <template v-if="me.deathCause === 'LEFT'">Tu as quitté la partie : tu es mort.</template>
