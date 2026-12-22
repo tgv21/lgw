@@ -4,30 +4,46 @@ import java.util.Optional;
 
 /**
  * Capabilities a role may grant. The rules of each ability are enforced by the game.
+ *
+ * <p>An active ability is used by the player ({@code USE_ABILITY}); a passive one is applied by the
+ * game on its own and cannot be used.
  */
 public enum Ability {
 
-    /** Kill a living player standing on the same place, during the night. */
     /**
      * Mark a living player on the same place, during the night. At the end of the night, the most
      * marked player dies.
      */
     MARK("Mark a living player standing on the same place as you, during the night. You may mark as many"
             + " players as you like, each once. At the end of the night, the most marked player is killed by the"
-            + " werewolves (drawn at random on a tie; nobody if no one is marked)."),
+            + " werewolves (drawn at random on a tie; nobody if no one is marked).", false),
 
     /** Vote against a living player during the day; the most voted player is eliminated at its end. */
     VOTE("Vote against another living player during the day. At the end of the day, the most voted player"
-            + " is eliminated by the village (nobody on a tie). Voting again replaces your vote.");
+            + " is eliminated by the village (nobody on a tie). Voting again replaces your vote. There is no"
+            + " vote on the first day.", false),
+
+    /** Passive: one more move per phase during the night (speed + 1 at nightfall, - 1 at daybreak). */
+    NIGHT_SPEED("Passive: your speed is increased by 1 during the night, so you may move one more time each"
+            + " night.", true);
 
     private final String description;
+    private final boolean passive;
 
-    Ability(String description) {
+    Ability(String description, boolean passive) {
         this.description = description;
+        this.passive = passive;
     }
 
     public String description() {
         return description;
+    }
+
+    /**
+     * @return whether the game applies the ability on its own (it cannot be used by the player)
+     */
+    public boolean passive() {
+        return passive;
     }
 
     /**

@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class ConfigurationValidatorTest {
 
     private static final GameId G1 = GameId.of("g1");
-    private static final int PHASE = 30;
+    private static final int PHASE = 120;
 
     private final ConfigurationValidator validator =
             new ConfigurationValidator(TestMaps.catalog(), RoleCatalog.standard());
@@ -60,8 +60,9 @@ class ConfigurationValidatorTest {
     }
 
     @Test
-    void acceptsAOneSecondPhase() {
-        assertDoesNotThrow(() -> validator.validate(new GameConfiguration(G1, "line", players(2), roles(1, 1), 1)));
+    void acceptsAOneMinutePhase() {
+        assertEquals(60, ConfigurationValidator.MIN_PHASE_DURATION_SECONDS);
+        assertDoesNotThrow(() -> validator.validate(new GameConfiguration(G1, "line", players(2), roles(1, 1), 60)));
     }
 
     @Test
@@ -129,7 +130,7 @@ class ConfigurationValidatorTest {
     @Test
     void countsTeamsFromTheBaseTeamsOfTheRoles() {
         // Two different roles of the same base team still make a single team.
-        Role seer = new Role("seer", Team.VILLAGER, List.of());
+        Role seer = new Role("seer", Team.VILLAGER, 1, List.of());
         ConfigurationValidator withSeer = new ConfigurationValidator(TestMaps.catalog(),
                 RoleCatalog.of(List.of(StandardRoles.VILLAGER, StandardRoles.WEREWOLF, seer)));
 
@@ -153,11 +154,30 @@ class ConfigurationValidatorTest {
     }
 
     @Test
-    void rejectsNonPositivePhaseDurations() {
-        assertRejected(new GameConfiguration(G1, "line", players(2), roles(1, 1), 0),
-                "phase duration must be strictly positive");
-        assertRejected(new GameConfiguration(G1, "line", players(2), roles(1, 1), -5),
-                "phase duration must be strictly positive");
+    void rejectsPhasesShorterThanOneMinute() {
+        for (int seconds : new int[] {59, 30, 1, 0, -5}) {
+            assertRejected(new GameConfiguration(G1, "line", players(2), roles(1, 1), seconds),
+                    "phase duration must be at least 60 seconds");
+        }
+    }
+
+    @Test
+    void theShortestPhaseDurationMayBeChanged() throws InvalidConfigurationException {
+        ConfigurationValidator lenient = new ConfigurationValidator(TestMaps.catalog(), RoleCatalog.standard(), 1);
+        lenient.validate(new GameConfiguration(G1, "line", players(2), roles(1, 1), 1));
+
+        ConfigurationValidator strict = new ConfigurationValidator(TestMaps.catalog(), RoleCatalog.standard(), 300);
+        InvalidConfigurationException error = assertThrows(InvalidConfigurationException.class,
+                () -> strict.validate(new GameConfiguration(G1, "line", players(2), roles(1, 1), 299)));
+        assertEquals("phase duration must be at least 300 seconds", error.getMessage());
+    }
+
+    @Test
+    void theShortestPhaseDurationMustBePositive() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new ConfigurationValidator(TestMaps.catalog(), RoleCatalog.standard(), 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ConfigurationValidator(TestMaps.catalog(), RoleCatalog.standard(), -1));
     }
 
     @Test

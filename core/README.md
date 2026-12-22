@@ -39,8 +39,8 @@ com.lgw.core
 ├── domain/              # value objects: PlayerId, GameId, Team, Phase (DAY / NIGHT), GameTime (day + phase)
 ├── config/              # GameConfiguration + ConfigurationValidator (legality rules)
 ├── role/                # roles: pure data, no threads, no I/O
-│   ├── Ability          # what a role may do (MARK, VOTE)
-│   ├── Role             # name + base team + abilities (AbilityGrant: ability + usage limit)
+│   ├── Ability          # what a role may do (MARK, VOTE; passive: NIGHT_SPEED)
+│   ├── Role             # name + base team + default speed + abilities (AbilityGrant: ability + usage limit)
 │   ├── UsageLimit       # how often an ability may be used (polymorphic, see below)
 │   ├── StandardRoles    # villager, werewolf, idiot
 │   └── RoleCatalog      # every known role, by name
@@ -59,7 +59,7 @@ com.lgw.core
 │   ├── RoleAssigner     # random role distribution following the composition
 │   ├── DayVote          # secret ballots of the current day, counted when the day ends
 │   ├── NightMarks       # marks of the werewolves during the current night (MarksReport for GET_MARKS)
-│   ├── MovementRules    # movement constants (5 s cooldown)
+│   ├── MovementRules    # movement constants (20 s cooldown)
 │   ├── GameStart        # roles, teams, starting places, phase
 │   ├── GameResult       # winning team + winners
 │   └── event/           # GameEvent (sealed: kill, move, ability), EventOutcome, GameUpdate, DeathCause
@@ -92,12 +92,12 @@ reads the map files).
 3. `ConfigurationValidator` checks it; if illegal → `GAME_REJECTED`, nothing is started.
 4. `GameFactory` gives a role to each player, sets their team to the base team of the role, and
    places them on the spawn points of the map; a `GameSession` thread named `game-<id>` starts and
-   reports `GAME_CREATED` with the roles, teams, starting places and phase (day 1, `DAY`).
+   reports `GAME_CREATED` with the roles, teams, speeds, starting places and phase (day 1, `DAY`).
 5. Every `phaseDurationSeconds` the game switches between `DAY` and `NIGHT` (`PHASE_CHANGED`; the
    day number grows when `DAY` comes back). The first switch happens one period after the start.
    When a `DAY` ends, its vote is counted first: `VOTE_RESULT`, then the `PLAYER_KILLED` of the
    eliminated player (if any), then `PHASE_CHANGED` to the `NIGHT` (unless the elimination ended
-   the game). When a `NIGHT` ends, the most marked player dies first (`PLAYER_KILLED`), then
+   the game). **Day 1 has no vote**: it ends with `PHASE_CHANGED` alone. When a `NIGHT` ends, the most marked player dies first (`PLAYER_KILLED`), then
    `PHASE_CHANGED` to the `DAY` (unless that death ended the game).
 6. Events (`MOVE_PLAYER`, `USE_ABILITY`, and the admin command `KILL_PLAYER`) are queued and
    applied one by one by the game thread, interleaved with the phase changes. The game, as
@@ -117,22 +117,30 @@ reads the map files).
 - every role of the composition exists (see `LIST_ROLES`) and its count is strictly positive;
 - the base teams of these roles make at least 2 different teams;
 - the composition accounts for exactly the number of players;
-- the phase duration is given, in seconds, strictly positive;
+- the phase duration is given, in seconds, and is at least **60** (one minute,
+  `ConfigurationValidator.MIN_PHASE_DURATION_SECONDS`);
 - the map set exists and has spawn points for this number of players.
 
 ### Roles and teams
 
-| role       | base team  | abilities                                    |
-|------------|------------|----------------------------------------------|
-| `villager` | `VILLAGER` | `VOTE` (unlimited)                           |
-| `werewolf` | `WEREWOLF` | `MARK` (unlimited), `VOTE` (unlimited)         |
-| `idiot`    | `VILLAGER` | — (plays for the village, cannot vote)       |
+| role       | base team  | default speed | abilities                                                  |
+|------------|------------|---------------|------------------------------------------------------------|
+| `villager` | `VILLAGER` | 2             | `VOTE` (unlimited)                                         |
+| `werewolf` | `WEREWOLF` | 2             | `MARK` (unlimited), `VOTE` (unlimited), `NIGHT_SPEED` (passive) |
+| `idiot`    | `VILLAGER` | 2             | — (plays for the village, cannot vote)                     |
 
 Voting is an ability like any other, so each role decides whether (and how often) it votes.
 
-A player has a **role** (fixed for the whole game) and a **team** (initially the base team of the
-role). The team is stored apart from the role so that it may change during a game; the winners are
-computed from the current teams.
+A player has a **role** (fixed for the whole game), a **team** (initially the base team of the
+role) and a **speed** (initially the default speed of the role). Team and speed are stored apart
+from the role so that they may change during a game; the winners are computed from the current
+teams.
+
+A **passive** ability (`Ability.passive()`) is applied by the game on its own: it cannot be used
+(`USE_ABILITY` → `<ABILITY> is passive and cannot be used`) and is always granted unlimited
+(`AbilityGrant.passive`). `NIGHT_SPEED` gives +1 speed at nightfall and takes it back at daybreak
+(to every player of a role with it, dead or alive, so the bonus never accumulates): a werewolf
+moves 2 times per day and 3 times per night.
 
 ### Usage limits
 
@@ -166,7 +174,8 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
     if the target moves away afterwards). A werewolf may mark **as many players as it likes**, but
     each player only once (`player <id> is already marked by <werewolf>`); another werewolf
     included. The answer is `PLAYER_MARKED`; nobody dies right away.
-  - `VOTE` (every role but the idiot): only during the `DAY`; needs a target that exists, is not
+  - `VOTE` (every role but the idiot): only during the `DAY`, **from day 2** (`there is no VOTE on
+    the first day`; `Game.FIRST_VOTE_DAY`); needs a target that exists, is not
     the player themselves and is alive, **wherever** they stand. Voting again the same day
     replaces the previous vote. The answer is `VOTE_CAST`, which names the voter only: votes stay
     secret until the end of the day.
@@ -180,9 +189,12 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
   `WEREWOLVES`, `killerId` `null`); on a tie, the victim is **drawn at random** among the tied
   players; nobody dies if nobody is marked. The marks are then cleared for the next night.
 - `MOVE_PLAYER` is rejected if the game is unknown/over, the player is unknown or dead, the
-  destination is unknown, not adjacent to the current place (staying is not a move), full, or if
-  the player moved less than **5 s** ago (`MovementRules.MOVE_COOLDOWN`). The first move of a
-  player needs no wait; a rejected move does not start the cooldown.
+  destination is unknown, not adjacent to the current place (staying is not a move), full, if the
+  player already moved as many times as their **speed** during the current phase (`player <id> has
+  no move left this phase (speed: <n>)`; the count starts again with every day and every night), or
+  if the player moved less than **20 s** ago (`MovementRules.MOVE_COOLDOWN`, whatever the speed,
+  also across a phase change). The first move of a player needs no wait; a rejected move costs no
+  move and does not start the cooldown.
 
 ## Map sets
 
@@ -218,7 +230,7 @@ are dropped).
 
 | type          | fields                                                        |
 |---------------|---------------------------------------------------------------|
-| `CREATE_GAME` | `gameId`, `map`, `players` (string[]), `roles` (role name → count), `phaseDurationSeconds` (int > 0) |
+| `CREATE_GAME` | `gameId`, `map`, `players` (string[]), `roles` (role name → count), `phaseDurationSeconds` (int ≥ 60) |
 | `MOVE_PLAYER` | `gameId`, `playerId`, `destination`                           |
 | `USE_ABILITY` | `gameId`, `playerId`, `ability`, `target` (optional)          |
 | `KILL_PLAYER` | `gameId`, `target` — admin command                            |
@@ -240,20 +252,20 @@ are dropped).
 ```
 
 Role names: `villager`, `werewolf`, `idiot`. Team names: `VILLAGER`, `WEREWOLF`. Ability names:
-`MARK`, `VOTE`.
+`MARK`, `VOTE` (`NIGHT_SPEED` is passive: it cannot be used).
 
 ### Core → backend
 
 | type             | fields                                              | when                                   |
 |------------------|-----------------------------------------------------|----------------------------------------|
-| `GAME_CREATED`   | `gameId`, `map`, `roles` (player id → role name), `teams` (player id → team name), `positions` (player id → place), `phase`, `day`, `phaseDurationSeconds` | game thread started |
+| `GAME_CREATED`   | `gameId`, `map`, `roles` (player id → role name), `teams` (player id → team name), `speeds` (player id → speed), `positions` (player id → place), `phase`, `day`, `phaseDurationSeconds` | game thread started |
 | `GAME_REJECTED`  | `gameId`, `reason`                                  | illegal configuration                  |
 | `PLAYER_KILLED`  | `gameId`, `playerId`, `killerId` (always `null` for now: admin kill, werewolves, vote), `cause` (`ADMIN`/`WEREWOLVES`/`VOTE`) | a player died |
 | `PLAYER_MARKED`  | `gameId`, `playerId` (the werewolf), `target`       | mark accepted                          |
 | `MARKS`          | `gameId`, `phase`, `day`, `marks` (marked player id → werewolf ids, only marked players) | answer to `GET_MARKS` |
 | `QUERY_REJECTED` | `gameId`, `query` (e.g. `GET_MARKS`), `reason`      | query on an unknown/finished game      |
 | `VOTE_CAST`      | `gameId`, `playerId` (the voter; no target)         | vote accepted                          |
-| `VOTE_RESULT`    | `gameId`, `day`, `votes` (player id → count, only players with votes), `eliminatedId` (`null` on a tie / no vote) | end of each day, before `PHASE_CHANGED` |
+| `VOTE_RESULT`    | `gameId`, `day`, `votes` (player id → count, only players with votes), `eliminatedId` (`null` on a tie / no vote) | end of each day from day 2, before `PHASE_CHANGED` |
 | `PHASE_CHANGED`  | `gameId`, `phase` (`DAY`/`NIGHT`), `day`            | every `phaseDurationSeconds`           |
 | `PLAYER_MOVED`   | `gameId`, `playerId`, `from`, `to`                  | move accepted                          |
 | `EVENT_REJECTED` | `gameId`, `eventType`, `reason`                     | event refused (state unchanged)        |
@@ -263,7 +275,7 @@ Role names: `villager`, `werewolf`, `idiot`. Team names: `VILLAGER`, `WEREWOLF`.
 | `MAP_LIST`       | `maps` (`name`, `description`, `playerCounts`)[]    | answer to `LIST_MAPS`                  |
 | `MAP_DETAILS`    | `name`, `description`, `nodes` (`name`, `capacity`)[], `edges` (place pairs), `spawns` (player count → places) | answer to `GET_MAP` |
 | `MAP_NOT_FOUND`  | `map`, `reason`                                     | `GET_MAP` on an unknown map            |
-| `ROLE_LIST`      | `roles` (`name`, `baseTeam`, `abilities` (`name`, `description`, `limit`)[])[] | answer to `LIST_ROLES` |
+| `ROLE_LIST`      | `roles` (`name`, `baseTeam`, `defaultSpeed`, `abilities` (`name`, `description`, `limit` (`passive` for a passive one), `passive`)[])[] | answer to `LIST_ROLES` |
 
 Messages of a given game are always sent in order (`GAME_CREATED` first, `GAME_ENDED` last);
 messages of different games may interleave.

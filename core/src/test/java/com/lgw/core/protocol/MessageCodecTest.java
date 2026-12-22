@@ -148,11 +148,15 @@ class MessageCodecTest {
         Map<String, String> teams = new LinkedHashMap<>();
         teams.put("p1", "VILLAGER");
         teams.put("p2", "WEREWOLF");
+        Map<String, Integer> speeds = new LinkedHashMap<>();
+        speeds.put("p1", 2);
+        speeds.put("p2", 3);
         Map<String, String> positions = new LinkedHashMap<>();
         positions.put("p1", "church");
         positions.put("p2", "farm");
 
-        JsonNode json = encode(new GameCreatedMessage("g1", "village", roles, teams, positions, "DAY", 1, 300));
+        JsonNode json = encode(new GameCreatedMessage("g1", "village", roles, teams, speeds, positions, "DAY", 1,
+                300));
 
         assertEquals("GAME_CREATED", json.get("type").asText());
         assertEquals("g1", json.get("gameId").asText());
@@ -161,6 +165,8 @@ class MessageCodecTest {
         assertEquals("werewolf", json.get("roles").get("p2").asText());
         assertEquals("VILLAGER", json.get("teams").get("p1").asText());
         assertEquals("WEREWOLF", json.get("teams").get("p2").asText());
+        assertEquals(2, json.get("speeds").get("p1").asInt());
+        assertEquals(3, json.get("speeds").get("p2").asInt());
         assertEquals("DAY", json.get("phase").asText());
         assertEquals(1, json.get("day").asInt());
         assertEquals(300, json.get("phaseDurationSeconds").asLong());
@@ -338,19 +344,25 @@ class MessageCodecTest {
     @Test
     void encodesRoleList() throws Exception {
         JsonNode json = encode(new RoleListMessage(List.of(
-                new RoleListMessage.RoleSummary("villager", "VILLAGER", List.of()),
-                new RoleListMessage.RoleSummary("werewolf", "WEREWOLF",
-                        List.of(new RoleListMessage.AbilitySummary("MARK", "kill", "1 per phase"))))));
+                new RoleListMessage.RoleSummary("villager", "VILLAGER", 2, List.of()),
+                new RoleListMessage.RoleSummary("werewolf", "WEREWOLF", 3,
+                        List.of(new RoleListMessage.AbilitySummary("MARK", "kill", "1 per phase", false),
+                                new RoleListMessage.AbilitySummary("NIGHT_SPEED", "fast", "passive", true))))));
 
         assertEquals("ROLE_LIST", json.get("type").asText());
         JsonNode roles = json.get("roles");
         assertEquals(2, roles.size());
         assertEquals("villager", roles.get(0).get("name").asText());
         assertEquals("VILLAGER", roles.get(0).get("baseTeam").asText());
+        assertEquals(2, roles.get(0).get("defaultSpeed").asInt());
+        assertEquals(3, roles.get(1).get("defaultSpeed").asInt());
         assertEquals(0, roles.get(0).get("abilities").size());
         assertEquals("MARK", roles.get(1).get("abilities").get(0).get("name").asText());
         assertEquals("kill", roles.get(1).get("abilities").get(0).get("description").asText());
         assertEquals("1 per phase", roles.get(1).get("abilities").get(0).get("limit").asText());
+        assertFalse(roles.get(1).get("abilities").get(0).get("passive").asBoolean());
+        assertTrue(roles.get(1).get("abilities").get(1).get("passive").asBoolean());
+        assertEquals("passive", roles.get(1).get("abilities").get(1).get("limit").asText());
     }
 
     @Test

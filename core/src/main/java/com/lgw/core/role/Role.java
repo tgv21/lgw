@@ -9,14 +9,17 @@ import java.util.Optional;
 /**
  * A role a player is given at the start of a game.
  *
- * <p>The base team is only the team the player starts in: the current team of a player is kept
- * apart from their role, because it may change during the game.
+ * <p>The base team and the default speed are only the team and the speed the player starts with:
+ * the current team and speed of a player are kept apart from their role, because they may change
+ * during the game.
  *
- * @param name      unique name of the role, used in the game composition
- * @param baseTeam  team of the player at the start of the game
- * @param abilities capabilities the role grants, each with its usage limit
+ * @param name         unique name of the role, used in the game composition
+ * @param baseTeam     team of the player at the start of the game
+ * @param defaultSpeed speed of the player at the start of the game: number of moves allowed per phase
+ *                     (zero or more)
+ * @param abilities    capabilities the role grants, each with its usage limit
  */
-public record Role(String name, Team baseTeam, List<AbilityGrant> abilities) {
+public record Role(String name, Team baseTeam, int defaultSpeed, List<AbilityGrant> abilities) {
 
     public Role {
         Objects.requireNonNull(name, "name");
@@ -24,6 +27,9 @@ public record Role(String name, Team baseTeam, List<AbilityGrant> abilities) {
             throw new IllegalArgumentException("role name must not be blank");
         }
         Objects.requireNonNull(baseTeam, "baseTeam");
+        if (defaultSpeed < 0) {
+            throw new IllegalArgumentException("role " + name + " has a negative default speed: " + defaultSpeed);
+        }
         abilities = List.copyOf(abilities);
         if (abilities.stream().map(AbilityGrant::ability).distinct().count() != abilities.size()) {
             throw new IllegalArgumentException("role " + name + " lists an ability twice");

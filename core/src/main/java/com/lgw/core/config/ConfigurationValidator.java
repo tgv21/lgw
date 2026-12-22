@@ -25,7 +25,7 @@ import java.util.Set;
  *   <li>the base teams of the roles cover at least {@value #MIN_TEAMS} teams (otherwise the game would
  *       already be over);</li>
  *   <li>the composition accounts for exactly as many players as provided;</li>
- *   <li>the phase duration is strictly positive;</li>
+ *   <li>the phase duration is at least {@value #MIN_PHASE_DURATION_SECONDS} seconds (by default);</li>
  *   <li>the map set exists and has spawn points for this number of players.</li>
  * </ul>
  */
@@ -33,12 +33,31 @@ public final class ConfigurationValidator {
 
     public static final int MIN_TEAMS = 2;
 
+    /** Shortest allowed duration of a day and of a night, in seconds. */
+    public static final int MIN_PHASE_DURATION_SECONDS = 60;
+
     private final MapCatalog maps;
     private final RoleCatalog roles;
+    private final int minPhaseDurationSeconds;
 
+    /**
+     * Requires phases of at least {@value #MIN_PHASE_DURATION_SECONDS} seconds.
+     */
     public ConfigurationValidator(MapCatalog maps, RoleCatalog roles) {
+        this(maps, roles, MIN_PHASE_DURATION_SECONDS);
+    }
+
+    /**
+     * @param minPhaseDurationSeconds shortest allowed phase duration, in seconds (strictly positive)
+     */
+    public ConfigurationValidator(MapCatalog maps, RoleCatalog roles, int minPhaseDurationSeconds) {
         this.maps = Objects.requireNonNull(maps, "maps");
         this.roles = Objects.requireNonNull(roles, "roles");
+        if (minPhaseDurationSeconds < 1) {
+            throw new IllegalArgumentException("minPhaseDurationSeconds must be strictly positive: "
+                    + minPhaseDurationSeconds);
+        }
+        this.minPhaseDurationSeconds = minPhaseDurationSeconds;
     }
 
     public void validate(GameConfiguration configuration) throws InvalidConfigurationException {
@@ -103,12 +122,13 @@ public final class ConfigurationValidator {
         return total;
     }
 
-    private static void validatePhaseDuration(Integer seconds) throws InvalidConfigurationException {
+    private void validatePhaseDuration(Integer seconds) throws InvalidConfigurationException {
         if (seconds == null) {
             throw new InvalidConfigurationException("phase duration is missing");
         }
-        if (seconds <= 0) {
-            throw new InvalidConfigurationException("phase duration must be strictly positive");
+        if (seconds < minPhaseDurationSeconds) {
+            throw new InvalidConfigurationException("phase duration must be at least "
+                    + minPhaseDurationSeconds + " seconds");
         }
     }
 

@@ -53,7 +53,7 @@ class CommandHandlerTest {
 
     private static final List<String> PLAYERS = List.of("p1", "p2", "p3", "p4", "p5");
     private static final Map<String, Integer> ROLES = Map.of("villager", 3, "werewolf", 2);
-    private static final int PHASE = 30;
+    private static final int PHASE = 90;
 
     private RecordingGameListener listener;
     private GameManager manager;
@@ -202,7 +202,9 @@ class CommandHandlerTest {
         assertGameRejected(handler.handle(new CreateGameMessage("g1", TestMaps.LINE, PLAYERS, ROLES, null)), "g1",
                 "phase duration is missing");
         assertGameRejected(handler.handle(new CreateGameMessage("g1", TestMaps.LINE, PLAYERS, ROLES, 0)), "g1",
-                "phase duration must be strictly positive");
+                "phase duration must be at least 60 seconds");
+        assertGameRejected(handler.handle(new CreateGameMessage("g1", TestMaps.LINE, PLAYERS, ROLES, 59)), "g1",
+                "phase duration must be at least 60 seconds");
     }
 
     @Test

@@ -168,11 +168,14 @@ class GameSessionTest {
 
         scheduler.fire();
         scheduler.fire();
+        scheduler.fire();
 
-        List<Notification> notifications = listener.awaitCount(GAME_ID, 3);
-        assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.VoteResult(1, Map.of(), null),
-                new GameUpdate.PhaseChanged(Phase.NIGHT, 1))), notifications.get(1));
+        List<Notification> notifications = listener.awaitCount(GAME_ID, 4);
+        assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1))), notifications.get(1),
+                "no vote on the first day");
         assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.PhaseChanged(Phase.DAY, 2))), notifications.get(2));
+        assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.VoteResult(2, Map.of(), null),
+                new GameUpdate.PhaseChanged(Phase.NIGHT, 2))), notifications.get(3));
     }
 
     @Test

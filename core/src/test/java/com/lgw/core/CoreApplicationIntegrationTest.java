@@ -46,8 +46,9 @@ class CoreApplicationIntegrationTest {
     @BeforeEach
     void setUp() throws IOException {
         processOutput = tempDir.resolve("core-process.log");
+        // Phases of 1 s are allowed here, so that the day/night cycle can run in real time.
         application = new CoreApplication(0, new Random(2026), TestMaps.bundled(), RoleCatalog.standard(),
-                new MutableClock());
+                new MutableClock(), 1);
         application.start();
     }
 
@@ -62,15 +63,32 @@ class CoreApplicationIntegrationTest {
             backend.createGame("g1", "village", List.of("p1", "p2"), Map.of("villager", 1, "werewolf", 1), 1);
             assertEquals("DAY", backend.receive("GAME_CREATED").get("phase").asText());
 
-            JsonNode vote = backend.receive("VOTE_RESULT");
-            assertEquals(1, vote.get("day").asInt());
-            assertEquals(0, vote.get("votes").size());
             JsonNode night = backend.receive("PHASE_CHANGED");
-            assertEquals("NIGHT", night.get("phase").asText());
+            assertEquals("NIGHT", night.get("phase").asText(), "no vote on the first day");
             assertEquals(1, night.get("day").asInt());
             JsonNode day = backend.receive("PHASE_CHANGED");
             assertEquals("DAY", day.get("phase").asText());
             assertEquals(2, day.get("day").asInt());
+            JsonNode vote = backend.receive("VOTE_RESULT");
+            assertEquals(2, vote.get("day").asInt());
+            assertEquals(0, vote.get("votes").size());
+            assertEquals("NIGHT", backend.receive("PHASE_CHANGED").get("phase").asText());
+        }
+    }
+
+    @Test
+    void theDefaultApplicationRefusesPhasesShorterThanOneMinute() throws Exception {
+        try (CoreApplication strict = new CoreApplication(0, new Random(1), TestMaps.bundled(),
+                RoleCatalog.standard(), new MutableClock())) {
+            strict.start();
+            try (TestBackendClient backend = TestBackendClient.connect(strict.port())) {
+                backend.createGame("g1", "village", List.of("p1", "p2"), Map.of("villager", 1, "werewolf", 1), 59);
+                assertEquals("phase duration must be at least 60 seconds",
+                        backend.receive("GAME_REJECTED").get("reason").asText());
+
+                backend.createGame("g1", "village", List.of("p1", "p2"), Map.of("villager", 1, "werewolf", 1), 60);
+                assertEquals(60, backend.receive("GAME_CREATED").get("phaseDurationSeconds").asInt());
+            }
         }
     }
 

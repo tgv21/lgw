@@ -5,6 +5,7 @@ import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.role.Ability;
+import com.lgw.core.role.Role;
 import com.lgw.core.role.StandardRoles;
 import org.junit.jupiter.api.Test;
 
@@ -78,5 +79,60 @@ class PlayerTest {
         assertThrows(NullPointerException.class, () -> player.recordUse(null, night1));
         assertThrows(NullPointerException.class, () -> player.recordUse(Ability.MARK, null));
         assertThrows(NullPointerException.class, () -> player.usesOf(null));
+    }
+
+    @Test
+    void startsWithTheDefaultSpeedOfItsRole() {
+        Role hare = new Role("hare", Team.VILLAGER, 5, List.of());
+
+        assertEquals(5, new Player(PlayerId.of("p1"), hare).speed());
+        assertEquals(2, new Player(PlayerId.of("p2"), StandardRoles.VILLAGER).speed());
+    }
+
+    @Test
+    void canChangeSpeedWithoutChangingRole() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.WEREWOLF);
+
+        player.changeSpeed(1);
+        assertEquals(3, player.speed());
+        player.changeSpeed(-3);
+        assertEquals(0, player.speed());
+        assertEquals(2, player.role().defaultSpeed());
+    }
+
+    @Test
+    void theSpeedNeverBecomesNegative() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.VILLAGER);
+
+        assertThrows(IllegalArgumentException.class, () -> player.changeSpeed(-3));
+        assertEquals(2, player.speed());
+        assertThrows(ArithmeticException.class, () -> {
+            player.changeSpeed(Integer.MAX_VALUE);
+        });
+        assertEquals(2, player.speed());
+    }
+
+    @Test
+    void countsItsMovesPerPhase() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.VILLAGER);
+        GameTime day1 = new GameTime(1, Phase.DAY);
+        GameTime night1 = new GameTime(1, Phase.NIGHT);
+        assertEquals(0, player.movesDuring(day1));
+
+        player.recordMove(day1);
+        player.recordMove(day1);
+        player.recordMove(night1);
+
+        assertEquals(2, player.movesDuring(day1));
+        assertEquals(1, player.movesDuring(night1));
+        assertEquals(0, player.movesDuring(new GameTime(2, Phase.DAY)));
+        assertThrows(NullPointerException.class, () -> player.recordMove(null));
+        assertThrows(NullPointerException.class, () -> player.movesDuring(null));
+    }
+
+    @Test
+    void showsItsSpeed() {
+        assertEquals("Player[p1, villager, VILLAGER, speed 2, alive]",
+                new Player(PlayerId.of("p1"), StandardRoles.VILLAGER).toString());
     }
 }

@@ -17,21 +17,41 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class RoleViewsTest {
 
     @Test
-    void describesEveryRoleWithItsBaseTeamAndAbilities() {
+    void describesEveryRoleWithItsBaseTeamDefaultSpeedAndAbilities() {
         RoleListMessage list = RoleViews.list(RoleCatalog.standard());
 
-        AbilitySummary vote = new AbilitySummary("VOTE", Ability.VOTE.description(), "unlimited");
+        AbilitySummary vote = new AbilitySummary("VOTE", Ability.VOTE.description(), "unlimited", false);
         assertEquals(new RoleListMessage(List.of(
-                new RoleSummary("idiot", "VILLAGER", List.of()),
-                new RoleSummary("villager", "VILLAGER", List.of(vote)),
-                new RoleSummary("werewolf", "WEREWOLF",
-                        List.of(new AbilitySummary("MARK", Ability.MARK.description(),
-                                "unlimited"), vote)))), list);
+                new RoleSummary("idiot", "VILLAGER", 2, List.of()),
+                new RoleSummary("villager", "VILLAGER", 2, List.of(vote)),
+                new RoleSummary("werewolf", "WEREWOLF", 2,
+                        List.of(new AbilitySummary("MARK", Ability.MARK.description(), "unlimited", false), vote,
+                                new AbilitySummary("NIGHT_SPEED", Ability.NIGHT_SPEED.description(), "passive",
+                                        true))))), list);
+    }
+
+    @Test
+    void describesTheDefaultSpeedOfEachRole() {
+        RoleCatalog catalog = RoleCatalog.of(List.of(new Role("snail", Team.VILLAGER, 0, List.of()),
+                new Role("hare", Team.WEREWOLF, 5, List.of())));
+
+        assertEquals(List.of(5, 0), RoleViews.list(catalog).roles().stream().map(RoleSummary::defaultSpeed).toList());
+    }
+
+    @Test
+    void marksPassiveAbilitiesAsSuch() {
+        RoleCatalog catalog = RoleCatalog.of(List.of(new Role("owl", Team.VILLAGER, 1,
+                List.of(AbilityGrant.passive(Ability.NIGHT_SPEED), AbilityGrant.unlimited(Ability.VOTE)))));
+
+        List<AbilitySummary> abilities = RoleViews.list(catalog).roles().getFirst().abilities();
+        assertEquals(new AbilitySummary("NIGHT_SPEED", Ability.NIGHT_SPEED.description(), "passive", true),
+                abilities.get(0));
+        assertEquals(false, abilities.get(1).passive());
     }
 
     @Test
     void describesTheUsageLimitOfEachAbility() {
-        RoleCatalog catalog = RoleCatalog.of(List.of(new Role("hunter", Team.VILLAGER,
+        RoleCatalog catalog = RoleCatalog.of(List.of(new Role("hunter", Team.VILLAGER, 1,
                 List.of(AbilityGrant.unlimited(Ability.MARK)))));
 
         assertEquals("unlimited", RoleViews.list(catalog).roles().getFirst().abilities().getFirst().limit());
@@ -40,7 +60,7 @@ class RoleViewsTest {
     @Test
     void followsTheOrderOfTheCatalog() {
         RoleCatalog catalog = RoleCatalog.of(List.of(
-                new Role("zealot", Team.WEREWOLF, List.of()), new Role("baker", Team.VILLAGER, List.of())));
+                new Role("zealot", Team.WEREWOLF, 1, List.of()), new Role("baker", Team.VILLAGER, 1, List.of())));
 
         assertEquals(List.of("baker", "zealot"), RoleViews.list(catalog).roles().stream().map(RoleSummary::name).toList());
     }

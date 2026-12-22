@@ -20,7 +20,7 @@ import java.util.Map;
  * @param mapName              name of the map set to play on
  * @param players              unique ids of the players taking part in the game
  * @param roleComposition      number of players per role name (e.g. villager=3, werewolf=2)
- * @param phaseDurationSeconds duration of a day and of a night, in seconds
+ * @param phaseDurationSeconds duration of a day and of a night, in seconds (at least 60)
  */
 public record GameConfiguration(GameId gameId, String mapName, List<PlayerId> players,
                                 Map<String, Integer> roleComposition, Integer phaseDurationSeconds) {

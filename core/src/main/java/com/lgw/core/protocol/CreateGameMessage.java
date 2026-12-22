@@ -11,7 +11,7 @@ import java.util.Map;
  * @param players              unique ids of the players
  * @param roles                number of players per role name, e.g. {@code {"villager": 3, "werewolf": 2}}
  *                             (see {@code LIST_ROLES})
- * @param phaseDurationSeconds duration of a day and of a night, in seconds (strictly positive)
+ * @param phaseDurationSeconds duration of a day and of a night, in seconds (at least 60)
  */
 public record CreateGameMessage(String gameId, String map, List<String> players, Map<String, Integer> roles,
                                 Integer phaseDurationSeconds) implements IncomingMessage {

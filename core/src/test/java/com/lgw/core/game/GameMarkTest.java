@@ -299,7 +299,7 @@ class GameMarkTest {
 
     @Test
     void theLimitOfARoleStillApplies() {
-        Role patient = new Role("patient", Team.WEREWOLF,
+        Role patient = new Role("patient", Team.WEREWOLF, 1,
                 List.of(new AbilityGrant(Ability.MARK, UsageLimit.perPhase(1))));
         game = newGame(patient, StandardRoles.WEREWOLF, RandomGenerator.of("L64X128MixRandom"));
         night();
