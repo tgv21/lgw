@@ -51,14 +51,20 @@ import org.slf4j.LoggerFactory;
  *   <li>a creation waits for {@code GAME_CREATED} / {@code GAME_REJECTED} with its game id;</li>
  *   <li>an event waits for its outcome ({@code PLAYER_KILLED} of its target with cause {@code ADMIN} for an admin
  *       kill, {@code PLAYER_MARKED} of its player for a mark, {@code VOTE_CAST} of its player for a vote,
- *       {@code PLAYER_MOVED} of its player), or the next {@code EVENT_REJECTED} of its type in its game: the core
+ *       {@code ROLE_SEEN} for {@code SEE}, {@code PLAYER_PROTECTED} for {@code PROTECT}, {@code LONERS_SPOTTED} for
+ *       {@code SPOT_LONERS}, {@code PLAYER_MOVED} of its player), or the next {@code EVENT_REJECTED} of its type in
+ *       its game: the core
  *       answers the events of a game in the order it received them;</li>
  *   <li>a query of the marks ({@code GET_MARKS}) waits for the next {@code MARKS} / {@code QUERY_REJECTED} of its
  *       game: the core answers them in order too.</li>
  * </ul>
- * Messages nobody waits for ({@code PHASE_CHANGED}, {@code VOTE_RESULT}, the {@code PLAYER_KILLED} of a player
+ * Messages nobody waits for ({@code PHASE_CHANGED}, {@code VOTE_RESULT}, {@code IDIOT_REVEALED},
+ * {@code ROLE_ANNOUNCED}, the {@code PLAYER_KILLED} of a player
  * eliminated by the vote or killed by the werewolves at the end of the night, {@code GAME_ENDED},
  * {@code CORE_SHUTDOWN}) update the games as they come.
+ *
+ * <p>At night, after each move, death and at nightfall, the backend asks the core again where a single player
+ * stands ({@code SPOT_LONERS}) for each living Warwick, so their list follows the night on its own.
  *
  * <p>Every change of a game (creation, move, mark, kill, phase, end, interruption) is announced to the change
  * listeners ({@link #addChangeListener}), e.g. to push it to the players.
@@ -83,10 +89,14 @@ public class GameService implements CoreEventListener {
      * @param target  the target of the ability, if any
      */
     private record PendingEvent(String type, String player, String ability, String target,
-                                CompletableFuture<GameView> result) {
+                                CompletableFuture<GameView> result, boolean unattended) {
 
         PendingEvent(String type, String player) {
-            this(type, player, null, null, new CompletableFuture<>());
+            this(type, player, null, null, new CompletableFuture<>(), false);
+        }
+
+        PendingEvent(String type, String player, String ability, String target, CompletableFuture<GameView> result) {
+            this(type, player, ability, target, result, false);
         }
     }
 
@@ -100,6 +110,12 @@ public class GameService implements CoreEventListener {
     static final String VOTE = "VOTE";
     /** The ability of the werewolves, whose acceptance is answered by {@code PLAYER_MARKED}. */
     static final String MARK = "MARK";
+    /** The ability of the seers, whose acceptance is answered by {@code ROLE_SEEN}. */
+    static final String SEE = "SEE";
+    /** The ability of the bodyguard, whose acceptance is answered by {@code PLAYER_PROTECTED}. */
+    static final String PROTECT = "PROTECT";
+    /** The ability of Warwick, whose acceptance is answered by {@code LONERS_SPOTTED}. */
+    static final String SPOT_LONERS = "SPOT_LONERS";
 
     private final CoreCommandSender sender;
     private final MapService maps;
@@ -356,6 +372,50 @@ public class GameService implements CoreEventListener {
                 .toList();
     }
 
+    /**
+     * At night, asks the core again where a single player stands ({@code SPOT_LONERS}) for every living player whose
+     * role has it (Warwick), so that their list follows the moves and deaths of the night without them asking. Sent
+     * on its own thread: never from the thread reading the core's messages.
+     */
+    private void refreshLoners(String gameId) {
+        Game game = games.get(gameId);
+        if (game == null || game.status() != GameStatus.RUNNING || game.phase() != Phase.NIGHT) {
+            return;
+        }
+        List<String> spotters = game.livingRoles().entrySet().stream()
+                .filter(entry -> spotsLoners(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .toList();
+        if (spotters.isEmpty()) {
+            return;
+        }
+        Thread.ofVirtual().name("loners-" + gameId).start(() -> spotters.forEach(player ->
+                sendUnattended(gameId, new PendingEvent(CoreEvent.USE_ABILITY, player, SPOT_LONERS, null,
+                        new CompletableFuture<>(), true), new CoreCommand.UseAbility(gameId, player, SPOT_LONERS, null))));
+    }
+
+    /** Whether the role has {@code SPOT_LONERS}, as far as the stored roles tell ({@code warwick} without them). */
+    private boolean spotsLoners(String role) {
+        return role != null && roles.apply(role).map(found -> found.has(SPOT_LONERS)).orElse("warwick".equals(role));
+    }
+
+    /**
+     * Sends an event nobody waits for, queued like the others so that the core's answers keep matching the events in
+     * order. Its answer only updates the game; a refusal is logged.
+     */
+    private void sendUnattended(String gameId, PendingEvent pending, CoreCommand command) {
+        Deque<PendingEvent> queue = pendingEvents.computeIfAbsent(gameId, id -> new ArrayDeque<>());
+        synchronized (queue) {
+            queue.addLast(pending);
+            try {
+                sender.send(command);
+            } catch (IOException e) {
+                queue.remove(pending);
+                log.debug("Game {}: could not send {}: {}", gameId, command, e.getMessage());
+            }
+        }
+    }
+
     private GameView submitEvent(String gameId, PendingEvent pending, CoreCommand command) {
         Game game = find(gameId);
         if (game.status() != GameStatus.RUNNING) {
@@ -393,6 +453,11 @@ public class GameService implements CoreEventListener {
             case CoreEvent.PhaseChanged changed -> onPhaseChanged(changed);
             case CoreEvent.VoteCast cast -> onVoteCast(cast);
             case CoreEvent.VoteResult result -> onVoteResult(result);
+            case CoreEvent.RoleSeen seen -> onRoleSeen(seen);
+            case CoreEvent.RoleAnnounced announced -> onRoleAnnounced(announced);
+            case CoreEvent.PlayerProtected protection -> onPlayerProtected(protection);
+            case CoreEvent.IdiotRevealed revealed -> onIdiotRevealed(revealed);
+            case CoreEvent.LonersSpotted spotted -> onLonersSpotted(spotted);
             case CoreEvent.EventRejected rejected -> onEventRejected(rejected);
             case CoreEvent.GameEnded ended -> onGameEnded(ended);
             case CoreEvent.Error error -> log.warn("Core reported an error: {}", error.reason());
@@ -460,6 +525,7 @@ public class GameService implements CoreEventListener {
         }
         game.kill(event.playerId(), event.killerId(), event.cause(), clock.instant());
         changed(event.gameId());
+        refreshLoners(event.gameId());
         if (event.byVote()) {
             // The end of the day eliminates them: no event waits for it.
             log.info("Game {}: player {} eliminated by the vote", event.gameId(), event.playerId());
@@ -548,6 +614,70 @@ public class GameService implements CoreEventListener {
                 event.eliminatedId());
     }
 
+    private void onRoleSeen(CoreEvent.RoleSeen event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Role seen in unknown game {}", event.gameId());
+            return;
+        }
+        game.see(event.playerId(), event.target(), event.role());
+        changed(event.gameId());
+        log.info("Game {}: {} saw the role of {}", event.gameId(), event.playerId(), event.target());
+        completeAbility(event.gameId(), game, event.playerId(), SEE);
+    }
+
+    private void onRoleAnnounced(CoreEvent.RoleAnnounced event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Role announced in unknown game {}", event.gameId());
+            return;
+        }
+        game.announceRole(event.role(), clock.instant());
+        changed(event.gameId());
+        log.info("Game {}: a chatty seer saw a {}", event.gameId(), event.role());
+    }
+
+    private void onPlayerProtected(CoreEvent.PlayerProtected event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Player protected in unknown game {}", event.gameId());
+            return;
+        }
+        game.protect(event.playerId(), event.target());
+        changed(event.gameId());
+        log.info("Game {}: {} protected by {}", event.gameId(), event.target(), event.playerId());
+        completeAbility(event.gameId(), game, event.playerId(), PROTECT);
+    }
+
+    private void onIdiotRevealed(CoreEvent.IdiotRevealed event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Idiot revealed in unknown game {}", event.gameId());
+            return;
+        }
+        game.revealIdiot(event.playerId(), clock.instant());
+        changed(event.gameId());
+        log.info("Game {}: {} is the village idiot, spared by the vote", event.gameId(), event.playerId());
+    }
+
+    private void onLonersSpotted(CoreEvent.LonersSpotted event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Loners spotted in unknown game {}", event.gameId());
+            return;
+        }
+        game.spotLoners(event.playerId(), event.places(), clock.instant());
+        changed(event.gameId());
+        log.info("Game {}: {} spotted loners on {}", event.gameId(), event.playerId(), event.places());
+        completeAbility(event.gameId(), game, event.playerId(), SPOT_LONERS);
+    }
+
+    /** Completes the oldest {@code USE_ABILITY} of {@code player} with {@code ability} still waiting. */
+    private void completeAbility(String gameId, Game game, String player, String ability) {
+        completeEvent(gameId, game, pending -> pending.type().equals(CoreEvent.USE_ABILITY)
+                && pending.player().equals(player) && ability.equals(pending.ability()));
+    }
+
     private void onPhaseChanged(CoreEvent.PhaseChanged event) {
         Game game = games.get(event.gameId());
         if (game == null) {
@@ -561,6 +691,7 @@ public class GameService implements CoreEventListener {
         }
         game.changePhase(phase, event.day(), clock.instant());
         changed(event.gameId());
+        refreshLoners(event.gameId());
         log.info("Game {}: {} {}", event.gameId(), phase, event.day());
     }
 
@@ -572,6 +703,7 @@ public class GameService implements CoreEventListener {
         }
         game.move(event.playerId(), event.to(), clock.instant());
         changed(event.gameId());
+        refreshLoners(event.gameId());
         log.info("Game {}: player {} moved from {} to {}", event.gameId(), event.playerId(), event.from(), event.to());
         completeEvent(event.gameId(), game, pending ->
                 pending.type().equals(CoreEvent.MOVE_PLAYER) && pending.player().equals(event.playerId()));
@@ -656,6 +788,8 @@ public class GameService implements CoreEventListener {
         pendingEvents.values().forEach(queue -> {
             synchronized (queue) {
                 queue.forEach(pending -> pending.result().completeExceptionally(new CoreUnavailableException(reason)));
+                // Nobody waits for them to remove them: they would take the answers of later events.
+                queue.removeIf(PendingEvent::unattended);
             }
         });
         pendingMarks.values().forEach(queue -> {

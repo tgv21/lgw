@@ -2,8 +2,10 @@ package com.lgw.backend.game;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * State of a game, as returned by the REST API.
@@ -28,6 +30,8 @@ import java.util.Map;
  * @param createdBy            Discord id of the player who created the game ({@code null} in dev mode)
  * @param createdAt            creation time
  * @param log                  what the narrator announced to everybody, oldest first (see {@link LogEntry})
+ * @param secrets              what each player learnt with their abilities (player id → {@link PlayerSecrets}), only
+ *                             players who learnt something; while the game runs, a player only sees their own
  */
 public record GameView(
         String id,
@@ -46,7 +50,8 @@ public record GameView(
         String interruptionReason,
         String createdBy,
         Instant createdAt,
-        List<LogEntry> log) {
+        List<LogEntry> log,
+        Map<String, PlayerSecrets> secrets) {
 
     /** Team whose members see each other while the game runs. */
     static final String WEREWOLF = "WEREWOLF";
@@ -56,6 +61,17 @@ public record GameView(
 
     public GameView {
         log = log == null ? List.of() : log;
+        secrets = secrets == null ? Map.of() : secrets;
+    }
+
+    /** A game where nobody learnt anything with an ability. */
+    public GameView(String id, GameStatus status, String map, Phase phase, int day, long phaseDurationSeconds,
+                    Instant phaseEndsAt, List<PlayerView> players, List<VoteResultView> voteResults,
+                    boolean compositionVisible, Map<String, Integer> rolesInPlay, String winningTeam,
+                    List<String> winners, String interruptionReason, String createdBy, Instant createdAt,
+                    List<LogEntry> log) {
+        this(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, players, voteResults, compositionVisible,
+                rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log, Map.of());
     }
 
     /** A game without log entries. */
@@ -71,8 +87,10 @@ public record GameView(
      * The game as a player sees it. While the game runs:
      * <ul>
      *   <li>roles and teams are secret: a player sees their own, and a werewolf (team) also sees the role and
-     *       team of the other werewolves; the others are {@code null}, except for the dead players: a death
-     *       announces the role;</li>
+     *       team of the other werewolves; a seer sees the role and team of the players they saw; the others are
+     *       {@code null}, except for the dead players (a death announces the role) and the revealed village
+     *       idiot;</li>
+     *   <li>what a player learnt with their abilities ({@link #secrets()}) is only shown to them;</li>
      *   <li>a living player only sees the players on the same place as them: the position of the others is
      *       {@code null}. A dead player, or someone outside the game (spectator), sees every position;</li>
      *   <li>who killed whom is secret, except for the killer;</li>
@@ -93,6 +111,8 @@ public record GameView(
                 .findFirst()
                 .orElse(null);
         String viewerTeam = viewer == null ? null : viewer.team();
+        PlayerSecrets viewerSecrets = secrets.get(viewerId);
+        Set<String> seenByViewer = viewerSecrets == null ? Set.of() : viewerSecrets.seenPlayers();
         // The dead and the spectators watch the whole map; a living player only sees their own place.
         boolean seesEveryPlace = viewer == null || !viewer.alive();
         String viewerPlace = seesEveryPlace ? null : viewer.position();
@@ -102,7 +122,7 @@ public record GameView(
                         return player.killedBy() == null || player.killedBy().equals(viewerId)
                                 ? player : player.withKiller(null);
                     }
-                    boolean revealed = !player.alive();
+                    boolean revealed = !player.alive() || player.roleRevealed() || seenByViewer.contains(player.id());
                     PlayerView seen = revealed || (WEREWOLF.equals(viewerTeam) && WEREWOLF.equals(player.team()))
                             ? player : player.withRoleAndTeam(null, null);
                     if (seen.killedBy() != null && !seen.killedBy().equals(viewerId)) {
@@ -119,7 +139,66 @@ public record GameView(
                 .toList();
         return new GameView(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, visible, voteResults,
                 compositionVisible, compositionVisible ? rolesInPlay : null,
-                winningTeam, winners, interruptionReason, createdBy, createdAt, log);
+                winningTeam, winners, interruptionReason, createdBy, createdAt, log,
+                viewerSecrets == null ? Map.of() : Map.of(viewerId, viewerSecrets));
+    }
+
+    /**
+     * What a player learnt with their abilities, private to them while the game runs. Empty lists and {@code null}
+     * when they learnt nothing of that kind.
+     *
+     * @param seenRoles   the roles they saw ({@code SEE}: seer, chatty seer), oldest first
+     * @param protections the players they protected ({@code PROTECT}: bodyguard), oldest first; each one holds until
+     *                    the end of the night of its day
+     * @param loners      the last places where a single player stood ({@code SPOT_LONERS}: Warwick), during the
+     *                    current night; {@code null} if not asked since nightfall
+     */
+    public record PlayerSecrets(List<RoleSight> seenRoles, List<Protection> protections, Loners loners) {
+
+        public PlayerSecrets {
+            seenRoles = seenRoles == null ? List.of() : List.copyOf(seenRoles);
+            protections = protections == null ? List.of() : List.copyOf(protections);
+        }
+
+        /** The players whose role they saw. */
+        Set<String> seenPlayers() {
+            Set<String> players = new HashSet<>();
+            seenRoles.forEach(sight -> players.add(sight.playerId()));
+            return players;
+        }
+    }
+
+    /**
+     * A role seen by a seer.
+     *
+     * @param day      the day they saw it
+     * @param playerId the seen player
+     * @param role     their role
+     */
+    public record RoleSight(int day, String playerId, String role) {
+    }
+
+    /**
+     * A protection of a bodyguard: the player cannot be killed by the werewolves at the end of the night of that day.
+     *
+     * @param day      the day of the protection (the night that follows has the same number)
+     * @param playerId the protected player
+     */
+    public record Protection(int day, String playerId) {
+    }
+
+    /**
+     * The places where exactly one living player stood when Warwick asked ({@code SPOT_LONERS}).
+     *
+     * @param at     when the backend learnt it
+     * @param day    the number of the night it was asked
+     * @param places the places, in map order
+     */
+    public record Loners(Instant at, int day, List<String> places) {
+
+        public Loners {
+            places = places == null ? List.of() : List.copyOf(places);
+        }
     }
 
     /**
@@ -153,6 +232,10 @@ public record GameView(
      *       killer);</li>
      *   <li>{@link #VOTE_RESULT}: the votes of {@code day} ({@code votes}: player id → count), {@code playerId} the
      *       eliminated player, {@code null} on a tie or without votes;</li>
+     *   <li>{@link #ROLE_ANNOUNCED}: a chatty seer saw a player whose role is {@code role} (neither the player nor
+     *       the seer is told);</li>
+     *   <li>{@link #IDIOT_REVEALED}: the vote designated {@code playerId}, the village idiot ({@code role},
+     *       {@code team}): they survive but lose their vote;</li>
      *   <li>{@link #GAME_ENDED}: {@code team} won, {@code players} the winners;</li>
      *   <li>{@link #GAME_INTERRUPTED}: the game stopped, {@code reason}.</li>
      * </ul>
@@ -170,6 +253,8 @@ public record GameView(
         public static final String PHASE_CHANGED = "PHASE_CHANGED";
         public static final String PLAYER_DIED = "PLAYER_DIED";
         public static final String VOTE_RESULT = "VOTE_RESULT";
+        public static final String ROLE_ANNOUNCED = "ROLE_ANNOUNCED";
+        public static final String IDIOT_REVEALED = "IDIOT_REVEALED";
         public static final String GAME_ENDED = "GAME_ENDED";
         public static final String GAME_INTERRUPTED = "GAME_INTERRUPTED";
 
@@ -184,6 +269,14 @@ public record GameView(
 
         static LogEntry vote(Instant at, Phase phase, int day, Map<String, Integer> votes, String eliminatedId) {
             return new LogEntry(at, VOTE_RESULT, phase, day, eliminatedId, null, null, null, votes, null, null);
+        }
+
+        static LogEntry roleAnnounced(Instant at, Phase phase, int day, String role) {
+            return new LogEntry(at, ROLE_ANNOUNCED, phase, day, null, null, role, null, null, null, null);
+        }
+
+        static LogEntry idiotRevealed(Instant at, Phase phase, int day, String playerId, String role, String team) {
+            return new LogEntry(at, IDIOT_REVEALED, phase, day, playerId, null, role, team, null, null, null);
         }
 
         static LogEntry end(Instant at, Phase phase, int day, String winningTeam, List<String> winners) {
@@ -218,10 +311,27 @@ public record GameView(
      *                   the phase started); {@code null} like {@code speed}
      * @param nextMoveAt when the 20 s wait after the last move ends (approximate: the time the backend learnt the move,
      *                   plus 20 s; it may be past); {@code null} if the player never moved, or hidden from the viewer
+     * @param roleRevealed  whether the role of the living player was announced to everybody (the village idiot spared
+     *                      by the vote): everybody sees it
+     * @param lostAbilities abilities of their role the player can no longer use (the revealed idiot loses
+     *                      {@code VOTE}); public, like what made them lose it
      */
     public record PlayerView(String id, String name, String avatarUrl, String role, String team, boolean alive,
                              String position, String killedBy, String deathCause, boolean voted, String votedFor,
-                             Integer speed, Integer movesLeft, Instant nextMoveAt) {
+                             Integer speed, Integer movesLeft, Instant nextMoveAt, boolean roleRevealed,
+                             List<String> lostAbilities) {
+
+        public PlayerView {
+            lostAbilities = lostAbilities == null ? List.of() : List.copyOf(lostAbilities);
+        }
+
+        /** A player whose role was not revealed and who lost no ability. */
+        public PlayerView(String id, String name, String avatarUrl, String role, String team, boolean alive,
+                          String position, String killedBy, String deathCause, boolean voted, String votedFor,
+                          Integer speed, Integer movesLeft, Instant nextMoveAt) {
+            this(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted, votedFor, speed,
+                    movesLeft, nextMoveAt, false, List.of());
+        }
 
         /** A player without death cause nor vote. */
         public PlayerView(String id, String name, String avatarUrl, String role, String team, boolean alive,
@@ -238,27 +348,27 @@ public record GameView(
 
         PlayerView withRoleAndTeam(String role, String team) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor, speed, movesLeft, nextMoveAt);
+                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities);
         }
 
         PlayerView withPosition(String position) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor, speed, movesLeft, nextMoveAt);
+                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities);
         }
 
         PlayerView withKiller(String killedBy) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor, speed, movesLeft, nextMoveAt);
+                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities);
         }
 
         PlayerView withVote(String votedFor) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor, speed, movesLeft, nextMoveAt);
+                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities);
         }
 
         PlayerView withoutMovement() {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor, null, null, null);
+                    votedFor, null, null, null, roleRevealed, lostAbilities);
         }
     }
 }

@@ -118,17 +118,22 @@ class GameEndToEndTest {
     void theRolesOfTheCoreAreServed() throws Exception {
         mvc.perform(get("/api/roles"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].name", Matchers.contains("idiot", "villager", "werewolf")))
-                .andExpect(jsonPath("$[0].abilities").isEmpty())
-                .andExpect(jsonPath("$[1].abilities[0].name").value("VOTE"))
-                .andExpect(jsonPath("$[2].baseTeam").value("WEREWOLF"))
-                .andExpect(jsonPath("$[2].abilities[0].name").value("MARK"))
-                .andExpect(jsonPath("$[2].abilities[0].limit").value("unlimited"))
-                .andExpect(jsonPath("$[2].abilities[0].passive").value(false))
-                // Every role moves twice per phase; the werewolf once more at night (a passive ability).
-                .andExpect(jsonPath("$[*].defaultSpeed", Matchers.contains(2, 2, 2)))
-                .andExpect(jsonPath("$[2].abilities[2].name").value("NIGHT_SPEED"))
-                .andExpect(jsonPath("$[2].abilities[2].passive").value(true));
+                .andExpect(jsonPath("$[*].name", Matchers.contains("bodyguard", "chatty_seer", "idiot", "seer",
+                        "villager", "warwick", "werewolf")))
+                .andExpect(jsonPath("$[2].abilities[*].name", Matchers.contains("VOTE", "VILLAGE_IDIOT")))
+                .andExpect(jsonPath("$[3].abilities[0].name").value("SEE"))
+                .andExpect(jsonPath("$[3].abilities[0].limit").value("1 per phase"))
+                .andExpect(jsonPath("$[4].abilities[0].name").value("VOTE"))
+                .andExpect(jsonPath("$[5].abilities[*].name", Matchers.contains("MARK", "SPOT_LONERS", "VOTE",
+                        "NIGHT_SPEED")))
+                .andExpect(jsonPath("$[6].baseTeam").value("WEREWOLF"))
+                .andExpect(jsonPath("$[6].abilities[0].name").value("MARK"))
+                .andExpect(jsonPath("$[6].abilities[0].limit").value("unlimited"))
+                .andExpect(jsonPath("$[6].abilities[0].passive").value(false))
+                // Every role moves twice per phase but Warwick (3); the werewolves once more at night (passive).
+                .andExpect(jsonPath("$[*].defaultSpeed", Matchers.contains(2, 2, 2, 2, 2, 3, 2)))
+                .andExpect(jsonPath("$[6].abilities[2].name").value("NIGHT_SPEED"))
+                .andExpect(jsonPath("$[6].abilities[2].passive").value(true));
     }
 
     @Test
@@ -384,6 +389,35 @@ class GameEndToEndTest {
 
     @Test
     @Order(6)
+    void theSeerSeesARoleAndTheBodyguardProtectsOnTheFirstDay() throws Exception {
+        JsonNode game = createGame("""
+                {"map":"village","players":["sue","bob","wil"],"roles":{"seer":1,"bodyguard":1,"werewolf":1},"phaseDurationSeconds":60}
+                """);
+        String gameId = game.get("id").asString();
+        String seer = playerWithRole(game, "seer");
+        String bodyguard = playerWithRole(game, "bodyguard");
+        String werewolf = playerWithRole(game, "werewolf");
+
+        JsonNode seen = abilityAs(gameId, seer, "SEE", werewolf).andReturnJson(status().isOk());
+        assertThat(seen.get("secrets").get(seer).get("seenRoles").get(0).get("role").asString()).isEqualTo("werewolf");
+        assertThat(player(seen, werewolf).get("role").asString()).isEqualTo("werewolf");
+        // Once per day.
+        JsonNode again = abilityAs(gameId, seer, "SEE", bodyguard).andReturnJson(status().isConflict());
+        assertThat(again.get("detail").asString()).contains("already used");
+
+        JsonNode guarded = abilityAs(gameId, bodyguard, "PROTECT", bodyguard).andReturnJson(status().isOk());
+        assertThat(guarded.get("secrets").get(bodyguard).get("protections").get(0).get("playerId").asString())
+                .isEqualTo(bodyguard);
+        // The bodyguard learns nothing about the seer's vision, and the other way round.
+        assertThat(guarded.get("secrets").has(seer)).isFalse();
+        assertThat(player(guarded, werewolf).get("role").isNull()).isTrue();
+
+        kill(gameId, werewolf).andExpect(status().isOk());
+        waitForStatus(gameId, "ENDED");
+    }
+
+    @Test
+    @Order(6)
     void thereIsNoVoteOnTheFirstDay() throws Exception {
         // Votes start on day 2, two phases of at least a minute later: the vote itself is covered with the fake core.
         JsonNode game = createGame("""
@@ -573,6 +607,15 @@ class GameEndToEndTest {
             }
         }
         throw new AssertionError("no player " + id + " in " + game);
+    }
+
+    private static String playerWithRole(JsonNode game, String role) {
+        for (JsonNode player : game.get("players")) {
+            if (role.equals(player.get("role").asString())) {
+                return player.get("id").asString();
+            }
+        }
+        throw new AssertionError("no " + role + " in " + game);
     }
 
     private static List<String> playersOfTeam(JsonNode game, String team) {

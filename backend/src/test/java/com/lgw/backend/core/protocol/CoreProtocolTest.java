@@ -234,6 +234,25 @@ class CoreProtocolTest {
     }
 
     @Test
+    void decodesTheMessagesOfTheSeersTheBodyguardWarwickAndTheIdiot() {
+        assertThat(protocol.decode(json("""
+                {"type":"ROLE_SEEN","gameId":"g1","playerId":"p1","target":"p2","role":"werewolf"}
+                """))).contains(new CoreEvent.RoleSeen("g1", "p1", "p2", "werewolf"));
+        assertThat(protocol.decode(json("""
+                {"type":"ROLE_ANNOUNCED","gameId":"g1","role":"werewolf"}
+                """))).contains(new CoreEvent.RoleAnnounced("g1", "werewolf"));
+        assertThat(protocol.decode(json("""
+                {"type":"PLAYER_PROTECTED","gameId":"g1","playerId":"p3","target":"p3"}
+                """))).contains(new CoreEvent.PlayerProtected("g1", "p3", "p3"));
+        assertThat(protocol.decode(json("""
+                {"type":"IDIOT_REVEALED","gameId":"g1","playerId":"p4"}
+                """))).contains(new CoreEvent.IdiotRevealed("g1", "p4"));
+        assertThat(protocol.decode(json("""
+                {"type":"LONERS_SPOTTED","gameId":"g1","playerId":"p5","places":["mill","well"]}
+                """))).contains(new CoreEvent.LonersSpotted("g1", "p5", List.of("mill", "well")));
+    }
+
+    @Test
     void decodesVoteResult() {
         Map<String, Integer> votes = new LinkedHashMap<>();
         votes.put("p4", 3);
