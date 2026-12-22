@@ -95,11 +95,12 @@ class GameVoteTest {
     }
 
     @Test
-    void theFirstDayStillChecksTheOtherRulesFirst() {
+    void theFirstDayIsCheckedAfterThePhase() {
         Game firstDay = firstDayGame();
+        firstDay.advancePhase();
 
-        assertEquals(EventOutcome.rejected("role idiot cannot use VOTE"),
-                firstDay.apply(new UseAbilityEvent(IDIOT, Ability.VOTE, W1)));
+        assertEquals(EventOutcome.rejected("VOTE can only be used during the day"),
+                firstDay.apply(new UseAbilityEvent(V1, Ability.VOTE, W1)));
     }
 
     private EventOutcome vote(PlayerId voter, PlayerId target) {
@@ -177,13 +178,11 @@ class GameVoteTest {
     }
 
     @Test
-    void theIdiotCannotVoteButMayBeVotedAgainst() {
-        assertEquals(EventOutcome.rejected("role idiot cannot use VOTE"), vote(IDIOT, W1));
+    void theIdiotVotesLikeAnyVillager() {
+        assertTrue(vote(IDIOT, W1).accepted());
+        vote(V1, W1);
 
-        vote(W1, IDIOT);
-        game.advancePhase();
-
-        assertFalse(game.player(IDIOT).orElseThrow().isAlive());
+        assertEquals(new GameUpdate.VoteResult(2, Map.of(W1, 2), W1), game.advancePhase().getFirst());
     }
 
     @Test

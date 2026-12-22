@@ -131,6 +131,31 @@ class PlayerTest {
     }
 
     @Test
+    void anAbilityMayBeRevoked() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.IDIOT);
+        assertTrue(player.hasAbility(Ability.VOTE));
+        assertFalse(player.isRevoked(Ability.VOTE));
+
+        player.revoke(Ability.VOTE);
+
+        assertFalse(player.hasAbility(Ability.VOTE));
+        assertTrue(player.isRevoked(Ability.VOTE));
+        assertTrue(player.role().has(Ability.VOTE), "the role is unchanged");
+        assertTrue(player.hasAbility(Ability.VILLAGE_IDIOT));
+        assertThrows(NullPointerException.class, () -> player.revoke(null));
+        assertThrows(NullPointerException.class, () -> player.isRevoked(null));
+    }
+
+    @Test
+    void doesNotHaveTheAbilitiesItsRoleLacks() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.VILLAGER);
+
+        assertFalse(player.hasAbility(Ability.MARK));
+        player.revoke(Ability.MARK);
+        assertFalse(player.hasAbility(Ability.MARK));
+    }
+
+    @Test
     void showsItsSpeed() {
         assertEquals("Player[p1, villager, VILLAGER, speed 2, alive]",
                 new Player(PlayerId.of("p1"), StandardRoles.VILLAGER).toString());

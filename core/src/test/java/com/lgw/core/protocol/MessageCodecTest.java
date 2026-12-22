@@ -268,6 +268,57 @@ class MessageCodecTest {
     }
 
     @Test
+    void encodesRoleSeen() throws Exception {
+        JsonNode json = encode(new RoleSeenMessage("g1", "p1", "p2", "warwick"));
+
+        assertEquals("ROLE_SEEN", json.get("type").asText());
+        assertEquals("g1", json.get("gameId").asText());
+        assertEquals("p1", json.get("playerId").asText());
+        assertEquals("p2", json.get("target").asText());
+        assertEquals("warwick", json.get("role").asText());
+    }
+
+    @Test
+    void encodesRoleAnnouncedWithoutPlayers() throws Exception {
+        JsonNode json = encode(new RoleAnnouncedMessage("g1", "werewolf"));
+
+        assertEquals("ROLE_ANNOUNCED", json.get("type").asText());
+        assertEquals("g1", json.get("gameId").asText());
+        assertEquals("werewolf", json.get("role").asText());
+        assertEquals(3, json.size(), "type, gameId and role only");
+    }
+
+    @Test
+    void encodesPlayerProtected() throws Exception {
+        JsonNode json = encode(new PlayerProtectedMessage("g1", "p1", "p2"));
+
+        assertEquals("PLAYER_PROTECTED", json.get("type").asText());
+        assertEquals("p1", json.get("playerId").asText());
+        assertEquals("p2", json.get("target").asText());
+    }
+
+    @Test
+    void encodesIdiotRevealed() throws Exception {
+        JsonNode json = encode(new IdiotRevealedMessage("g1", "p3"));
+
+        assertEquals("IDIOT_REVEALED", json.get("type").asText());
+        assertEquals("g1", json.get("gameId").asText());
+        assertEquals("p3", json.get("playerId").asText());
+    }
+
+    @Test
+    void encodesLonersSpotted() throws Exception {
+        JsonNode json = encode(new LonersSpottedMessage("g1", "p1", List.of("farm", "mill")));
+
+        assertEquals("LONERS_SPOTTED", json.get("type").asText());
+        assertEquals("p1", json.get("playerId").asText());
+        assertEquals(2, json.get("places").size());
+        assertEquals("farm", json.get("places").get(0).asText());
+        assertEquals("mill", json.get("places").get(1).asText());
+        assertEquals(0, encode(new LonersSpottedMessage("g1", "p1", List.of())).get("places").size());
+    }
+
+    @Test
     void encodesMarks() throws Exception {
         Map<String, List<String>> marks = new LinkedHashMap<>();
         marks.put("p3", List.of("p1", "p2"));

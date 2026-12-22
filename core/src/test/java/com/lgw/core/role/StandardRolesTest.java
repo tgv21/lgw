@@ -7,8 +7,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -24,11 +27,59 @@ class StandardRolesTest {
     }
 
     @Test
-    void theIdiotPlaysForTheVillageButCannotVote() {
+    void theIdiotIsAVillagerWhoSurvivesTheFirstElimination() {
         assertEquals("idiot", StandardRoles.IDIOT.name());
         assertEquals(Team.VILLAGER, StandardRoles.IDIOT.baseTeam());
-        assertFalse(StandardRoles.IDIOT.has(Ability.VOTE));
-        assertEquals(List.of(), StandardRoles.IDIOT.abilities());
+        assertEquals(2, StandardRoles.IDIOT.defaultSpeed());
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.VOTE), AbilityGrant.passive(Ability.VILLAGE_IDIOT)),
+                StandardRoles.IDIOT.abilities());
+    }
+
+    @Test
+    void theSeerSeesOncePerDay() {
+        assertEquals("seer", StandardRoles.SEER.name());
+        assertEquals(Team.VILLAGER, StandardRoles.SEER.baseTeam());
+        assertEquals(2, StandardRoles.SEER.defaultSpeed());
+        assertEquals(List.of(new AbilityGrant(Ability.SEE, UsageLimit.perPhase(1)), AbilityGrant.unlimited(Ability.VOTE)),
+                StandardRoles.SEER.abilities());
+    }
+
+    @Test
+    void theChattySeerSeesLikeTheSeerAndGossips() {
+        assertEquals("chatty_seer", StandardRoles.CHATTY_SEER.name());
+        assertEquals(Team.VILLAGER, StandardRoles.CHATTY_SEER.baseTeam());
+        assertEquals(2, StandardRoles.CHATTY_SEER.defaultSpeed());
+        assertEquals(List.of(new AbilityGrant(Ability.SEE, UsageLimit.perPhase(1)), AbilityGrant.unlimited(Ability.VOTE),
+                AbilityGrant.passive(Ability.GOSSIP)), StandardRoles.CHATTY_SEER.abilities());
+    }
+
+    @Test
+    void theBodyguardProtectsOncePerDay() {
+        assertEquals("bodyguard", StandardRoles.BODYGUARD.name());
+        assertEquals(Team.VILLAGER, StandardRoles.BODYGUARD.baseTeam());
+        assertEquals(2, StandardRoles.BODYGUARD.defaultSpeed());
+        assertEquals(List.of(new AbilityGrant(Ability.PROTECT, UsageLimit.perPhase(1)),
+                AbilityGrant.unlimited(Ability.VOTE)), StandardRoles.BODYGUARD.abilities());
+    }
+
+    @Test
+    void warwickIsAFastWerewolfWhoSpotsLoners() {
+        assertEquals("warwick", StandardRoles.WARWICK.name());
+        assertEquals(Team.WEREWOLF, StandardRoles.WARWICK.baseTeam());
+        assertEquals(3, StandardRoles.WARWICK.defaultSpeed());
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK), AbilityGrant.unlimited(Ability.SPOT_LONERS),
+                AbilityGrant.unlimited(Ability.VOTE), AbilityGrant.passive(Ability.NIGHT_SPEED)),
+                StandardRoles.WARWICK.abilities());
+    }
+
+    @Test
+    void everyRoleVotesAndEveryWerewolfMarksAndIsFasterAtNight() {
+        for (Role role : StandardRoles.ALL) {
+            assertTrue(role.has(Ability.VOTE), role.name());
+            boolean werewolf = role.baseTeam() == Team.WEREWOLF;
+            assertEquals(werewolf, role.has(Ability.MARK), role.name());
+            assertEquals(werewolf, role.has(Ability.NIGHT_SPEED), role.name());
+        }
     }
 
     @Test
@@ -41,21 +92,23 @@ class StandardRolesTest {
     }
 
     @Test
-    void everyStandardRoleStartsWithASpeedOfTwo() {
+    void everyStandardRoleButWarwickStartsWithASpeedOfTwo() {
         assertEquals(2, StandardRoles.DEFAULT_SPEED);
-        StandardRoles.ALL.forEach(role -> assertEquals(2, role.defaultSpeed(), role.name()));
+        StandardRoles.ALL.stream().filter(role -> role != StandardRoles.WARWICK)
+                .forEach(role -> assertEquals(2, role.defaultSpeed(), role.name()));
     }
 
     @Test
-    void onlyNightSpeedIsPassive() {
-        assertFalse(Ability.MARK.passive());
-        assertFalse(Ability.VOTE.passive());
-        assertTrue(Ability.NIGHT_SPEED.passive());
+    void onlyTheEffectsAppliedByTheGameArePassive() {
+        assertEquals(Set.of(Ability.NIGHT_SPEED, Ability.GOSSIP, Ability.VILLAGE_IDIOT),
+                Arrays.stream(Ability.values()).filter(Ability::passive)
+                        .collect(Collectors.toSet()));
     }
 
     @Test
     void listsEveryStandardRole() {
-        assertEquals(List.of(StandardRoles.VILLAGER, StandardRoles.WEREWOLF, StandardRoles.IDIOT), StandardRoles.ALL);
+        assertEquals(List.of(StandardRoles.VILLAGER, StandardRoles.WEREWOLF, StandardRoles.IDIOT, StandardRoles.SEER,
+                StandardRoles.CHATTY_SEER, StandardRoles.BODYGUARD, StandardRoles.WARWICK), StandardRoles.ALL);
     }
 
     @ParameterizedTest

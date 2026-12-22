@@ -12,7 +12,13 @@ import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
 import com.lgw.core.game.event.UseAbilityEvent;
+import com.lgw.core.game.ability.AbilityContext;
+import com.lgw.core.game.ability.AbilityRules;
+import com.lgw.core.game.ability.ActiveAbility;
+import com.lgw.core.game.ability.PassiveAbility;
+import com.lgw.core.game.ability.VoteAbility;
 import com.lgw.core.map.MapDefinition;
+import com.lgw.core.map.MapNode;
 import com.lgw.core.map.MapState;
 import com.lgw.core.role.Ability;
 import com.lgw.core.role.AbilityGrant;
@@ -43,16 +49,18 @@ import java.util.random.RandomGenerator;
  * taken into account at the next one. Every living player stands on a place of the map; dead
  * players leave the map. A player may move at most {@linkplain Player#speed() speed} times per phase,
  * and at most once every {@link MovementRules#MOVE_COOLDOWN}. Abilities are limited by the
- * {@link com.lgw.core.role.UsageLimit} their role grants them with. During each day but the first,
- * the players able to {@link Ability#VOTE} vote in secret; when the day ends, the votes are revealed
- * and the most voted player is eliminated. During each night the werewolves {@link Ability#MARK}
- * players on their place; when the night ends, the most marked player dies (drawn at random on a
- * tie). The players with {@link Ability#NIGHT_SPEED} gain 1 speed at nightfall and lose it at daybreak.
+ * {@link com.lgw.core.role.UsageLimit} their role grants them with; what each ability does is defined by
+ * its {@link AbilityRules rule}, and the game calls the hooks of the {@link PassiveAbility passive} ones.
+ * During each day but the first, the players able to {@link Ability#VOTE} vote in secret; when the day
+ * ends, the votes are revealed and the most voted player is eliminated (unless a passive ability, such
+ * as {@link Ability#VILLAGE_IDIOT}, saves them). During each night the werewolves {@link Ability#MARK}
+ * players on their place; when the night ends, the most marked player dies (drawn at random on a tie),
+ * unless a living bodyguard {@link Ability#PROTECT protected} them during the day.
  */
 public final class Game {
 
     /** First day with a vote: there is no vote on day 1. */
-    public static final int FIRST_VOTE_DAY = 2;
+    public static final int FIRST_VOTE_DAY = VoteAbility.FIRST_VOTE_DAY;
 
     private final GameSetup setup;
     private final MapState mapState;
@@ -62,6 +70,11 @@ public final class Game {
     private final RandomGenerator random;
     private final DayVote dayVote = new DayVote();
     private final NightMarks nightMarks = new NightMarks();
+    /** Protected player of each bodyguard, for the coming (or current) night. */
+    private final Map<PlayerId, PlayerId> protections = new HashMap<>();
+    /** Last protection of each bodyguard: the day it was made, and the protected player. */
+    private final Map<PlayerId, Map.Entry<Integer, PlayerId>> lastProtections = new HashMap<>();
+    private final AbilityContext context = new Context();
     private Phase phase = Phase.DAY;
     private int day = 1;
     private Team winningTeam;
@@ -194,9 +207,9 @@ public final class Game {
     /**
      * Switches day to night or night to day (a new day starts after each night). When a day ends, its
      * vote is counted first (except on day 1, which has no vote): the result is revealed and the most
-     * voted player is eliminated. When a night ends, the most marked player dies. If a death ends the
-     * game, the next phase does not start. Otherwise the {@link Ability#NIGHT_SPEED} bonus is given at
-     * nightfall and taken back at daybreak.
+     * voted player is eliminated (or saved by a passive ability). When a night ends, the most marked
+     * player dies, unless protected. If a death ends the game, the next phase does not start. Otherwise
+     * the passive abilities are told that the new phase started (e.g. {@link Ability#NIGHT_SPEED}).
      *
      * @return what changed (vote result, deaths, phase change), or nothing if the game is over
      */
@@ -219,21 +232,33 @@ public final class Game {
         if (phase == Phase.DAY) {
             day++;
         }
-        applyNightSpeed();
+        startPhase();
         evaluateEnd();
         updates.add(new GameUpdate.PhaseChanged(phase, day));
         return List.copyOf(updates);
     }
 
     /**
-     * Gives the {@link Ability#NIGHT_SPEED} bonus at nightfall and takes it back at daybreak, to every
-     * player of a role with it (dead or alive, so that the bonus is always taken back as given).
+     * Tells the passive abilities that the new phase started: every player of a role granting one,
+     * dead or alive, revoked or not, so that a temporary effect is always undone as it was done.
      */
-    private void applyNightSpeed() {
-        int delta = phase == Phase.NIGHT ? 1 : -1;
-        players.values().stream()
-                .filter(player -> player.role().has(Ability.NIGHT_SPEED))
-                .forEach(player -> player.changeSpeed(delta));
+    private void startPhase() {
+        for (Player player : players.values()) {
+            for (AbilityGrant grant : player.role().abilities()) {
+                AbilityRules.passive(grant.ability()).ifPresent(passive -> passive.onPhaseStarted(player, phase));
+            }
+        }
+    }
+
+    /**
+     * @return the passive abilities of a player that still apply (not revoked), in role order
+     */
+    private static List<PassiveAbility> activePassives(Player player) {
+        return player.role().abilities().stream()
+                .map(AbilityGrant::ability)
+                .filter(player::hasAbility)
+                .flatMap(ability -> AbilityRules.passive(ability).stream())
+                .toList();
     }
 
     /** Only the ballots of living voters against living players count. */
@@ -243,17 +268,39 @@ public final class Game {
         Optional<PlayerId> eliminated = DayVote.mostVoted(votes);
         List<GameUpdate> updates = new ArrayList<>();
         updates.add(new GameUpdate.VoteResult(day, votes, eliminated.orElse(null)));
-        eliminated.ifPresent(player -> updates.add(die(players.get(player), null, DeathCause.VOTE)));
+        eliminated.ifPresent(playerId -> updates.addAll(eliminate(players.get(playerId))));
         return updates;
     }
 
-    /** Only the marks of living markers on living players count. */
+    /** The first passive ability that saves the player wins; otherwise the player dies. */
+    private List<GameUpdate> eliminate(Player player) {
+        for (PassiveAbility passive : activePassives(player)) {
+            Optional<List<GameUpdate>> instead = passive.onVotedOut(player);
+            if (instead.isPresent()) {
+                return instead.get();
+            }
+        }
+        return List.of(die(player, null, DeathCause.VOTE));
+    }
+
+    /**
+     * Only the marks of living markers on living players count. The victim survives if a living
+     * bodyguard protects them. Marks and protections are then cleared.
+     */
     private List<GameUpdate> closeMarks() {
         Map<PlayerId, List<PlayerId>> marks = marks();
+        Optional<PlayerId> victim = NightMarks.mostMarked(marks, random);
+        boolean saved = victim.isPresent() && isProtected(victim.get());
         nightMarks.clear();
-        return NightMarks.mostMarked(marks, random)
-                .<List<GameUpdate>>map(victim -> List.of(die(players.get(victim), null, DeathCause.WEREWOLVES)))
+        protections.clear();
+        return victim.filter(unused -> !saved)
+                .<List<GameUpdate>>map(player -> List.of(die(players.get(player), null, DeathCause.WEREWOLVES)))
                 .orElse(List.of());
+    }
+
+    private boolean isProtected(PlayerId playerId) {
+        return protections.entrySet().stream()
+                .anyMatch(protection -> protection.getValue().equals(playerId) && isAlive(protection.getKey()));
     }
 
     private boolean isAlive(PlayerId playerId) {
@@ -337,86 +384,87 @@ public final class Game {
         if (!user.isAlive()) {
             return EventOutcome.rejected("player " + use.user() + " is dead");
         }
-        Optional<AbilityGrant> grant = user.role().grant(use.ability());
+        Ability ability = use.ability();
+        Optional<AbilityGrant> grant = user.role().grant(ability);
         if (grant.isEmpty()) {
-            return EventOutcome.rejected("role " + user.role().name() + " cannot use " + use.ability());
+            return EventOutcome.rejected("role " + user.role().name() + " cannot use " + ability);
         }
-        if (use.ability().passive()) {
-            return EventOutcome.rejected(use.ability() + " is passive and cannot be used");
+        Optional<ActiveAbility> rule = AbilityRules.active(ability);
+        if (rule.isEmpty()) {
+            return EventOutcome.rejected(ability + " is passive and cannot be used");
+        }
+        if (user.isRevoked(ability)) {
+            return EventOutcome.rejected("player " + user.id() + " can no longer use " + ability);
         }
         GameTime now = time();
-        if (!grant.get().limit().allows(user.usesOf(use.ability()), now)) {
-            return EventOutcome.rejected(use.ability() + " already used (limit: "
-                    + grant.get().limit().description() + ")");
+        if (!grant.get().limit().allows(user.usesOf(ability), now)) {
+            return EventOutcome.rejected(ability + " already used (limit: " + grant.get().limit().description() + ")");
         }
-        EventOutcome outcome = switch (use.ability()) {
-            case MARK -> mark(user, use.target());
-            case VOTE -> vote(user, use.target());
-            case NIGHT_SPEED -> throw new IllegalStateException("passive ability " + use.ability() + " was used");
-        };
-        if (outcome.accepted()) {
-            user.recordUse(use.ability(), now);
+        EventOutcome outcome = rule.get().use(context, user, use.target());
+        if (!outcome.accepted()) {
+            return outcome;
         }
-        return outcome;
+        user.recordUse(ability, now);
+        List<GameUpdate> updates = new ArrayList<>(outcome.updates());
+        for (PassiveAbility passive : activePassives(user)) {
+            outcome.updates().forEach(update -> updates.addAll(passive.afterUse(user, update)));
+        }
+        return new EventOutcome(true, null, updates);
     }
 
-    /**
-     * {@link Ability#MARK}: during the night, a living player on the same place, at most once by each
-     * marker. The mark stays if the target moves away afterwards.
-     */
-    private EventOutcome mark(Player marker, PlayerId targetId) {
-        if (phase != Phase.NIGHT) {
-            return EventOutcome.rejected(Ability.MARK + " can only be used during the night");
-        }
-        if (targetId == null) {
-            return EventOutcome.rejected(Ability.MARK + " needs a target");
-        }
-        Player target = players.get(targetId);
-        if (target == null) {
-            return EventOutcome.rejected("unknown player: " + targetId);
-        }
-        if (target == marker) {
-            return EventOutcome.rejected("a player cannot target themselves");
-        }
-        if (!target.isAlive()) {
-            return EventOutcome.rejected("player " + targetId + " is already dead");
-        }
-        String place = mapState.positionOf(marker.id()).orElseThrow();
-        if (!place.equals(mapState.positionOf(targetId).orElseThrow())) {
-            return EventOutcome.rejected("player " + targetId + " is not on the same place");
-        }
-        if (!nightMarks.mark(marker.id(), targetId)) {
-            return EventOutcome.rejected("player " + targetId + " is already marked by " + marker.id());
-        }
-        return EventOutcome.applied(new GameUpdate.PlayerMarked(marker.id(), targetId));
-    }
+    /** The view of this game given to the abilities. */
+    private final class Context implements AbilityContext {
 
-    /**
-     * {@link Ability#VOTE}: during the day (except the first one), against another living player,
-     * wherever they stand. The ballot stays secret until the end of the day; voting again replaces it.
-     */
-    private EventOutcome vote(Player voter, PlayerId targetId) {
-        if (phase != Phase.DAY) {
-            return EventOutcome.rejected(Ability.VOTE + " can only be used during the day");
+        @Override
+        public Phase phase() {
+            return phase;
         }
-        if (day < FIRST_VOTE_DAY) {
-            return EventOutcome.rejected("there is no " + Ability.VOTE + " on the first day");
+
+        @Override
+        public int day() {
+            return day;
         }
-        if (targetId == null) {
-            return EventOutcome.rejected(Ability.VOTE + " needs a target");
+
+        @Override
+        public Optional<Player> player(PlayerId playerId) {
+            return Game.this.player(playerId);
         }
-        Player target = players.get(targetId);
-        if (target == null) {
-            return EventOutcome.rejected("unknown player: " + targetId);
+
+        @Override
+        public Optional<String> positionOf(PlayerId playerId) {
+            return mapState.positionOf(playerId);
         }
-        if (target == voter) {
-            return EventOutcome.rejected("a player cannot target themselves");
+
+        @Override
+        public List<String> placesWithOccupancy(int occupancy) {
+            return mapState.graph().nodes().stream()
+                    .map(MapNode::name)
+                    .filter(place -> mapState.occupancy(place) == occupancy)
+                    .toList();
         }
-        if (!target.isAlive()) {
-            return EventOutcome.rejected("player " + targetId + " is already dead");
+
+        @Override
+        public void castVote(PlayerId voter, PlayerId target) {
+            dayVote.cast(voter, target);
         }
-        dayVote.cast(voter.id(), targetId);
-        return EventOutcome.applied(new GameUpdate.VoteCast(voter.id()));
+
+        @Override
+        public boolean mark(PlayerId marker, PlayerId target) {
+            return nightMarks.mark(marker, target);
+        }
+
+        @Override
+        public void protect(PlayerId protector, PlayerId target) {
+            protections.put(Objects.requireNonNull(protector, "protector"), Objects.requireNonNull(target, "target"));
+            lastProtections.put(protector, Map.entry(day, target));
+        }
+
+        @Override
+        public Optional<PlayerId> protectedTheDayBefore(PlayerId protector) {
+            return Optional.ofNullable(lastProtections.get(protector))
+                    .filter(last -> last.getKey() == day - 1)
+                    .map(Map.Entry::getValue);
+        }
     }
 
     private GameUpdate die(Player victim, PlayerId killer, DeathCause cause) {

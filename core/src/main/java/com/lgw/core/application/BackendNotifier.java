@@ -13,7 +13,12 @@ import com.lgw.core.protocol.GameEndedMessage;
 import com.lgw.core.protocol.MarksMessage;
 import com.lgw.core.protocol.PhaseChangedMessage;
 import com.lgw.core.protocol.PlayerKilledMessage;
+import com.lgw.core.protocol.IdiotRevealedMessage;
+import com.lgw.core.protocol.LonersSpottedMessage;
 import com.lgw.core.protocol.PlayerMarkedMessage;
+import com.lgw.core.protocol.PlayerProtectedMessage;
+import com.lgw.core.protocol.RoleAnnouncedMessage;
+import com.lgw.core.protocol.RoleSeenMessage;
 import com.lgw.core.protocol.PlayerMovedMessage;
 import com.lgw.core.protocol.VoteCastMessage;
 import com.lgw.core.protocol.VoteResultMessage;
@@ -73,6 +78,15 @@ public final class BackendNotifier implements GameListener {
                         new PlayerMarkedMessage(gameId.value(), marked.marker().value(), marked.target().value());
                 case GameUpdate.VoteCast cast -> new VoteCastMessage(gameId.value(), cast.voter().value());
                 case GameUpdate.VoteResult result -> voteResult(gameId, result);
+                case GameUpdate.RoleSeen seen -> new RoleSeenMessage(gameId.value(), seen.seer().value(),
+                        seen.target().value(), seen.role());
+                case GameUpdate.RoleAnnounced announced -> new RoleAnnouncedMessage(gameId.value(), announced.role());
+                case GameUpdate.PlayerProtected protection -> new PlayerProtectedMessage(gameId.value(),
+                        protection.protector().value(), protection.target().value());
+                case GameUpdate.IdiotRevealed revealed ->
+                        new IdiotRevealedMessage(gameId.value(), revealed.player().value());
+                case GameUpdate.LonersSpotted spotted ->
+                        new LonersSpottedMessage(gameId.value(), spotted.player().value(), spotted.places());
             });
         }
     }
