@@ -340,4 +340,33 @@ describe('MapBoard', () => {
     await board.find('[data-test="token-assassinate"]').trigger('click')
     expect(board.emitted('assassinate')).toEqual([['bob']])
   })
+  it('opens the menu of a corpse on hover, closes it when the mouse leaves, and keeps it once clicked', async () => {
+    vi.useFakeTimers()
+    try {
+      const withCorpse: Game = {
+        ...game,
+        players: [...game.players, { id: 'carol', name: 'Carol', role: null, team: null, alive: false, position: null }],
+        corpses: [{ playerId: 'carol', place: 'barn' }],
+      }
+      const board = mountBoard({ game: withCorpse })
+      const corpse = board.find('[data-corpse="carol"]')
+
+      await corpse.trigger('mouseenter')
+      expect(board.find('[data-test="corpse-menu"]').text()).toContain('Corps de Carol')
+      expect(board.find('[data-test="corpse-report"]').exists()).toBe(true)
+      await corpse.trigger('mouseleave')
+      await vi.advanceTimersByTimeAsync(500)
+      expect(board.find('[data-test="corpse-menu"]').exists()).toBe(false)
+
+      await corpse.trigger('mouseenter')
+      await corpse.trigger('click')
+      expect(board.find('[data-test="corpse-menu"]').attributes('data-pinned')).toBe('true')
+      await corpse.trigger('mouseleave')
+      await vi.advanceTimersByTimeAsync(500)
+      expect(board.find('[data-test="corpse-menu"]').exists()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
 })

@@ -53,7 +53,8 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    everyone. Hover a token to see the player's name.
    The **role panel** shows your role ("Simple Villageois" and "Loup-Garou Simple" are the roles without power;
    "Villageois" and "Loup-Garou" are the sides), the side you win with and what the role does; for a werewolf, a red
-   line "Camp des loups : …" lists the pack. Then one block per action you can take: a title with the name of the
+   line "Camp des loups : …" lists the pack (the backend only tells a werewolf the side of the others, not their
+   exact role). A square frame in the top right corner, next to the name, will hold the picture of the role. Then one block per action you can take: a title with the name of the
    action ("🛡️ Protéger · jour 2") and only what is needed to use it (whom to choose, what is still possible, what
    was done). The flair of Warwick (on the map), the vote (in the log) and your place (on the map) are not there.
    Where the viewer knows a player's side but not the exact role, the list and the map show the side.
@@ -95,7 +96,8 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    victim still looks alive (the backend hides it), only the victim, the werewolves or the assassin, and whoever
    found the corpse know. The werewolves' victim leaves a corpse where they died, for one day, that only the
    players of that place see: a 💀 on the rim of the place on the map, "💀 corps à …, pas encore signalé" in the
-   list, and the "Corps sur ton lieu" panel. Anyone there may "📢 Signaler" it (corpse menu on the map, the panel
+   list, and the "Corps sur ton lieu" panel. Hovering the 💀 opens its menu, like the card of a player (a click
+   locks it). Anyone there may "📢 Signaler" it (corpse menu on the map, the panel
    or the list; two clicks outside the map): the death is announced to everybody, with the role, and the corpse
    is taken away. A corpse takes no room on its place.
 

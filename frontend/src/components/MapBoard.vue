@@ -15,8 +15,8 @@
 // pulsing ring and a "seul" badge, even on the places where he does not see who it is.
 //
 // The corpses the viewer found (those of their place, not reported yet) lie on the rim of the place, bottom left: a
-// skull per dead player. Clicking one opens its menu: "Signaler" announces the death to everybody, and the witch may
-// "Ressusciter" the player instead.
+// skull per dead player. Hovering one opens its menu, like the card of a player (clicking locks it): "Signaler"
+// announces the death to everybody, and the witch may "Ressusciter" the player instead.
 //
 // A place next to the viewer's that is full (the backend says it, without saying who is there) has a red border and
 // "plein": nobody can go there.
@@ -256,27 +256,54 @@ const corpseMarks = computed<CorpseMark[]>(() =>
   ),
 )
 
-/** The corpse whose menu is open. */
+/** The corpse whose menu is open, and whether a click locked it (it then stays open until a click elsewhere). */
 const openCorpseId = ref<string | null>(null)
+const corpsePinned = ref(false)
+let corpseHideTimer: ReturnType<typeof setTimeout> | undefined
 const openCorpse = computed(() => corpseMarks.value.find((c) => c.playerId === openCorpseId.value) ?? null)
 const corpseCard = ref<HTMLElement | null>(null)
 
 /** Whether the viewer can do something with the corpse now. */
 const usable = (corpse: CorpseMark) => corpse.reportable || corpse.resurrectable
 
+function openCorpseMenu(corpse: CorpseMark) {
+  clearTimeout(corpseHideTimer)
+  if (openCorpseId.value !== corpse.playerId) corpsePinned.value = false
+  openCorpseId.value = corpse.playerId
+}
+
+function closeCorpseMenu() {
+  clearTimeout(corpseHideTimer)
+  openCorpseId.value = null
+  corpsePinned.value = false
+}
+
+/** The mouse left the corpse or its menu: the menu closes soon, unless locked or the mouse comes back onto it. */
+function leaveCorpse() {
+  if (corpsePinned.value) return
+  clearTimeout(corpseHideTimer)
+  corpseHideTimer = setTimeout(closeCorpseMenu, HIDE_DELAY_MS)
+}
+
+function stayOnCorpse() {
+  clearTimeout(corpseHideTimer)
+}
+
+/** A click on the corpse locks its menu, or unlocks it. */
 function onCorpseClick(corpse: CorpseMark) {
-  if (!usable(corpse)) return
-  openCorpseId.value = openCorpseId.value === corpse.playerId ? null : corpse.playerId
+  const wasPinned = corpsePinned.value && openCorpseId.value === corpse.playerId
+  openCorpseMenu(corpse)
+  corpsePinned.value = !wasPinned
 }
 
 function onCorpseAction(action: 'report' | 'resurrect', corpse: CorpseMark) {
-  openCorpseId.value = null
+  closeCorpseMenu()
   if (action === 'report') emit('report', corpse.playerId)
   else emit('resurrect', corpse.playerId)
 }
 
 function corpseTitle(corpse: CorpseMark): string {
-  return usable(corpse) ? `Corps de ${corpse.name} · cliquer pour agir` : `Corps de ${corpse.name}`
+  return `Corps de ${corpse.name}`
 }
 
 const corpseCardStyle = computed(() => {
@@ -287,7 +314,7 @@ const corpseCardStyle = computed(() => {
 
 // The menu of a corpse that is gone (reported, brought back, or out of sight) closes.
 watch(openCorpse, (corpse) => {
-  if (!corpse && openCorpseId.value) openCorpseId.value = null
+  if (!corpse && openCorpseId.value) closeCorpseMenu()
 })
 
 // --- Card of the hovered player ---
@@ -371,7 +398,7 @@ function onDocumentPointerDown(event: PointerEvent) {
   const target = event.target as Element | null
   // A click elsewhere closes the menu of a corpse.
   if (openCorpseId.value && !corpseCard.value?.contains(target) && !target?.closest?.('[data-corpse]')) {
-    openCorpseId.value = null
+    closeCorpseMenu()
   }
   if (!pinned.value) return
   if (card.value?.contains(target)) return
@@ -382,6 +409,7 @@ onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown))
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown)
   clearTimeout(hideTimer)
+  clearTimeout(corpseHideTimer)
 })
 
 /** Above the token, or below it near the top of the map. */
@@ -546,7 +574,9 @@ function onPlaceClick(place: Place) {
         :key="`corpse-${corpse.playerId}`"
         :data-corpse="corpse.playerId"
         :data-usable="usable(corpse)"
-        :class="usable(corpse) && !busy ? 'cursor-pointer' : 'cursor-default'"
+        class="cursor-pointer"
+        @mouseenter="openCorpseMenu(corpse)"
+        @mouseleave="leaveCorpse"
         @click.stop="onCorpseClick(corpse)"
       >
         <title>{{ corpseTitle(corpse) }}</title>
@@ -632,12 +662,17 @@ function onPlaceClick(place: Place) {
       role="dialog"
       :aria-label="`Corps de ${openCorpse.name}`"
       data-test="corpse-menu"
-      class="absolute z-20 -translate-x-1/2 rounded-xl border border-violet-400/60 bg-night-950/95 px-3 py-2 text-sm shadow-lg shadow-black/40 backdrop-blur"
+      class="absolute z-20 -translate-x-1/2 rounded-xl border bg-night-950/95 px-3 py-2 text-sm shadow-lg shadow-black/40 backdrop-blur"
+      :class="corpsePinned ? 'border-moon-400' : 'border-violet-400/60'"
       :style="corpseCardStyle"
+      :data-pinned="corpsePinned"
+      @mouseenter="stayOnCorpse"
+      @mouseleave="leaveCorpse"
+      @click="corpsePinned = true"
     >
       <p class="whitespace-nowrap font-semibold text-slate-100">💀 Corps de {{ openCorpse.name }}</p>
       <p class="mt-0.5 whitespace-nowrap text-xs text-slate-400">Personne n'a encore signalé sa mort.</p>
-      <div class="mt-2 flex gap-2">
+      <div v-if="usable(openCorpse)" class="mt-2 flex gap-2">
         <button
           v-if="openCorpse.reportable"
           class="btn-ghost whitespace-nowrap px-3 py-1 text-xs"
