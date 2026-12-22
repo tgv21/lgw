@@ -24,6 +24,7 @@ import {
   seesPlace,
   teamColor,
   teamLabel,
+  knownRoleLabel,
 } from './game'
 
 const MAP: GameMap = {
@@ -271,13 +272,18 @@ describe('labels', () => {
   })
 
   it('names teams and initials', () => {
-    expect(teamLabel('WEREWOLF')).toBe('Loup-garou')
-    expect(teamLabel('WEREWOLF', true)).toBe('Loups-garous')
+    expect(teamLabel('WEREWOLF')).toBe('Loup-Garou')
+    expect(teamLabel('WEREWOLF', true)).toBe('Loups-Garous')
     expect(teamLabel('WITCH')).toBe('WITCH')
     expect(teamColor('WEREWOLF')).toBe('text-blood-400')
     expect(teamColor(null)).toBe('')
-    expect(roleLabel('werewolf')).toBe('Loup-garou')
-    expect(roleLabel('villager', true)).toBe('Villageois')
+    expect(roleLabel('werewolf')).toBe('Loup-Garou Simple')
+    expect(roleLabel('villager', true)).toBe('Simples Villageois')
+    expect(roleLabel('villager')).toBe('Simple Villageois')
+    // The side only, when the role is hidden.
+    expect(knownRoleLabel({ role: null, team: 'WEREWOLF' })).toBe('Loup-Garou')
+    expect(knownRoleLabel({ role: 'warwick', team: 'WEREWOLF' })).toBe('Warwick')
+    expect(knownRoleLabel({ role: null, team: null })).toBeNull()
     expect(roleLabel('hunter')).toBe('hunter')
     expect(roleLabel('witch')).toBe('Sorcière')
     expect(roleLabel('chatty_seer')).toBe('Voyante bavarde')

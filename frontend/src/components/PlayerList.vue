@@ -21,9 +21,9 @@ import {
   deathLabel,
   findPlayer,
   isHidden,
+  knownRoleLabel,
   protectionOf,
   roleColor,
-  roleLabel,
   type MarksByTarget,
   VOTE,
 } from '../lib/game'
@@ -105,7 +105,7 @@ function markedBy(player: Player): string | null {
           <span v-if="player.id === meId" class="font-normal text-moon-400">(toi)</span>
         </p>
         <p class="text-xs text-slate-400">
-          <span v-if="player.role" :class="roleColor(player.role, player.team)">{{ roleLabel(player.role) }}</span>
+          <span v-if="knownRoleLabel(player)" :class="roleColor(player.role, player.team)">{{ knownRoleLabel(player) }}</span>
           <span v-else class="italic">Rôle inconnu</span>
           ·
           <span v-if="isHidden(player)" class="italic">lieu inconnu</span>

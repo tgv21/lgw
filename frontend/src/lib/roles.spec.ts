@@ -117,7 +117,7 @@ describe('village idiot and chatty seer in the log', () => {
 
   it('announces the role seen by a chatty seer, without the player', () => {
     const line = describeLogEntry(game(), { at, type: 'ROLE_ANNOUNCED', phase: 'DAY', day: 1, role: 'werewolf' })
-    expect(line.text).toBe("La voyante bavarde a vu un joueur : Loup-garou. Elle ne dit pas de qui il s'agit.")
+    expect(line.text).toBe("La voyante bavarde a vu un joueur : Loup-Garou Simple. Elle ne dit pas de qui il s'agit.")
     expect(isAnnouncement({ at, type: 'ROLE_ANNOUNCED', phase: 'DAY', day: 1, role: 'werewolf' })).toBe(true)
   })
 })
@@ -232,7 +232,7 @@ describe('corpses, resurrection and solo win in the log', () => {
     const reported = { at: '', type: 'PLAYER_DIED' as const, phase: 'DAY' as const, day: 2, playerId: 'dan', cause: 'WEREWOLVES' as const, role: 'villager', reporterId: 'ali' }
     const line = describeLogEntry(g, reported)
     expect(line.title).toBe('Ali a signalé le corps de Dan')
-    expect(line.detail).toBe('Mort : dévoré par les loups-garous. Son rôle était : Villageois.')
+    expect(line.detail).toBe('Mort : dévoré par les loups-garous. Son rôle était : Simple Villageois.')
     expect(describeLogEntry(g, reported, 'ali').title).toBe('Tu as signalé le corps de Dan')
     expect(line.secret).toBeUndefined()
   })
@@ -265,5 +265,15 @@ describe('reports, full places and revisions', () => {
     expect(isNewer(game({ revision: 5 }), game({ revision: 4 }))).toBe(false)
     expect(isNewer(game({ revision: 5 }), game({ revision: 5 }))).toBe(true)
     expect(isNewer(game({ revision: 5 }), game({ id: 'g2', revision: 1 }))).toBe(true)
+  })
+})
+
+describe('opening of the vote', () => {
+  it('is announced in the log, with a notification', () => {
+    const entry = { at: '', type: 'VOTE_STARTED' as const, phase: 'DAY' as const, day: 2 }
+    const line = describeLogEntry(game(), entry)
+    expect(line.title).toBe('Le vote est ouvert')
+    expect(line.tone).toBe('vote')
+    expect(isAnnouncement(entry)).toBe(true)
   })
 })

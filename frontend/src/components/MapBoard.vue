@@ -34,6 +34,7 @@ import {
   corpsesOn,
   canVote,
   initials,
+  knownRoleLabel,
   type MarksByTarget,
   neighbours,
   occupants,
@@ -41,7 +42,6 @@ import {
   roleColor,
   lonelyPlaces,
   protectionOf,
-  roleLabel,
   seesPlace,
   type MoveCheck,
 } from '../lib/game'
@@ -678,8 +678,8 @@ function onPlaceClick(place: Place) {
         {{ hovered.player.name || hovered.player.id }}
         <span v-if="hovered.isMe" class="font-normal text-moon-400">(toi)</span>
       </p>
-      <p v-if="hovered.player.role || hovered.myVote || hovered.player.voted || hovered.marked" class="mt-0.5 space-x-1 whitespace-nowrap text-xs text-slate-400">
-        <span v-if="hovered.player.role" :class="roleColor(hovered.player.role, hovered.player.team)">{{ roleLabel(hovered.player.role) }}</span>
+      <p v-if="knownRoleLabel(hovered.player) || hovered.myVote || hovered.player.voted || hovered.marked" class="mt-0.5 space-x-1 whitespace-nowrap text-xs text-slate-400">
+        <span v-if="knownRoleLabel(hovered.player)" :class="roleColor(hovered.player.role, hovered.player.team)">{{ knownRoleLabel(hovered.player) }}</span>
         <span v-if="game.status === 'RUNNING' && game.phase === 'DAY' && hovered.player.voted">· a voté</span>
         <span v-if="hovered.myVote" class="text-moon-300">· 🗳️ ton vote</span>
         <span v-if="markedBy(hovered.player)" class="text-blood-400">· 🐺 {{ markedBy(hovered.player) }}</span>

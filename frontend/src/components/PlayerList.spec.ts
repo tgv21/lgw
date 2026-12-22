@@ -21,7 +21,7 @@ describe('PlayerList', () => {
   it('shows the known roles and the dead', () => {
     const list = mount(PlayerList, { props: { game, meId: 'alice' } })
 
-    expect(list.find('[data-player="alice"]').text()).toContain('Loup-garou')
+    expect(list.find('[data-player="alice"]').text()).toContain('Loup-Garou Simple')
     expect(list.find('[data-player="alice"]').text()).toContain('(toi)')
     expect(list.find('[data-player="bob"]').text()).toContain('Rôle inconnu')
     expect(list.find('[data-player="carol"]').text()).toContain('mort')

@@ -135,8 +135,8 @@ describe('LobbyView', () => {
     vi.mocked(api.updateLobby).mockResolvedValue(lobby({ customRoles: true, roles: { villager: 2, werewolf: 1 } }))
     const { view } = await mountAs('alice')
 
-    expect(view.text()).toContain('Loups-garous')
-    await view.find('button[aria-label="Un Villageois de plus"]').trigger('click')
+    expect(view.text()).toContain('Loups-Garous Simples')
+    await view.find('button[aria-label="Un Simple Villageois de plus"]').trigger('click')
     await flushPromises()
 
     expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: { villager: 2, werewolf: 1 }, phaseDurationSeconds: 120, compositionVisible: true })

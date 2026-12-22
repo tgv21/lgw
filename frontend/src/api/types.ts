@@ -189,6 +189,7 @@ export type GameLogType =
   | 'GAME_STARTED'
   | 'PHASE_CHANGED'
   | 'PLAYER_DIED'
+  | 'VOTE_STARTED'
   | 'VOTE_RESULT'
   | 'ROLE_ANNOUNCED'
   | 'IDIOT_REVEALED'

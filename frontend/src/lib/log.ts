@@ -114,6 +114,9 @@ function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: str
           return line('☠️', 'death', `${who} trouvé la mort`, role)
       }
     }
+    case 'VOTE_STARTED':
+      return line('🗳️', 'vote', 'Le vote est ouvert',
+        'Vote contre un joueur depuis la liste ou la carte : le plus voté est éliminé au crépuscule.')
     case 'VOTE_RESULT': {
       // How many votes each player got is not told: only the outcome.
       const title = `Vote du jour ${entry.day}`
@@ -187,7 +190,7 @@ export function logSections(log: GameLogEntry[] | null | undefined): LogSection[
 }
 
 /**
- * Whether an entry is worth a notification when it arrives: deaths, a vote without elimination (the death of the
+ * Whether an entry is worth a notification when it arrives: the opening of the vote, deaths, a vote without elimination (the death of the
  * eliminated player, or the revelation of the idiot, tells it), the role seen by a chatty seer, a player brought
  * back to life, the end. The phases
  * already show on the screen.
@@ -198,6 +201,7 @@ export function isAnnouncement(entry: GameLogEntry): boolean {
     case 'ROLE_ANNOUNCED':
     case 'IDIOT_REVEALED':
     case 'PLAYER_REVIVED':
+    case 'VOTE_STARTED':
     case 'GAME_ENDED':
     case 'GAME_INTERRUPTED':
       return true

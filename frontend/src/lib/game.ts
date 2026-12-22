@@ -37,7 +37,7 @@ export interface TeamInfo {
 
 export const TEAMS: Record<string, TeamInfo> = {
   VILLAGER: { label: 'Villageois', plural: 'Villageois', color: 'text-moon-300' },
-  WEREWOLF: { label: 'Loup-garou', plural: 'Loups-garous', color: 'text-blood-400' },
+  WEREWOLF: { label: 'Loup-Garou', plural: 'Loups-Garous', color: 'text-blood-400' },
   /** Not a real team: every solo player plays alone, and wins alone. */
   SOLO: { label: 'Solitaire', plural: 'Solitaires', color: 'text-violet-300' },
 }
@@ -67,8 +67,9 @@ export interface RoleInfo {
 
 /** French names of the roles of the core; an unknown role keeps its name. */
 export const ROLES: Record<string, RoleInfo> = {
-  villager: { label: 'Villageois', plural: 'Villageois', team: 'VILLAGER' },
-  werewolf: { label: 'Loup-garou', plural: 'Loups-garous', team: 'WEREWOLF' },
+  // The roles without power; "Loup-Garou" and "Villageois" are the sides.
+  villager: { label: 'Simple Villageois', plural: 'Simples Villageois', team: 'VILLAGER' },
+  werewolf: { label: 'Loup-Garou Simple', plural: 'Loups-Garous Simples', team: 'WEREWOLF' },
   idiot: { label: 'Idiot du village', plural: 'Idiots du village', team: 'VILLAGER' },
   seer: { label: 'Voyante', plural: 'Voyantes', team: 'VILLAGER' },
   chatty_seer: { label: 'Voyante bavarde', plural: 'Voyantes bavardes', team: 'VILLAGER' },
@@ -76,6 +77,16 @@ export const ROLES: Record<string, RoleInfo> = {
   warwick: { label: 'Warwick', plural: 'Warwicks', team: 'WEREWOLF' },
   assassin: { label: 'Assassin', plural: 'Assassins', team: 'SOLO' },
   witch: { label: 'Sorcière', plural: 'Sorcières', team: 'VILLAGER' },
+}
+
+/**
+ * What the viewer knows of a player's role: the role itself, or only their side when the role is hidden but not the
+ * side ("Loup-Garou"); `null` when they know neither.
+ */
+export function knownRoleLabel(player: Pick<Player, 'role' | 'team'> | null | undefined): string | null {
+  if (player?.role) return roleLabel(player.role)
+  if (player?.team) return teamLabel(player.team)
+  return null
 }
 
 export function roleLabel(role: string | null | undefined, plural = false): string {
