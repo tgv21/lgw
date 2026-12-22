@@ -5,9 +5,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -40,6 +42,10 @@ final class Game {
     private final Duration phaseDuration;
     /** Whether the players see the roles still in play while the game runs (a setting of the backend only). */
     private final boolean compositionVisible;
+    /** The announcements of the narrator, oldest first. */
+    private final List<GameView.LogEntry> log = new ArrayList<>();
+    /** Players killed because they left the game: their admin kill is sent, its answer not received yet. */
+    private final Set<String> leaving = new HashSet<>();
 
     private GameMap map;
     private GameStatus status = GameStatus.RUNNING;
@@ -87,6 +93,7 @@ final class Game {
                 positions.put(player, start.positions().get(player));
             }
         });
+        log.add(GameView.LogEntry.of(createdAt, GameView.LogEntry.GAME_STARTED, phase, day));
     }
 
     /**
@@ -146,12 +153,37 @@ final class Game {
     }
 
     /**
-     * The player dies and leaves the map.
+     * The player leaves the game (they joined another lobby): the admin kill about to be sent to the core is their
+     * departure ({@link GameView#LEFT}).
+     *
+     * @return whether they were a living player of the running game
+     */
+    synchronized boolean leave(String player) {
+        if (status != GameStatus.RUNNING || !Boolean.TRUE.equals(alive.get(player))) {
+            return false;
+        }
+        leaving.add(player);
+        return true;
+    }
+
+    /** The departure of the player did not go through (the core refused or did not answer the kill). */
+    synchronized void cancelLeave(String player) {
+        leaving.remove(player);
+    }
+
+    /**
+     * The player dies and leaves the map. An admin kill of a player who is leaving ({@link #leave}) is their
+     * departure: cause {@link GameView#LEFT}.
      *
      * @param killer the player whose ability killed them, {@code null} for an administration kill or a vote
      * @param cause  why the player died ({@code ADMIN}, {@code WEREWOLVES}, {@code VOTE}), {@code null} if unknown
+     * @param at     when the backend learnt it
      */
-    synchronized void kill(String player, String killer, String cause) {
+    synchronized void kill(String player, String killer, String cause, Instant at) {
+        boolean wasAlive = Boolean.TRUE.equals(alive.get(player));
+        if ((cause == null || "ADMIN".equals(cause)) && killer == null && leaving.remove(player)) {
+            cause = GameView.LEFT;
+        }
         alive.replace(player, false);
         positions.remove(player);
         if (killer != null) {
@@ -162,6 +194,10 @@ final class Game {
         }
         // The core drops the vote of a player who dies during the day.
         votes.remove(player);
+        if (wasAlive) {
+            // Every death announces the role of the dead player.
+            log.add(GameView.LogEntry.death(at, phase, day, player, cause, roles.get(player), teams.get(player)));
+        }
     }
 
     /**
@@ -174,10 +210,11 @@ final class Game {
     }
 
     /** The day is over: its votes are revealed, and the next day starts without votes. */
-    synchronized void endVote(int day, Map<String, Integer> counts, String eliminated) {
-        voteResults.add(new GameView.VoteResultView(day,
-                Collections.unmodifiableMap(new LinkedHashMap<>(counts)), eliminated));
+    synchronized void endVote(int day, Map<String, Integer> counts, String eliminated, Instant at) {
+        Map<String, Integer> copy = Collections.unmodifiableMap(new LinkedHashMap<>(counts == null ? Map.of() : counts));
+        voteResults.add(new GameView.VoteResultView(day, copy, eliminated));
         votes.clear();
+        log.add(GameView.LogEntry.vote(at, phase, day, copy, eliminated));
     }
 
     synchronized void move(String player, String to) {
@@ -193,18 +230,21 @@ final class Game {
         this.phaseStartedAt = at;
         // Votes only last a day (VOTE_RESULT already cleared them, unless it was lost).
         votes.clear();
+        log.add(GameView.LogEntry.of(at, GameView.LogEntry.PHASE_CHANGED, phase, day));
     }
 
-    synchronized void end(String winningTeam, List<String> winners) {
+    synchronized void end(String winningTeam, List<String> winners, Instant at) {
         status = GameStatus.ENDED;
         this.winningTeam = winningTeam;
         this.winners = winners == null ? List.of() : List.copyOf(winners);
+        log.add(GameView.LogEntry.end(at, phase, day, winningTeam, this.winners));
     }
 
-    synchronized void interrupt(String reason) {
+    synchronized void interrupt(String reason, Instant at) {
         if (status == GameStatus.RUNNING) {
             status = GameStatus.INTERRUPTED;
             interruptionReason = reason;
+            log.add(GameView.LogEntry.interruption(at, phase, day, reason));
         }
     }
 
@@ -221,7 +261,7 @@ final class Game {
         return new GameView(id, status, mapName, phase, day,
                 phaseDuration == null ? 0 : phaseDuration.toSeconds(), phaseEndsAt,
                 List.copyOf(players), List.copyOf(voteResults), compositionVisible, rolesInPlay(), winningTeam,
-                winners, interruptionReason, createdBy, createdAt);
+                winners, interruptionReason, createdBy, createdAt, List.copyOf(log));
     }
 
     /** Number of living players of each role, the roles sorted by name (a role nobody alive has is left out). */

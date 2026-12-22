@@ -2,6 +2,7 @@ package com.lgw.backend.lobby;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.lgw.backend.auth.DiscordUser;
 import com.lgw.backend.core.CoreEventListener;
@@ -114,6 +115,8 @@ class LobbyServiceTest {
                 yield List.of(new CoreEvent.GameCreated(create.gameId(), create.map(), roleOf, teamOf, positions,
                         "DAY", 1, create.phaseDurationSeconds()));
             }
+            case CoreCommand.KillPlayer kill ->
+                    List.of(new CoreEvent.PlayerKilled(kill.gameId(), kill.target(), null, "ADMIN"));
             default -> core.answerMapQuery(command);
         };
     }
@@ -545,6 +548,64 @@ class LobbyServiceTest {
         lobbies.start("l1", ALICE);
 
         assertThat(lobbies.list()).extracting(LobbyView::status).containsExactly(LobbyStatus.STARTED);
+    }
+
+    // --- Leaving a game for another lobby ---
+
+    @Test
+    void joiningAnotherLobbyKillsThePlayerInTheGameTheyLeftAndAnnouncesTheirRole() {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, settings("hamlet", null));
+        lobbies.join("l1", BOB);
+        lobbies.join("l1", CAROL);
+        String gameId = lobbies.start("l1", ALICE).gameId();
+        lobbies.create(ALICE, settings("duo", null)); // l2: alice leaves the game
+
+        lobbies.join("l2", BOB); // bob leaves it too
+
+        assertThat(core.commandsOf(CoreCommand.KillPlayer.class)).containsExactly(
+                new CoreCommand.KillPlayer(gameId, "alice"), new CoreCommand.KillPlayer(gameId, "bob"));
+        GameView seenByCarol = games.getGame(gameId).visibleTo("carol");
+        GameView.PlayerView bob = seenByCarol.players().get(1);
+        assertThat(bob.alive()).isFalse();
+        assertThat(bob.deathCause()).isEqualTo(GameView.LEFT);
+        assertThat(bob.role()).isEqualTo("villager"); // announced to everybody
+        assertThat(seenByCarol.log()).filteredOn(entry -> GameView.LogEntry.PLAYER_DIED.equals(entry.type()))
+                .extracting(GameView.LogEntry::playerId, GameView.LogEntry::cause, GameView.LogEntry::role)
+                .containsExactly(tuple("alice", GameView.LEFT, "villager"), tuple("bob", GameView.LEFT, "villager"));
+    }
+
+    @Test
+    void openingTheLobbyOfTheirOwnGameOrJoiningAgainDoesNotKillThePlayer() {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, settings("duo", null));
+        lobbies.join("l1", BOB);
+        String gameId = lobbies.start("l1", ALICE).gameId();
+
+        lobbies.get("l1");
+        lobbies.connect("l1", "bob").run();
+
+        assertThat(core.commandsOf(CoreCommand.KillPlayer.class)).isEmpty();
+        assertThat(games.getGame(gameId).players()).allMatch(GameView.PlayerView::alive);
+    }
+
+    @Test
+    void aPlayerStillJoinsWhenTheCoreRefusesTheirDeath() {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, settings("duo", null));
+        lobbies.join("l1", BOB);
+        String gameId = lobbies.start("l1", ALICE).gameId();
+        core.script = command -> command instanceof CoreCommand.KillPlayer kill
+                ? List.of(new CoreEvent.EventRejected(kill.gameId(), "KILL_PLAYER", "game is over"))
+                : core.answerMapQuery(command);
+
+        LobbyView lobby = lobbies.create(BOB, settings("duo", null));
+
+        assertThat(lobby.members()).extracting(LobbyView.Member::id).containsExactly("bob");
+        assertThat(games.getGame(gameId).players().get(1).alive()).isTrue();
     }
 
     @Test

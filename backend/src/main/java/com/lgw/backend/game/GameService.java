@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
@@ -182,6 +183,31 @@ public class GameService implements CoreEventListener {
     public GameView killPlayer(String gameId, String target) {
         return submitEvent(gameId, new PendingEvent(CoreEvent.KILL_PLAYER, target),
                 new CoreCommand.KillPlayer(gameId, target));
+    }
+
+    /**
+     * The player leaves every running game where they are alive (they joined another lobby): the core kills them
+     * there (an admin kill), and their death is announced with their role (cause {@link GameView#LEFT}). Best
+     * effort: a game where the core refuses or does not answer is skipped (and logged).
+     *
+     * @return the ids of the games they left
+     */
+    public List<String> leaveRunningGames(String playerId) {
+        List<String> left = new ArrayList<>();
+        for (Game game : games.values()) {
+            if (!game.leave(playerId)) {
+                continue;
+            }
+            try {
+                killPlayer(game.id(), playerId);
+                left.add(game.id());
+                log.info("Game {}: player {} left the game for another lobby", game.id(), playerId);
+            } catch (RuntimeException e) {
+                game.cancelLeave(playerId);
+                log.warn("Game {}: player {} could not leave the game: {}", game.id(), playerId, e.getMessage());
+            }
+        }
+        return left;
     }
 
     /**
@@ -385,7 +411,7 @@ public class GameService implements CoreEventListener {
             log.warn("Player killed in unknown game {}", event.gameId());
             return;
         }
-        game.kill(event.playerId(), event.killerId(), event.cause());
+        game.kill(event.playerId(), event.killerId(), event.cause(), clock.instant());
         changed(event.gameId());
         if (event.byVote()) {
             // The end of the day eliminates them: no event waits for it.
@@ -469,7 +495,7 @@ public class GameService implements CoreEventListener {
             log.warn("Vote result in unknown game {}", event.gameId());
             return;
         }
-        game.endVote(event.day(), event.votes(), event.eliminatedId());
+        game.endVote(event.day(), event.votes(), event.eliminatedId(), clock.instant());
         changed(event.gameId());
         log.info("Game {}: vote of day {}: {}, eliminated: {}", event.gameId(), event.day(), event.votes(),
                 event.eliminatedId());
@@ -521,7 +547,7 @@ public class GameService implements CoreEventListener {
             log.warn("Unknown game {} ended", event.gameId());
             return;
         }
-        game.end(event.winningTeam(), event.winners());
+        game.end(event.winningTeam(), event.winners(), clock.instant());
         changed(event.gameId());
         log.info("Game {} ended: {} win ({})", event.gameId(), event.winningTeam(), event.winners());
     }
@@ -533,7 +559,7 @@ public class GameService implements CoreEventListener {
             for (String gameId : event.interruptedGames()) {
                 Game game = games.get(gameId);
                 if (game != null) {
-                    game.interrupt(reason);
+                    game.interrupt(reason, clock.instant());
                     changed(gameId);
                 }
             }

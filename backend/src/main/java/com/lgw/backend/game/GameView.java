@@ -1,5 +1,6 @@
 package com.lgw.backend.game;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,7 @@ import java.util.Map;
  * @param interruptionReason   why the game was stopped, once {@link GameStatus#INTERRUPTED}
  * @param createdBy            Discord id of the player who created the game ({@code null} in dev mode)
  * @param createdAt            creation time
+ * @param log                  what the narrator announced to everybody, oldest first (see {@link LogEntry})
  */
 public record GameView(
         String id,
@@ -43,16 +45,34 @@ public record GameView(
         List<String> winners,
         String interruptionReason,
         String createdBy,
-        Instant createdAt) {
+        Instant createdAt,
+        List<LogEntry> log) {
 
     /** Team whose members see each other while the game runs. */
     static final String WEREWOLF = "WEREWOLF";
+
+    /** Death cause of a player who left the game for another lobby. */
+    public static final String LEFT = "LEFT";
+
+    public GameView {
+        log = log == null ? List.of() : log;
+    }
+
+    /** A game without log entries. */
+    public GameView(String id, GameStatus status, String map, Phase phase, int day, long phaseDurationSeconds,
+                    Instant phaseEndsAt, List<PlayerView> players, List<VoteResultView> voteResults,
+                    boolean compositionVisible, Map<String, Integer> rolesInPlay, String winningTeam,
+                    List<String> winners, String interruptionReason, String createdBy, Instant createdAt) {
+        this(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, players, voteResults, compositionVisible,
+                rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, List.of());
+    }
 
     /**
      * The game as a player sees it. While the game runs:
      * <ul>
      *   <li>roles and teams are secret: a player sees their own, and a werewolf (team) also sees the role and
-     *       team of the other werewolves; the others are {@code null};</li>
+     *       team of the other werewolves; the others are {@code null}, except for the dead players: a death
+     *       announces the role;</li>
      *   <li>a living player only sees the players on the same place as them: the position of the others is
      *       {@code null}. A dead player, or someone outside the game (spectator), sees every position;</li>
      *   <li>who killed whom is secret, except for the killer;</li>
@@ -81,7 +101,8 @@ public record GameView(
                         return player.killedBy() == null || player.killedBy().equals(viewerId)
                                 ? player : player.withKiller(null);
                     }
-                    PlayerView seen = WEREWOLF.equals(viewerTeam) && WEREWOLF.equals(player.team())
+                    boolean revealed = !player.alive();
+                    PlayerView seen = revealed || (WEREWOLF.equals(viewerTeam) && WEREWOLF.equals(player.team()))
                             ? player : player.withRoleAndTeam(null, null);
                     if (seen.killedBy() != null && !seen.killedBy().equals(viewerId)) {
                         seen = seen.withKiller(null);
@@ -95,7 +116,7 @@ public record GameView(
                 .toList();
         return new GameView(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, visible, voteResults,
                 compositionVisible, compositionVisible ? rolesInPlay : null,
-                winningTeam, winners, interruptionReason, createdBy, createdAt);
+                winningTeam, winners, interruptionReason, createdBy, createdAt, log);
     }
 
     /**
@@ -115,6 +136,60 @@ public record GameView(
      * @param eliminatedId the player eliminated by the village, {@code null} if nobody voted or on a tie
      */
     public record VoteResultView(int day, Map<String, Integer> votes, String eliminatedId) {
+    }
+
+    /**
+     * An announcement of the narrator, public: what every player of the game is told, whatever their role. The
+     * fields that do not apply to its {@code type} are left out of the JSON.
+     *
+     * <ul>
+     *   <li>{@link #GAME_STARTED}: the game starts ({@code phase}, {@code day});</li>
+     *   <li>{@link #PHASE_CHANGED}: night falls or day breaks ({@code phase}, {@code day}: the new phase);</li>
+     *   <li>{@link #PLAYER_DIED}: {@code playerId} died, {@code cause} {@code ADMIN}, {@code WEREWOLVES},
+     *       {@code VOTE} or {@link #LEFT}, with their {@code role} and {@code team}, announced (never the
+     *       killer);</li>
+     *   <li>{@link #VOTE_RESULT}: the votes of {@code day} ({@code votes}: player id → count), {@code playerId} the
+     *       eliminated player, {@code null} on a tie or without votes;</li>
+     *   <li>{@link #GAME_ENDED}: {@code team} won, {@code players} the winners;</li>
+     *   <li>{@link #GAME_INTERRUPTED}: the game stopped, {@code reason}.</li>
+     * </ul>
+     *
+     * @param at    when the backend learnt it
+     * @param phase phase of the game at that moment
+     * @param day   day of the game at that moment
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record LogEntry(Instant at, String type, Phase phase, int day, String playerId, String cause,
+                           String role, String team, Map<String, Integer> votes, List<String> players,
+                           String reason) {
+
+        public static final String GAME_STARTED = "GAME_STARTED";
+        public static final String PHASE_CHANGED = "PHASE_CHANGED";
+        public static final String PLAYER_DIED = "PLAYER_DIED";
+        public static final String VOTE_RESULT = "VOTE_RESULT";
+        public static final String GAME_ENDED = "GAME_ENDED";
+        public static final String GAME_INTERRUPTED = "GAME_INTERRUPTED";
+
+        static LogEntry of(Instant at, String type, Phase phase, int day) {
+            return new LogEntry(at, type, phase, day, null, null, null, null, null, null, null);
+        }
+
+        static LogEntry death(Instant at, Phase phase, int day, String playerId, String cause, String role,
+                              String team) {
+            return new LogEntry(at, PLAYER_DIED, phase, day, playerId, cause, role, team, null, null, null);
+        }
+
+        static LogEntry vote(Instant at, Phase phase, int day, Map<String, Integer> votes, String eliminatedId) {
+            return new LogEntry(at, VOTE_RESULT, phase, day, eliminatedId, null, null, null, votes, null, null);
+        }
+
+        static LogEntry end(Instant at, Phase phase, int day, String winningTeam, List<String> winners) {
+            return new LogEntry(at, GAME_ENDED, phase, day, null, null, null, winningTeam, null, winners, null);
+        }
+
+        static LogEntry interruption(Instant at, Phase phase, int day, String reason) {
+            return new LogEntry(at, GAME_INTERRUPTED, phase, day, null, null, null, null, null, null, reason);
+        }
     }
 
     /**
