@@ -6,7 +6,7 @@ Backend of Loup Garou World: accounts, games, persistence, and gateway between t
 - **Authentication**: OAuth2 with Discord
 - **To the frontend**: REST API
 - **To the core**: TCP socket client, port given as program argument
-- **Database**: PostgreSQL (if needed)
+- **Database**: PostgreSQL, for the HTTP sessions (`postgres` profile)
 
 ## Run
 
@@ -79,7 +79,10 @@ project runs with `docker compose up` from the repository root.
 | `POST /api/logout`                    | Ends the session (204). Needs the CSRF token               |
 | `GET /actuator/health`                | Health check, public                                       |
 
-The session is kept by the `JSESSIONID` cookie. For `POST`/`PUT`/`DELETE` requests, the frontend
+The session is kept by the `SESSION` cookie (`JSESSIONID` without the `postgres` profile). With the
+`postgres` profile (set by docker compose), sessions are stored in PostgreSQL (`SPRING_SESSION` tables, created
+at the first start): players stay logged in across restarts and redeploys, for `LGW_SESSION_TIMEOUT` (default
+`30d`) without any visit. Without it, sessions stay in memory and are lost on restart. For `POST`/`PUT`/`DELETE` requests, the frontend
 sends back the `XSRF-TOKEN` cookie value in the `X-XSRF-TOKEN` header (Axios does it by default).
 
 **Dev login** (`dev` profile only, `lgw.dev-login=true`): no Discord, the player is whoever the

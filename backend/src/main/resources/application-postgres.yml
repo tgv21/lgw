@@ -1,0 +1,23 @@
+# HTTP sessions (the Discord login) kept in PostgreSQL: players stay logged in across restarts and redeploys.
+# Enabled by docker compose (SPRING_PROFILES_ACTIVE=postgres). Outside Docker: `docker compose up -d db`, then
+# `--spring.profiles.active=postgres` (the defaults below match docker-compose.yml with the port published).
+spring:
+  autoconfigure:
+    exclude: []
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/lgw}
+    username: ${POSTGRES_USER:lgw}
+    password: ${POSTGRES_PASSWORD:change-me}
+  session:
+    jdbc:
+      # Creates the SPRING_SESSION tables at the first start (kept afterwards).
+      initialize-schema: always
+    # A session ends after this long without any request.
+    timeout: ${LGW_SESSION_TIMEOUT:30d}
+
+server:
+  servlet:
+    session:
+      cookie:
+        # Persistent cookie: the login also survives closing the browser.
+        max-age: ${LGW_SESSION_TIMEOUT:30d}

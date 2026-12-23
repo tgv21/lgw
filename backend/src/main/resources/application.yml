@@ -5,6 +5,11 @@ spring:
   # Read as properties when the backend runs from backend/; real environment variables win over it.
   config:
     import: optional:file:.env[.properties]
+  # No database without the postgres profile (application-postgres.yml): sessions stay in memory, lost on restart.
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+      - org.springframework.boot.session.jdbc.autoconfigure.JdbcSessionAutoConfiguration
   security:
     oauth2:
       client:
