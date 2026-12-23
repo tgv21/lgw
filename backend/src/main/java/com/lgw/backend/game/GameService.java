@@ -144,7 +144,13 @@ public class GameService implements CoreEventListener {
 
     /** @param roles the stored roles, to apply the passive abilities of each player (e.g. {@code NIGHT_SPEED}) */
     public GameService(CoreCommandSender sender, MapService maps, RoleService roles, Duration responseTimeout) {
-        this(sender, maps, roles::findStored, responseTimeout, Clock.systemUTC(), () -> UUID.randomUUID().toString());
+        this(sender, maps, roles, responseTimeout, () -> UUID.randomUUID().toString());
+    }
+
+    /** @param idGenerator ids of the new games (see {@link com.lgw.backend.deploy.VersionedIds}) */
+    public GameService(CoreCommandSender sender, MapService maps, RoleService roles, Duration responseTimeout,
+                       Supplier<String> idGenerator) {
+        this(sender, maps, roles::findStored, responseTimeout, Clock.systemUTC(), idGenerator);
     }
 
     private GameService(CoreCommandSender sender, MapService maps, Function<String, Optional<GameRole>> roles,

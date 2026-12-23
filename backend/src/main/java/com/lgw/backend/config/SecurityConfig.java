@@ -34,7 +34,7 @@ public class SecurityConfig {
                                             @Value("${lgw.frontend-url}") String frontendUrl) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/error", "/api/auth/options").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/activity", "/error", "/api/auth/options").permitAll()
                         .anyRequest().authenticated())
                 .oauth2Login(login -> login.defaultSuccessUrl(frontendUrl, true))
                 .exceptionHandling(ex -> ex

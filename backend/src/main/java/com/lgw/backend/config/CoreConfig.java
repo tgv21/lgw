@@ -4,6 +4,7 @@ import com.lgw.backend.core.CoreEventDispatcher;
 import com.lgw.backend.core.CoreProperties;
 import com.lgw.backend.core.CoreSocketClient;
 import com.lgw.backend.core.protocol.CoreProtocol;
+import com.lgw.backend.deploy.VersionedIds;
 import com.lgw.backend.game.GameService;
 import com.lgw.backend.lobby.LobbyService;
 import com.lgw.backend.map.MapService;
@@ -38,8 +39,9 @@ public class CoreConfig {
 
     @Bean
     GameService gameService(CoreSocketClient client, MapService maps, RoleService roles, CoreProperties properties,
-                            JsonMapper jsonMapper) {
-        GameService games = new GameService(client::send, maps, roles, properties.responseTimeout());
+                            JsonMapper jsonMapper, @Value("${lgw.version:}") String version) {
+        GameService games = new GameService(client::send, maps, roles, properties.responseTimeout(),
+                VersionedIds.generator(version));
         client.addListener(new CoreEventDispatcher(new CoreProtocol(jsonMapper), List.of(maps, roles, games)));
         return games;
     }
@@ -47,8 +49,10 @@ public class CoreConfig {
     @Bean
     LobbyService lobbyService(GameService games, MapService maps, RoleService roles,
                               @Value("${lgw.game.phase-duration-seconds:120}") int phaseDurationSeconds,
-                              @Value("${lgw.lobby.absence-grace:20s}") Duration absenceGrace) {
-        return new LobbyService(games, maps, roles, phaseDurationSeconds, absenceGrace);
+                              @Value("${lgw.lobby.absence-grace:20s}") Duration absenceGrace,
+                              @Value("${lgw.version:}") String version) {
+        return new LobbyService(games, maps, roles, phaseDurationSeconds, absenceGrace,
+                VersionedIds.generator(version));
     }
 
     /**

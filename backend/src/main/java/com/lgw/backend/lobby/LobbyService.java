@@ -89,8 +89,13 @@ public class LobbyService implements AutoCloseable {
      */
     public LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds,
                         Duration absenceGrace) {
-        this(games, maps, roles, defaultPhaseDurationSeconds, Clock.systemUTC(), () -> UUID.randomUUID().toString(),
-                absenceGrace, null);
+        this(games, maps, roles, defaultPhaseDurationSeconds, absenceGrace, () -> UUID.randomUUID().toString());
+    }
+
+    /** @param idGenerator ids of the new lobbies (see {@link com.lgw.backend.deploy.VersionedIds}) */
+    public LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds,
+                        Duration absenceGrace, Supplier<String> idGenerator) {
+        this(games, maps, roles, defaultPhaseDurationSeconds, Clock.systemUTC(), idGenerator, absenceGrace, null);
     }
 
     /** @param delays runs the departures of the absent members; {@code null}: a timer thread of the service */

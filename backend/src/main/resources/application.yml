@@ -34,6 +34,10 @@ server:
   port: ${BACKEND_PORT:8080}
 
 lgw:
+  # Version of this backend during a deployment with several versions side by side (deploy/README.md): prefix of
+  # the ids of the lobbies and games (v42-…), which the edge router uses to reach the version holding them.
+  # v then lowercase letters and digits; empty: plain ids.
+  version: ${LGW_VERSION:}
   # Where the browser is sent back after a successful Discord login.
   frontend-url: ${FRONTEND_URL:http://localhost:5173}
   # Discord ids of the administrators, comma-separated: they may kill a player whatever the phase
@@ -66,6 +70,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        # activity: what the backend still holds (GET /actuator/activity), read by deploy/lgw.sh.
+        include: health, activity
 
 spring.mvc.problemdetails.enabled: true
