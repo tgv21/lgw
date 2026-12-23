@@ -1,0 +1,56 @@
+# Loup Garou World, deployment without downtime: what all the versions share (see deploy/README.md).
+#   - db: PostgreSQL (the sessions), same volume as docker-compose.yml (lgw_db-data)
+#   - edge: nginx in front of the versions, on FRONTEND_PORT, configured by deploy/lgw.sh
+# Started by deploy/lgw.sh, with the .env of the repository.
+
+name: lgw-infra
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-lgw}
+      POSTGRES_USER: ${POSTGRES_USER:-lgw}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lgw} -d ${POSTGRES_DB:-lgw}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks:
+      shared:
+        aliases: [db]
+
+  # Sends /lobbies/<version>-…, /games/<version>-… (pages and /api) to the version holding them, everything
+  # else to the current version. Its configuration (.state/edge/default.conf) is written by deploy/lgw.sh,
+  # which reloads it without closing the open connections.
+  edge:
+    image: nginx:alpine
+    container_name: lgw-edge
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-5173}:80"
+    volumes:
+      - ./.state/edge:/etc/nginx/conf.d:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/.edge/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks:
+      - shared
+
+volumes:
+  # Created by deploy/lgw.sh if missing; the one of docker-compose.yml otherwise (the logins are kept).
+  db-data:
+    external: true
+    name: lgw_db-data
+
+networks:
+  # The db, the edge, and the backend and frontend of each version.
+  shared:
+    external: true
+    name: lgw-shared
