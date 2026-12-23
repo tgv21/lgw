@@ -44,3 +44,8 @@ logs/
 # Docker (local volumes)
 # ==========================================
 .docker-data/
+
+# ==========================================
+# Deployment state (deploy/lgw.sh: current version, edge configuration)
+# ==========================================
+deploy/.state/

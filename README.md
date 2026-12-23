@@ -74,7 +74,10 @@ lgw.example.com {
 The proxy's `X-Forwarded-Proto: https` goes through the frontend's nginx to the backend, which then
 builds `https://` Discord redirect URIs: in the Discord developer portal, add
 `https://lgw.example.com/login/oauth2/code/discord`. Never run a server with `SPRING_PROFILES_ACTIVE=dev`
-(no security). Update with `git pull && docker compose up --build -d`.
+(no security). Update with `git pull && docker compose up --build -d`: this ends the games in progress.
+
+To update without ending them (the lobbies and games in progress stay on the old version, the new ones
+start on the new version), deploy with `deploy/lgw.sh` instead: see [deploy/README.md](deploy/README.md).
 
 ## Contributing
 
