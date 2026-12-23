@@ -19,6 +19,8 @@
 
     <properties>
         <java.version>25</java.version>
+        <!-- JVM options of the tests that depend on the JDK (see the jdk26 profile) -->
+        <surefire.extraArgLine/>
     </properties>
 
     <dependencies>
@@ -91,10 +93,25 @@
                 <configuration>
                     <redirectTestOutputToFile>true</redirectTestOutputToFile>
                     <!-- JVM warnings printed before the redirection: class data sharing with the
-                         appended boot classpath (Mockito), final fields set by Spring Security -->
-                    <argLine>-Xshare:off --enable-final-field-mutation=ALL-UNNAMED</argLine>
+                         appended boot classpath (Mockito), final fields set by Spring Security
+                         (the latter only from JDK 26, see the jdk26 profile) -->
+                    <argLine>-Xshare:off ${surefire.extraArgLine}</argLine>
                 </configuration>
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <!-- The enable-final-field-mutation option only exists from JDK 26 (JEP 500): JDK 25
+                 (CI, Docker) refuses to start with it. -->
+            <id>jdk26</id>
+            <activation>
+                <jdk>[26,)</jdk>
+            </activation>
+            <properties>
+                <surefire.extraArgLine>--enable-final-field-mutation=ALL-UNNAMED</surefire.extraArgLine>
+            </properties>
+        </profile>
+    </profiles>
 </project>
