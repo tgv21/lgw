@@ -1,6 +1,6 @@
 // HTTP client of the backend REST API.
 //
-// - The session is the backend's cookie (JSESSIONID): every request sends the cookies.
+// - The session is the backend's cookie (SESSION): every request sends the cookies.
 // - Spring Security's CSRF protection: for POST/PUT/DELETE, the value of the XSRF-TOKEN cookie goes back
 //   in the X-XSRF-TOKEN header.
 // - Dev login (backend `dev` profile): the player is named by the X-Lgw-Dev-User header, see devUser.

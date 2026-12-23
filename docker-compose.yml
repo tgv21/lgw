@@ -1,4 +1,4 @@
-# Loup Garou World orchestration: core, then backend, then frontend.
+# Loup Garou World orchestration: db and core, then backend, then frontend.
 #
 #   cp .env.example .env                    # ports, profile
 #   cp backend/.env.example backend/.env    # Discord credentials (not needed with the dev profile)
@@ -28,6 +28,8 @@ services:
     depends_on:
       core:
         condition: service_healthy
+      db:
+        condition: service_healthy
     # Discord credentials: the same backend/.env as when the backend runs outside Docker.
     env_file:
       - path: ./backend/.env
@@ -37,8 +39,14 @@ services:
       LGW_CORE_PORT: ${CORE_SOCKET_PORT:-9000}
       # Where the browser lands after the Discord login: the public address (https://your.domain on a server).
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
-      # Empty: Discord login. "dev": no Discord, dev login (one browser tab per player).
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      # postgres: sessions (Discord login) kept in the db, so nobody has to log in again after a redeploy.
+      # SPRING_PROFILES_ACTIVE of .env is added: empty = Discord login; "dev" = no Discord, dev login.
+      SPRING_PROFILES_ACTIVE: postgres${SPRING_PROFILES_ACTIVE:+,${SPRING_PROFILES_ACTIVE}}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-lgw}
+      POSTGRES_USER: ${POSTGRES_USER:-lgw}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      # How long a login lasts without any visit (Spring duration: 30d, 12h…).
+      LGW_SESSION_TIMEOUT: ${LGW_SESSION_TIMEOUT:-30d}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-8080}:8080"
     restart: unless-stopped
@@ -58,10 +66,10 @@ services:
     networks:
       - lgw
 
-  # Not used by the backend yet: only started with `docker compose --profile db up`.
+  # Sessions of the backend (SPRING_SESSION tables, created by the backend). The data lives in the db-data
+  # volume: it survives `docker compose down` and rebuilds (not `down -v`).
   db:
     image: postgres:16-alpine
-    profiles: ["db"]
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-lgw}
@@ -71,6 +79,11 @@ services:
       - "${BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lgw} -d ${POSTGRES_DB:-lgw}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
     networks:
       - lgw
 
