@@ -495,6 +495,8 @@ public record GameView(
      * @param place      {@code BEAR_GROWLED}: the place of the bear tamer
      * @param count      {@code BEAR_GROWLED}: the werewolves next to the tamer; {@code MARKS_SENSED}: the marks
      * @param ability    {@code DEATH_ABILITY}: the ability the dead player may still use
+     * @param infected   {@code PLAYER_DIED} announced with the role: {@code true} if the dead player had been infected,
+     *                   {@code null} otherwise
      * @param secret     {@code true} for a secret entry, {@code null} for a public one
      * @param audience   who is told a secret entry ({@code null}: everybody); never sent
      */
@@ -502,11 +504,21 @@ public record GameView(
     public record LogEntry(Instant at, String type, Phase phase, int day, String playerId, String cause,
                            String role, String team, Map<String, Integer> votes, List<String> players,
                            String reason, String reporterId, String place, Integer count, String ability,
-                           Boolean secret, @JsonIgnore Set<String> audience) {
+                           Boolean infected, Boolean secret, @JsonIgnore Set<String> audience) {
 
         public LogEntry {
             audience = audience == null ? null : Set.copyOf(audience);
             secret = audience == null ? null : Boolean.TRUE;
+            infected = Boolean.TRUE.equals(infected) ? Boolean.TRUE : null;
+        }
+
+        /** Without {@code infected}. */
+        public LogEntry(Instant at, String type, Phase phase, int day, String playerId, String cause, String role,
+                        String team, Map<String, Integer> votes, List<String> players, String reason,
+                        String reporterId, String place, Integer count, String ability, Boolean secret,
+                        Set<String> audience) {
+            this(at, type, phase, day, playerId, cause, role, team, votes, players, reason, reporterId, place, count,
+                    ability, null, secret, audience);
         }
 
         /** A public entry. */
@@ -590,7 +602,13 @@ public record GameView(
 
         static LogEntry death(Instant at, Phase phase, int day, String playerId, String cause, String role,
                               String team) {
-            return new LogEntry(at, PLAYER_DIED, phase, day, playerId, cause, role, team, null, null, null);
+            return death(at, phase, day, playerId, cause, role, team, false);
+        }
+
+        static LogEntry death(Instant at, Phase phase, int day, String playerId, String cause, String role,
+                              String team, boolean infected) {
+            return new LogEntry(at, PLAYER_DIED, phase, day, playerId, cause, role, team, null, null, null, null,
+                    null, null, null, infected, null, null);
         }
 
         static LogEntry vote(Instant at, Phase phase, int day, Map<String, Integer> votes, String eliminatedId) {
@@ -615,8 +633,13 @@ public record GameView(
         /** A death announced by the report of the corpse. */
         static LogEntry reported(Instant at, Phase phase, int day, String playerId, String cause, String role,
                                  String team, String reporterId) {
+            return reported(at, phase, day, playerId, cause, role, team, reporterId, false);
+        }
+
+        static LogEntry reported(Instant at, Phase phase, int day, String playerId, String cause, String role,
+                                 String team, String reporterId, boolean infected) {
             return new LogEntry(at, PLAYER_DIED, phase, day, playerId, cause, role, team, null, null, null, reporterId,
-                    null, null, null, null, null);
+                    null, null, null, infected, null, null);
         }
 
         /** A player brought back to life, only told to {@code audience} (them and the witch). */
