@@ -27,8 +27,9 @@ import java.util.Set;
  * enforced. An ability of the role may be revoked during the game (e.g. the village idiot loses the vote),
  * and a player may gain abilities the role does not grant (e.g. an infected player marks with the werewolves).
  *
- * <p>A member of a {@link Couple} is in the {@link Team#COUPLE} team and cannot change team while in it:
- * their own team is kept apart, unchanged, and they get it back if they leave the couple.
+ * <p>A member of a {@link Couple} is in the {@link Team#COUPLE} team: the team they are supposed to have
+ * (their own team) is kept apart, may still change (e.g. infected), and is their team again once they
+ * leave the couple. A player who was infected stays known as such, even if they come back to life.
  */
 public final class Player {
 
@@ -43,6 +44,7 @@ public final class Player {
     private final List<AbilityGrant> gained = new ArrayList<>();
     private final Set<Ability> speedBonuses = EnumSet.noneOf(Ability.class);
     private Couple couple;
+    private boolean infected;
 
     public Player(PlayerId id, Role role) {
         this.id = Objects.requireNonNull(id, "id");
@@ -75,21 +77,31 @@ public final class Player {
     }
 
     /**
-     * Changes the team of the player.
+     * Changes the own team of the player: their team, unless they are in a couple (then the team they get
+     * back when they leave it).
      *
      * @throws IllegalArgumentException for {@link Team#COUPLE}: a player joins a couple instead
-     * @throws IllegalStateException    if the player is in a couple: its members cannot change team
      */
     public void changeTeam(Team newTeam) {
         Objects.requireNonNull(newTeam, "newTeam");
         if (newTeam == Team.COUPLE) {
             throw new IllegalArgumentException("a player joins a couple instead of changing to the COUPLE team");
         }
-        if (couple != null) {
-            throw new IllegalStateException("player " + id + " is in couple " + couple.number()
-                    + " and cannot change team");
-        }
         this.team = newTeam;
+    }
+
+    /**
+     * @return whether the player was infected (they joined the werewolves during the game)
+     */
+    public boolean isInfected() {
+        return infected;
+    }
+
+    /**
+     * Records that the player was infected. Their team is changed apart ({@link #changeTeam}).
+     */
+    public void markInfected() {
+        infected = true;
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.lgw.core.game;
 
+import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.UseAbilityEvent;
 import com.lgw.core.game.event.SendCoupleMessageEvent;
 import com.lgw.core.domain.Team;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -79,6 +81,13 @@ class GameUpdateTest {
         assertThrows(NullPointerException.class, () -> new GameUpdate.PreyChosen(P1, null));
         assertThrows(NullPointerException.class, () -> new GameUpdate.InfectionArmed(null));
         assertThrows(NullPointerException.class, () -> new GameUpdate.PlayerInfected(null));
+    }
+
+    @Test
+    void aDeathIsOfANonInfectedPlayerUnlessStated() {
+        assertEquals(new GameUpdate.PlayerKilled(P1, P2, DeathCause.HUNTER, false),
+                new GameUpdate.PlayerKilled(P1, P2, DeathCause.HUNTER));
+        assertTrue(new GameUpdate.PlayerKilled(P1, null, DeathCause.ADMIN, true).infected());
     }
 
     @Test

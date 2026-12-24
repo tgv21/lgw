@@ -947,6 +947,8 @@ class CoreServerIntegrationTest {
         assertEquals(villagers.get(1), grief.get("playerId").asText());
         assertEquals("LOVE", grief.get("cause").asText());
         backend.receive("CORPSE_APPEARED");
+        assertEquals(villagers.get(0), backend.receive("COUPLE_LEFT").get("playerId").asText());
+        assertEquals(villagers.get(1), backend.receive("COUPLE_LEFT").get("playerId").asText());
         JsonNode left = backend.receive("COUPLE_LEFT");
         assertEquals(cupid, left.get("playerId").asText());
         assertEquals("VILLAGER", left.get("team").asText());
@@ -968,8 +970,9 @@ class CoreServerIntegrationTest {
         assertEquals("VILLAGER", ended.get("winningTeam").asText());
         List<String> winners = new ArrayList<>();
         ended.get("winners").forEach(winner -> winners.add(winner.asText()));
-        assertEquals(PLAYERS.stream().filter(player -> player.equals(cupid) || player.equals(hunter)).toList(), winners,
-                "the released cupid wins with the village, not the dead lovers");
+        assertEquals(PLAYERS.stream().filter(player -> !player.equals(werewolf)).toList(), winners,
+                "every member of the broken couple is back in the village, dead or alive");
+        assertFalse(shot.get("infected").asBoolean());
     }
 
     @Test

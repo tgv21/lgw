@@ -382,14 +382,13 @@ public final class Game {
     }
 
     /**
-     * The player gains what a werewolf does: mark, and move faster from the next night. They join the
-     * werewolf team, unless they are in a couple: a member of a couple never changes team, they still win
-     * with their couple only (and get back their own team, not the werewolves, if it breaks).
+     * The player joins the werewolves (their own team, if they are in a couple: they still win with the
+     * couple, and are werewolves once it breaks), is known as infected, and gains what a werewolf does:
+     * mark, and move faster from the next night.
      */
     private List<GameUpdate> infect(Player player) {
-        if (player.couple().isEmpty()) {
-            player.changeTeam(Team.WEREWOLF);
-        }
+        player.changeTeam(Team.WEREWOLF);
+        player.markInfected();
         StandardRoles.WEREWOLF_ABILITIES.forEach(player::gain);
         return List.of(new GameUpdate.PlayerInfected(player.id()), new GameUpdate.InfectionAnnounced());
     }
@@ -622,12 +621,7 @@ public final class Game {
                 throw new IllegalArgumentException("player " + playerId + " has no corpse");
             }
             mapState.add(playerId, corpse.place());
-            Player player = players.get(playerId);
-            player.revive();
-            // The couple of a dead lover is broken: back to life, they are back in their own team.
-            if (player.couple().filter(Couple::isBroken).isPresent()) {
-                player.leaveCouple();
-            }
+            players.get(playerId).revive();
             corpses.remove(playerId);
             deathTimes.remove(playerId);
             return new GameUpdate.PlayerRevived(reviver, playerId, corpse.place());
@@ -675,7 +669,7 @@ public final class Game {
      * (and those against them) are dropped, so that nothing of it counts again if they come back to life,
      * and they leave a corpse on their place if the cause leaves one. They are told about the abilities
      * they may still use once dead. If they were a lover, their couple breaks: the other lover dies too
-     * and the other members go back to their own team.
+     * and every member, dead or alive, goes back to their own team.
      */
     private List<GameUpdate> die(Player victim, PlayerId killer, DeathCause cause) {
         Optional<String> place = mapState.positionOf(victim.id());
@@ -689,7 +683,7 @@ public final class Game {
         infectors.remove(victim.id());
         deathTimes.put(victim.id(), time());
         List<GameUpdate> updates = new ArrayList<>();
-        updates.add(new GameUpdate.PlayerKilled(victim.id(), killer, cause));
+        updates.add(new GameUpdate.PlayerKilled(victim.id(), killer, cause, victim.isInfected()));
         if (cause.leavesCorpse() && place.isPresent()) {
             corpses.put(victim.id(), new Corpse(victim.id(), place.get(), time()));
             updates.add(new GameUpdate.CorpseAppeared(victim.id(), place.get()));
@@ -716,17 +710,19 @@ public final class Game {
     }
 
     /**
-     * A lover died: the couple breaks, the other lover dies of grief, and the other members go back to
-     * their own team (dead or alive).
+     * A lover died: the couple breaks, the other lover dies of grief, then every member, the lovers
+     * included, dead or alive, goes back to their own team: none of them is in the couple any more (a
+     * lover brought back to life later is not in it either).
      */
     private List<GameUpdate> breakUp(Couple couple, PlayerId deadLover) {
-        List<PlayerId> released = couple.breakUp();
+        List<PlayerId> members = couple.members();
+        couple.breakUp();
         List<GameUpdate> updates = new ArrayList<>();
         Player partner = players.get(couple.partnerOf(deadLover));
         if (partner.isAlive()) {
             updates.addAll(die(partner, null, DeathCause.LOVE));
         }
-        for (PlayerId memberId : released) {
+        for (PlayerId memberId : members) {
             Player member = players.get(memberId);
             member.leaveCouple();
             updates.add(new GameUpdate.CoupleLeft(couple.number(), memberId, member.team()));

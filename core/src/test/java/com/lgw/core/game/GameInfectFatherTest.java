@@ -108,6 +108,41 @@ class GameInfectFatherTest {
     }
 
     @Test
+    void theDeathOfAnInfectedPlayerSaysTheyWereInfected() {
+        game.advancePhase();
+        infect();
+        mark(W1, V1);
+        game.advancePhase();
+
+        assertEquals(List.of(new GameUpdate.PlayerKilled(V1, null, DeathCause.ADMIN, true), new GameUpdate.CorpseAppeared(V1, "a")),
+                game.apply(new KillPlayerEvent(V1)).updates());
+        assertTrue(game.player(V1).orElseThrow().isInfected());
+        assertEquals(new GameUpdate.PlayerKilled(V2, null, DeathCause.ADMIN, false),
+                game.apply(new KillPlayerEvent(V2)).updates().getFirst(), "nor for a player never infected");
+    }
+
+    @Test
+    void aRevivedInfectedPlayerIsStillInfected() {
+        PlayerId witch = PlayerId.of("witch");
+        Map<PlayerId, Role> roles = new LinkedHashMap<>();
+        roles.put(FATHER, StandardRoles.INFECT_FATHER);
+        roles.put(witch, StandardRoles.WITCH);
+        roles.put(V1, StandardRoles.VILLAGER);
+        roles.put(V2, StandardRoles.VILLAGER);
+        game = TestGames.game(GAME_ID, roles, clock);
+        game.advancePhase();
+        infect();
+        mark(FATHER, V1);
+        game.advancePhase();
+        game.apply(new KillPlayerEvent(V1));
+        game.apply(new UseAbilityEvent(witch, Ability.RESURRECT, V1));
+
+        assertEquals(Team.WEREWOLF, game.teams().get(V1));
+        assertEquals(new GameUpdate.PlayerKilled(V1, null, DeathCause.ADMIN, true),
+                game.apply(new KillPlayerEvent(V1)).updates().getFirst());
+    }
+
+    @Test
     void onceAGame() {
         game.advancePhase();
         infect();
@@ -188,8 +223,8 @@ class GameInfectFatherTest {
         List<GameUpdate> updates = game.advancePhase();
 
         assertEquals(List.of(new GameUpdate.PlayerInfected(V1), new GameUpdate.InfectionAnnounced()), updates.subList(0, 2));
-        assertEquals(Team.COUPLE, game.teams().get(V1), "a member of a couple never changes team");
-        assertEquals(Team.VILLAGER, game.player(V1).orElseThrow().ownTeam());
+        assertEquals(Team.COUPLE, game.teams().get(V1), "the infected lover still plays for the couple");
+        assertEquals(Team.WEREWOLF, game.player(V1).orElseThrow().ownTeam(), "the team they are supposed to have");
         assertTrue(game.player(V1).orElseThrow().hasAbility(Ability.MARK));
         game.advancePhase();
         assertEquals(3, game.speeds().get(V1), "faster at night like a werewolf");
@@ -204,7 +239,7 @@ class GameInfectFatherTest {
     }
 
     @Test
-    void anInfectedCupidStaysInTheCoupleAndGoesBackToTheVillageIfItBreaks() {
+    void anInfectedCupidStaysInTheCoupleAndIsAWerewolfOnceItBreaks() {
         PlayerId cupid = PlayerId.of("cupid");
         Map<PlayerId, Role> roles = new LinkedHashMap<>();
         roles.put(cupid, StandardRoles.CUPID);
@@ -221,10 +256,38 @@ class GameInfectFatherTest {
         game.advancePhase();
 
         assertEquals(Team.COUPLE, game.teams().get(cupid), "the infected cupid stays in the couple");
-        assertEquals(Team.VILLAGER, game.player(cupid).orElseThrow().ownTeam(), "the cupid cannot change team");
+        assertEquals(Team.WEREWOLF, game.player(cupid).orElseThrow().ownTeam());
         assertTrue(game.player(cupid).orElseThrow().hasAbility(Ability.MARK));
         assertTrue(game.apply(new KillPlayerEvent(V1)).updates()
-                .contains(new GameUpdate.CoupleLeft(1, cupid, Team.VILLAGER)));
-        assertEquals(Team.VILLAGER, game.teams().get(cupid), "back to the base team of the cupid");
+                .contains(new GameUpdate.CoupleLeft(1, cupid, Team.WEREWOLF)));
+        assertEquals(Team.WEREWOLF, game.teams().get(cupid), "the team the infected cupid is supposed to have");
+    }
+
+    @Test
+    void anInfectedLoverIsAWerewolfOnceTheCoupleBreaksEvenDead() {
+        PlayerId cupid = PlayerId.of("cupid");
+        Map<PlayerId, Role> roles = new LinkedHashMap<>();
+        roles.put(cupid, StandardRoles.CUPID);
+        roles.put(FATHER, StandardRoles.INFECT_FATHER);
+        roles.put(V1, StandardRoles.VILLAGER);
+        roles.put(V2, StandardRoles.VILLAGER);
+        roles.put(GUARD, StandardRoles.BODYGUARD);
+        game = TestGames.game(GAME_ID, roles, clock);
+        game.advancePhase();
+        game.apply(new UseAbilityEvent(cupid, Ability.PAIR, V1, V2, null));
+        infect();
+        mark(FATHER, V1);
+        game.advancePhase();
+
+        List<GameUpdate> updates = game.apply(new KillPlayerEvent(V2)).updates();
+
+        assertEquals(new GameUpdate.PlayerKilled(V1, null, DeathCause.LOVE, true), updates.get(2),
+                "the death of the infected lover says so");
+        assertTrue(updates.contains(new GameUpdate.CoupleLeft(1, V1, Team.WEREWOLF)));
+        assertEquals(Team.WEREWOLF, game.teams().get(V1));
+        game.apply(new KillPlayerEvent(GUARD));
+        game.apply(new KillPlayerEvent(cupid));
+        assertEquals(new GameResult(GAME_ID, Team.WEREWOLF, List.of(FATHER, V1)), game.result().orElseThrow(),
+                "the dead infected lover wins with the werewolves");
     }
 }

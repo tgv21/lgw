@@ -580,6 +580,12 @@ class MessageCodecTest {
     }
 
     @Test
+    void encodesWhetherTheDeadPlayerWasInfected() throws Exception {
+        assertTrue(encode(new PlayerKilledMessage("g1", "p1", null, "VOTE", true)).get("infected").asBoolean());
+        assertFalse(encode(new PlayerKilledMessage("g1", "p1", null, "VOTE")).get("infected").asBoolean());
+    }
+
+    @Test
     void encodesADrawWithoutWinningTeam() throws Exception {
         JsonNode json = encode(new GameEndedMessage("g1", null, List.of()));
 

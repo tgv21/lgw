@@ -105,9 +105,10 @@ reads the map files).
    the game). **Day 1 has no vote**: it ends with `PHASE_CHANGED` alone. When a `NIGHT` ends, the
    hunters learn how many werewolves marked them (`MARKS_COUNTED`), then the most marked player dies
    (`PLAYER_KILLED`, `CORPSE_APPEARED`) or is infected (`PLAYER_INFECTED`, `INFECTION_ANNOUNCED`),
-   then the victims scheduled for dawn die (white werewolf, Kira), then `PHASE_CHANGED` to the `DAY`
-   (unless a death ended the game). `PHASE_CHANGED` is followed by a `CORPSE_REMOVED` for every
-   corpse that lay there for one day, then by the announcements of the new phase (`BEAR_GROWLED`).
+   then the victims scheduled for dawn die (Kira, white werewolf, in the order they acted), then
+   `PHASE_CHANGED` to the `DAY` (unless a death ended the game). `PHASE_CHANGED` is followed by a
+   `CORPSE_REMOVED` for every corpse that lay there for one day, then by the announcements of the new
+   phase (`BEAR_GROWLED`). The full order is in [RESOLUTION_ORDER.md](RESOLUTION_ORDER.md).
 6. Events (`MOVE_PLAYER`, `USE_ABILITY`, and the admin command `KILL_PLAYER`) are queued and
    applied one by one by the game thread, interleaved with the phase changes. The game, as
    referee, accepts them (`PLAYER_MOVED`, `PLAYER_KILLED`, `PLAYER_MARKED`, `VOTE_CAST`...) or rejects them
@@ -174,13 +175,14 @@ winner). It is the base team of the solo roles (the assassin, Kira, the white we
 **lovers** (chosen by a cupid, `PAIR`): when one dies, whatever the cause, the other dies at once
 (`PLAYER_KILLED` with `cause` `LOVE`, with a corpse) and the couple is **broken**. A couple may hold
 other members, who are not lovers (the cupid who formed it joins it): they win with the couple but
-do not die with it; when the couple breaks, they go back to the base team of their role
-(`COUPLE_LEFT`). A player is in one couple at most. **A member of a couple never changes team** while
-in it (cupid included): an infected member gains `MARK` and `NIGHT_SPEED` and plays with the
-werewolves, but stays in the `COUPLE` team and wins with the couple only; if the couple breaks, an
-infected cupid goes back to the village, not to the werewolves. The couple wins when only its members are left alive (`GAME_ENDED` with
-`winningTeam` `COUPLE` and its members, lovers first, dead or alive). The dead lovers of a broken couple
-lost with it; a lover brought back to life by the witch is back in their own team. The two living
+do not die with it. A player is in one couple at most. Each member keeps the team they are
+**supposed to have** (their own team, initially the base team of their role), which may change while
+they are in the couple (e.g. infected: it becomes `WEREWOLF`, and the member gains `MARK` and
+`NIGHT_SPEED`, but still plays and wins with the couple). When the couple breaks, **every member, dead
+or alive, lovers included**, leaves it and gets back the team they are supposed to have
+(`COUPLE_LEFT` for each of them): a dead lover then wins with that team, dead or alive, and a lover
+brought back to life by the witch is not in the couple any more. The couple wins when only its members are left alive (`GAME_ENDED` with
+`winningTeam` `COUPLE` and its members, lovers first, dead or alive). The two living
 lovers of a couple may write to each other at will (`SEND_COUPLE_MESSAGE` → `COUPLE_MESSAGE`); when a
 player becomes a lover, they are told with the name of the other lover (`COUPLE_FORMED`).
 
@@ -325,8 +327,9 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
   - `INFECT` (infect father): only during the `NIGHT`, **once per game**, no target. The answer is
     `INFECTION_ARMED` (**for the infect father only**). When the night ends, if the infect father is
     still alive, the victim of the werewolves is **infected instead of killed**: they join the
-    werewolf team (their role does not change; a member of a couple stays in the `COUPLE` team), gain
-    `MARK` and `NIGHT_SPEED`, and are told
+    werewolf team (their role does not change; for a member of a couple, the team they are supposed to
+    have becomes `WEREWOLF` while they stay in the `COUPLE` team), gain `MARK` and `NIGHT_SPEED`, and
+    are told
     (`PLAYER_INFECTED`, **for that player only**); every player learns that someone was infected
     (`INFECTION_ANNOUNCED`, nobody named). A protected victim is neither killed nor infected; without
     victim, the infection is lost.
@@ -443,13 +446,13 @@ Team names: `VILLAGER`, `WEREWOLF`, `SOLO`, `COUPLE`. Ability names: `MARK`, `VO
 |------------------|-----------------------------------------------------|----------------------------------------|
 | `GAME_CREATED`   | `gameId`, `map`, `roles` (player id → role name), `teams` (player id → team name), `speeds` (player id → speed), `positions` (player id → place), `phase`, `day`, `phaseDurationSeconds` | game thread started |
 | `GAME_REJECTED`  | `gameId`, `reason`                                  | illegal configuration                  |
-| `PLAYER_KILLED`  | `gameId`, `playerId`, `killerId` (the assassin / hunter / Kira / white werewolf for `ASSASSIN` / `HUNTER` / `KIRA` / `WHITE_WEREWOLF`, otherwise `null`), `cause` (`ADMIN`/`WEREWOLVES`/`VOTE`/`ASSASSIN`/`LOVE`/`HUNTER`/`KIRA`/`WHITE_WEREWOLF`) | a player died (not sent for a protected or infected victim nor for the first elimination of the idiot) |
+| `PLAYER_KILLED`  | `gameId`, `playerId`, `infected` (boolean: the dead player had been infected, even if revived since), `killerId` (the assassin / hunter / Kira / white werewolf for `ASSASSIN` / `HUNTER` / `KIRA` / `WHITE_WEREWOLF`, otherwise `null`), `cause` (`ADMIN`/`WEREWOLVES`/`VOTE`/`ASSASSIN`/`LOVE`/`HUNTER`/`KIRA`/`WHITE_WEREWOLF`) | a player died (not sent for a protected or infected victim nor for the first elimination of the idiot) |
 | `DEATH_ABILITY_AVAILABLE` | `gameId`, `playerId`, `ability` (e.g. `SHOOT`) | right after the death of a player who may still use an ability — for that player only |
 | `MARKS_COUNTED`  | `gameId`, `playerId`, `marks` (int)                 | end of each night, for each living hunter — for that player only |
 | `BEAR_GROWLED`   | `gameId`, `playerId` (the bear tamer), `place`, `werewolves` (int) | start of each day from day 2, after `PHASE_CHANGED` — for every player |
 | `COUPLE_FORMED`  | `gameId`, `couple` (int, from 1), `playerId` (a lover), `partnerId` | `PAIR` accepted, once per lover — for that lover only |
 | `COUPLE_JOINED`  | `gameId`, `couple`, `playerId` (e.g. the cupid), `lovers` (string[]) | after the `COUPLE_FORMED` of a couple the cupid joins — for that player only |
-| `COUPLE_LEFT`    | `gameId`, `couple`, `playerId`, `team` (their team from now on) | a couple broke: for each member who was not a lover — for that player only |
+| `COUPLE_LEFT`    | `gameId`, `couple`, `playerId`, `team` (their team from now on) | a couple broke: for each member, lovers included, dead or alive — for that player only |
 | `COUPLE_MESSAGE` | `gameId`, `couple`, `playerId` (the writer), `recipientId`, `text` | `SEND_COUPLE_MESSAGE` accepted — for both lovers |
 | `ROLE_GUESSED`   | `gameId`, `playerId` (Kira), `target`, `role`       | `GUESS` accepted (right or wrong) — for Kira only |
 | `PREY_CHOSEN`    | `gameId`, `playerId` (the white werewolf), `target` | `DEVOUR` accepted — for the white werewolf only |

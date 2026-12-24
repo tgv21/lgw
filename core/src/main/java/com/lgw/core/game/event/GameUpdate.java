@@ -23,13 +23,21 @@ public sealed interface GameUpdate {
      * @param killer the player whose ability killed them, {@code null} when no single player killed them
      *               (administration kill, werewolves, vote, love); the assassin for {@code ASSASSIN}, the hunter
      *               for {@code HUNTER}, Kira for {@code KIRA}, the white werewolf for {@code WHITE_WEREWOLF}
-     * @param cause  why the player died
+     * @param cause    why the player died
+     * @param infected whether the dead player had been infected (joined the werewolves during the game)
      */
-    record PlayerKilled(PlayerId player, PlayerId killer, DeathCause cause) implements GameUpdate {
+    record PlayerKilled(PlayerId player, PlayerId killer, DeathCause cause, boolean infected) implements GameUpdate {
 
         public PlayerKilled {
             Objects.requireNonNull(player, "player");
             Objects.requireNonNull(cause, "cause");
+        }
+
+        /**
+         * The death of a player who was never infected.
+         */
+        public PlayerKilled(PlayerId player, PlayerId killer, DeathCause cause) {
+            this(player, killer, cause, false);
         }
     }
 
@@ -266,8 +274,8 @@ public sealed interface GameUpdate {
     }
 
     /**
-     * The lovers of a couple died: a living member who was not a lover is back in their own team.
-     * Private to that player.
+     * The lovers of a couple died: a member of the couple (each of them, lovers included, dead or alive) is
+     * back in their own team. Private to that player.
      *
      * @param couple number of the broken couple
      * @param member the player released

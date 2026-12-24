@@ -84,7 +84,7 @@ public final class BackendNotifier implements GameListener {
             sender.send(switch (update) {
                 case GameUpdate.PlayerKilled killed -> new PlayerKilledMessage(gameId.value(),
                         killed.player().value(), killed.killer() == null ? null : killed.killer().value(),
-                        killed.cause().name());
+                        killed.cause().name(), killed.infected());
                 case GameUpdate.PlayerMoved moved ->
                         new PlayerMovedMessage(gameId.value(), moved.player().value(), moved.from(), moved.to());
                 case GameUpdate.PhaseChanged changed ->
