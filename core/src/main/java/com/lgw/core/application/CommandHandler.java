@@ -7,6 +7,7 @@ import com.lgw.core.domain.PlayerId;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.SendCoupleMessageEvent;
 import com.lgw.core.game.event.UseAbilityEvent;
 import com.lgw.core.map.MapCatalog;
 import com.lgw.core.protocol.CreateGameMessage;
@@ -22,6 +23,7 @@ import com.lgw.core.protocol.MapNotFoundMessage;
 import com.lgw.core.protocol.MovePlayerMessage;
 import com.lgw.core.protocol.OutgoingMessage;
 import com.lgw.core.protocol.QueryRejectedMessage;
+import com.lgw.core.protocol.SendCoupleMessageMessage;
 import com.lgw.core.protocol.UseAbilityMessage;
 import com.lgw.core.role.Ability;
 import com.lgw.core.role.RoleCatalog;
@@ -68,7 +70,23 @@ public final class CommandHandler {
             case UseAbilityMessage use -> useAbility(use);
             case ListRolesMessage ignored -> Optional.of(RoleViews.list(roles));
             case GetMarksMessage get -> getMarks(get);
+            case SendCoupleMessageMessage send -> sendCoupleMessage(send);
         };
+    }
+
+    private Optional<OutgoingMessage> sendCoupleMessage(SendCoupleMessageMessage message) {
+        String type = EventTypes.SEND_COUPLE_MESSAGE;
+        if (isBlank(message.gameId())) {
+            return rejectEvent(message.gameId(), type, "game id is missing");
+        }
+        if (isBlank(message.playerId())) {
+            return rejectEvent(message.gameId(), type, "player id is missing");
+        }
+        if (message.text() == null) {
+            return rejectEvent(message.gameId(), type, "text is missing");
+        }
+        return submit(message.gameId(), type,
+                new SendCoupleMessageEvent(PlayerId.of(message.playerId()), message.text()));
     }
 
     private Optional<OutgoingMessage> useAbility(UseAbilityMessage message) {
@@ -87,7 +105,10 @@ public final class CommandHandler {
             return rejectEvent(message.gameId(), type, "unknown ability: " + message.ability());
         }
         PlayerId target = isBlank(message.target()) ? null : PlayerId.of(message.target());
-        return submit(message.gameId(), type, new UseAbilityEvent(PlayerId.of(message.playerId()), ability.get(), target));
+        PlayerId secondTarget = isBlank(message.secondTarget()) ? null : PlayerId.of(message.secondTarget());
+        String role = isBlank(message.role()) ? null : message.role();
+        return submit(message.gameId(), type,
+                new UseAbilityEvent(PlayerId.of(message.playerId()), ability.get(), target, secondTarget, role));
     }
 
     private Optional<OutgoingMessage> getMarks(GetMarksMessage message) {

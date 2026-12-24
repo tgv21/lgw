@@ -184,4 +184,69 @@ class PlayerTest {
         IllegalStateException error = assertThrows(IllegalStateException.class, player::revive);
         assertEquals("player p1 is alive", error.getMessage());
     }
+
+    @Test
+    void isInTheCoupleTeamWhileInACoupleAndKeepsItsOwnTeam() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.WEREWOLF);
+        Couple couple = new Couple(1, PlayerId.of("p1"), PlayerId.of("p2"));
+
+        player.enterCouple(couple);
+
+        assertEquals(Team.COUPLE, player.team());
+        assertEquals(Team.WEREWOLF, player.ownTeam());
+        assertEquals(java.util.Optional.of(couple), player.couple());
+        assertThrows(IllegalStateException.class, () -> player.changeTeam(Team.VILLAGER),
+                "a member of a couple cannot change team");
+        assertEquals(Team.WEREWOLF, player.ownTeam());
+        player.leaveCouple();
+        assertEquals(Team.WEREWOLF, player.team());
+        player.changeTeam(Team.VILLAGER);
+        assertEquals(Team.VILLAGER, player.team(), "out of the couple, the team may change again");
+        assertEquals(java.util.Optional.empty(), player.couple());
+    }
+
+    @Test
+    void isInOneCoupleAtMost() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.VILLAGER);
+        player.enterCouple(new Couple(1, PlayerId.of("p1"), PlayerId.of("p2")));
+
+        assertThrows(IllegalStateException.class, () -> player.enterCouple(new Couple(2, PlayerId.of("p1"), PlayerId.of("p3"))));
+        assertThrows(NullPointerException.class, () -> player.enterCouple(null));
+    }
+
+    @Test
+    void joinsACoupleRatherThanChangingToTheCoupleTeam() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.VILLAGER);
+
+        assertThrows(IllegalArgumentException.class, () -> player.changeTeam(Team.COUPLE));
+        assertEquals(Team.VILLAGER, player.team());
+    }
+
+    @Test
+    void mayGainAbilitiesItsRoleLacks() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.VILLAGER);
+
+        assertTrue(player.gain(com.lgw.core.role.AbilityGrant.unlimited(Ability.MARK)));
+
+        assertTrue(player.hasAbility(Ability.MARK));
+        assertEquals(java.util.Optional.of(com.lgw.core.role.AbilityGrant.unlimited(Ability.MARK)), player.grant(Ability.MARK));
+        assertEquals(List.of(com.lgw.core.role.AbilityGrant.unlimited(Ability.VOTE),
+                com.lgw.core.role.AbilityGrant.unlimited(Ability.MARK)), player.abilities());
+        assertFalse(player.gain(com.lgw.core.role.AbilityGrant.unlimited(Ability.VOTE)), "already held through the role");
+        assertFalse(player.gain(com.lgw.core.role.AbilityGrant.unlimited(Ability.MARK)), "already gained");
+        assertEquals(2, player.abilities().size());
+        player.revoke(Ability.MARK);
+        assertFalse(player.hasAbility(Ability.MARK));
+    }
+
+    @Test
+    void appliesEachSpeedBonusOnce() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.VILLAGER);
+
+        assertFalse(player.removeSpeedBonus(Ability.NIGHT_SPEED), "not applied yet");
+        assertTrue(player.addSpeedBonus(Ability.NIGHT_SPEED));
+        assertFalse(player.addSpeedBonus(Ability.NIGHT_SPEED));
+        assertTrue(player.removeSpeedBonus(Ability.NIGHT_SPEED));
+        assertFalse(player.removeSpeedBonus(Ability.NIGHT_SPEED));
+    }
 }

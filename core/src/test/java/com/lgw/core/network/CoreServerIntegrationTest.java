@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -492,17 +493,18 @@ class CoreServerIntegrationTest {
         JsonNode roles = backend.receive("ROLE_LIST").get("roles");
         Map<String, JsonNode> byName = new LinkedHashMap<>();
         roles.forEach(role -> byName.put(role.get("name").asText(), role));
-        assertEquals(List.of("assassin", "bodyguard", "chatty_seer", "idiot", "seer", "villager", "warwick", "werewolf",
-                "witch"), List.copyOf(byName.keySet()));
+        assertEquals(List.of("assassin", "bear_tamer", "bodyguard", "chatty_seer", "cupid", "hunter", "idiot",
+                "infect_father", "kira", "seer", "villager", "warwick", "werewolf", "white_werewolf", "witch"),
+                List.copyOf(byName.keySet()));
         byName.forEach((name, role) -> {
             String team = switch (name) {
-                case "warwick", "werewolf" -> "WEREWOLF";
-                case "assassin" -> "SOLO";
+                case "warwick", "werewolf", "infect_father" -> "WEREWOLF";
+                case "assassin", "kira", "white_werewolf" -> "SOLO";
                 default -> "VILLAGER";
             };
             assertEquals(team, role.get("baseTeam").asText(), name);
-            assertEquals(name.equals("warwick") || name.equals("assassin") ? 3 : 2, role.get("defaultSpeed").asInt(),
-                    name);
+            assertEquals(Set.of("warwick", "assassin", "kira").contains(name) ? 3 : 2,
+                    role.get("defaultSpeed").asInt(), name);
             assertTrue(abilityNames(role).contains("VOTE"), name + " votes");
         });
         assertEquals(List.of("MARK", "VOTE", "NIGHT_SPEED"), abilityNames(byName.get("werewolf")));
@@ -514,6 +516,12 @@ class CoreServerIntegrationTest {
         assertEquals(List.of("VOTE"), abilityNames(byName.get("villager")));
         assertEquals(List.of("ASSASSINATE", "VOTE"), abilityNames(byName.get("assassin")));
         assertEquals(List.of("RESURRECT", "VOTE"), abilityNames(byName.get("witch")));
+        assertEquals(List.of("VOTE", "GROWL"), abilityNames(byName.get("bear_tamer")));
+        assertEquals(List.of("SHOOT", "VOTE", "SENSE_MARKS"), abilityNames(byName.get("hunter")));
+        assertEquals(List.of("PAIR", "VOTE"), abilityNames(byName.get("cupid")));
+        assertEquals(List.of("GUESS", "VOTE"), abilityNames(byName.get("kira")));
+        assertEquals(List.of("MARK", "INFECT", "VOTE", "NIGHT_SPEED"), abilityNames(byName.get("infect_father")));
+        assertEquals(List.of("MARK", "DEVOUR", "VOTE", "NIGHT_SPEED"), abilityNames(byName.get("white_werewolf")));
         assertEquals("1 per phase, not two days in a row",
                 byName.get("assassin").get("abilities").get(0).get("limit").asText());
         assertEquals("1 per game", byName.get("witch").get("abilities").get(0).get("limit").asText());
@@ -897,5 +905,100 @@ class CoreServerIntegrationTest {
                 new BackendLink())) {
             assertThrows(IllegalStateException.class, notStarted::port);
         }
+    }
+
+    @Test
+    void aCoupleChatsAndDiesTogetherThenTheDeadHunterShootsTheLastWerewolf() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "village", PLAYERS, Map.of("cupid", 1, "villager", 2, "hunter", 1, "werewolf", 1));
+        JsonNode created = backend.receive("GAME_CREATED");
+        String cupid = playersWithRole(created, "cupid").getFirst();
+        List<String> villagers = playersWithRole(created, "villager");
+        String hunter = playersWithRole(created, "hunter").getFirst();
+        String werewolf = playersWithRole(created, "werewolf").getFirst();
+        scheduler.awaitScheduled(1);
+        scheduler.fire();
+        assertEquals("NIGHT", backend.receive("PHASE_CHANGED").get("phase").asText());
+
+        backend.useAbility("g1", cupid, "PAIR", villagers.get(0), villagers.get(1), null);
+        JsonNode formed = backend.receive("COUPLE_FORMED");
+        assertEquals(1, formed.get("couple").asInt());
+        assertEquals(villagers.get(0), formed.get("playerId").asText());
+        assertEquals(villagers.get(1), formed.get("partnerId").asText());
+        assertEquals(villagers.get(0), backend.receive("COUPLE_FORMED").get("partnerId").asText());
+        JsonNode joined = backend.receive("COUPLE_JOINED");
+        assertEquals(cupid, joined.get("playerId").asText());
+        assertEquals(2, joined.get("lovers").size());
+
+        backend.sendCoupleMessage("g1", villagers.get(0), "I love you");
+        JsonNode chat = backend.receive("COUPLE_MESSAGE");
+        assertEquals(villagers.get(0), chat.get("playerId").asText());
+        assertEquals(villagers.get(1), chat.get("recipientId").asText());
+        assertEquals("I love you", chat.get("text").asText());
+        backend.sendCoupleMessage("g1", cupid, "me too");
+        JsonNode refused = backend.receive("EVENT_REJECTED");
+        assertEquals("SEND_COUPLE_MESSAGE", refused.get("eventType").asText());
+        assertEquals("player " + cupid + " is not a lover of a couple", refused.get("reason").asText());
+
+        backend.killPlayer("g1", villagers.get(0));
+        backend.receive("PLAYER_KILLED");
+        backend.receive("CORPSE_APPEARED");
+        JsonNode grief = backend.receive("PLAYER_KILLED");
+        assertEquals(villagers.get(1), grief.get("playerId").asText());
+        assertEquals("LOVE", grief.get("cause").asText());
+        backend.receive("CORPSE_APPEARED");
+        JsonNode left = backend.receive("COUPLE_LEFT");
+        assertEquals(cupid, left.get("playerId").asText());
+        assertEquals("VILLAGER", left.get("team").asText());
+
+        backend.killPlayer("g1", hunter);
+        backend.receive("PLAYER_KILLED");
+        backend.receive("CORPSE_APPEARED");
+        JsonNode available = backend.receive("DEATH_ABILITY_AVAILABLE");
+        assertEquals(hunter, available.get("playerId").asText());
+        assertEquals("SHOOT", available.get("ability").asText());
+
+        backend.useAbility("g1", hunter, "SHOOT", werewolf);
+        JsonNode shot = backend.receive("PLAYER_KILLED");
+        assertEquals(werewolf, shot.get("playerId").asText());
+        assertEquals(hunter, shot.get("killerId").asText());
+        assertEquals("HUNTER", shot.get("cause").asText());
+        backend.receive("CORPSE_APPEARED");
+        JsonNode ended = backend.receive("GAME_ENDED");
+        assertEquals("VILLAGER", ended.get("winningTeam").asText());
+        List<String> winners = new ArrayList<>();
+        ended.get("winners").forEach(winner -> winners.add(winner.asText()));
+        assertEquals(PLAYERS.stream().filter(player -> player.equals(cupid) || player.equals(hunter)).toList(), winners,
+                "the released cupid wins with the village, not the dead lovers");
+    }
+
+    @Test
+    void kiraGuessesARoleThatKillsAtDawn() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "village", PLAYERS, Map.of("kira", 1, "seer", 1, "villager", 1, "werewolf", 2));
+        JsonNode created = backend.receive("GAME_CREATED");
+        String kira = playersWithRole(created, "kira").getFirst();
+        String seer = playersWithRole(created, "seer").getFirst();
+        assertEquals("SOLO", created.get("teams").get(kira).asText());
+        assertEquals(3, created.get("speeds").get(kira).asInt());
+        scheduler.awaitScheduled(1);
+        scheduler.fire();
+        backend.receive("PHASE_CHANGED");
+
+        backend.useAbility("g1", kira, "GUESS", seer, null, null);
+        assertEquals("GUESS needs a role", backend.receive("EVENT_REJECTED").get("reason").asText());
+        backend.useAbility("g1", kira, "GUESS", seer, null, "seer");
+        JsonNode guessed = backend.receive("ROLE_GUESSED");
+        assertEquals(kira, guessed.get("playerId").asText());
+        assertEquals(seer, guessed.get("target").asText());
+        assertEquals("seer", guessed.get("role").asText());
+
+        scheduler.fire();
+        JsonNode killed = backend.receive("PLAYER_KILLED");
+        assertEquals(seer, killed.get("playerId").asText());
+        assertEquals(kira, killed.get("killerId").asText());
+        assertEquals("KIRA", killed.get("cause").asText());
+        backend.receive("CORPSE_APPEARED");
+        assertEquals("DAY", backend.receive("PHASE_CHANGED").get("phase").asText());
     }
 }

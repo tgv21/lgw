@@ -7,7 +7,19 @@ import com.lgw.core.game.GameStart;
 import com.lgw.core.game.MarksReport;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
+import com.lgw.core.protocol.BearGrowledMessage;
 import com.lgw.core.protocol.CorpseAppearedMessage;
+import com.lgw.core.protocol.CoupleChatMessage;
+import com.lgw.core.protocol.CoupleFormedMessage;
+import com.lgw.core.protocol.CoupleJoinedMessage;
+import com.lgw.core.protocol.CoupleLeftMessage;
+import com.lgw.core.protocol.DeathAbilityAvailableMessage;
+import com.lgw.core.protocol.InfectionAnnouncedMessage;
+import com.lgw.core.protocol.InfectionArmedMessage;
+import com.lgw.core.protocol.MarksCountedMessage;
+import com.lgw.core.protocol.PlayerInfectedMessage;
+import com.lgw.core.protocol.PreyChosenMessage;
+import com.lgw.core.protocol.RoleGuessedMessage;
 import com.lgw.core.protocol.CorpseRemovedMessage;
 import com.lgw.core.protocol.EventRejectedMessage;
 import com.lgw.core.protocol.GameCreatedMessage;
@@ -96,6 +108,29 @@ public final class BackendNotifier implements GameListener {
                         new CorpseRemovedMessage(gameId.value(), corpse.player().value(), corpse.place());
                 case GameUpdate.PlayerRevived revived -> new PlayerRevivedMessage(gameId.value(),
                         revived.reviver().value(), revived.player().value(), revived.place());
+                case GameUpdate.DeathAbilityAvailable available -> new DeathAbilityAvailableMessage(gameId.value(),
+                        available.player().value(), available.ability().name());
+                case GameUpdate.MarksCounted counted ->
+                        new MarksCountedMessage(gameId.value(), counted.player().value(), counted.marks());
+                case GameUpdate.BearGrowled growl -> new BearGrowledMessage(gameId.value(), growl.tamer().value(),
+                        growl.place(), growl.werewolves());
+                case GameUpdate.CoupleFormed formed -> new CoupleFormedMessage(gameId.value(), formed.couple(),
+                        formed.lover().value(), formed.partner().value());
+                case GameUpdate.CoupleJoined joined -> new CoupleJoinedMessage(gameId.value(), joined.couple(),
+                        joined.member().value(), joined.lovers().stream().map(PlayerId::value).toList());
+                case GameUpdate.CoupleLeft left -> new CoupleLeftMessage(gameId.value(), left.couple(),
+                        left.member().value(), left.team().name());
+                case GameUpdate.CoupleMessage message -> new CoupleChatMessage(gameId.value(), message.couple(),
+                        message.sender().value(), message.recipient().value(), message.text());
+                case GameUpdate.RoleGuessed guess -> new RoleGuessedMessage(gameId.value(), guess.guesser().value(),
+                        guess.target().value(), guess.role());
+                case GameUpdate.PreyChosen prey ->
+                        new PreyChosenMessage(gameId.value(), prey.hunter().value(), prey.prey().value());
+                case GameUpdate.InfectionArmed armed ->
+                        new InfectionArmedMessage(gameId.value(), armed.infector().value());
+                case GameUpdate.PlayerInfected infected ->
+                        new PlayerInfectedMessage(gameId.value(), infected.player().value());
+                case GameUpdate.InfectionAnnounced ignored -> new InfectionAnnouncedMessage(gameId.value());
             });
         }
     }
@@ -125,7 +160,7 @@ public final class BackendNotifier implements GameListener {
     public void onGameEnded(GameResult result) {
         sender.send(new GameEndedMessage(
                 result.gameId().value(),
-                result.winningTeam().name(),
+                result.winningTeam() == null ? null : result.winningTeam().name(),
                 result.winners().stream().map(PlayerId::value).toList()));
     }
 }

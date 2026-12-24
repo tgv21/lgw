@@ -1,5 +1,7 @@
 package com.lgw.core.application;
 
+import com.lgw.core.game.event.SendCoupleMessageEvent;
+import com.lgw.core.protocol.SendCoupleMessageMessage;
 import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
@@ -331,5 +333,52 @@ class CommandHandlerTest {
         assertThrows(NullPointerException.class, () -> new CommandHandler(manager, null, roles));
         assertThrows(NullPointerException.class, () -> new CommandHandler(manager, TestMaps.catalog(), null));
         assertThrows(NullPointerException.class, () -> handler.handle(null));
+    }
+
+    @Test
+    void forwardsTheSecondTargetAndTheRoleOfAnAbility() {
+        create("g1", PLAYERS, ROLES);
+        listener.awaitStarted(GameId.of("g1"));
+
+        handler.handle(new UseAbilityMessage("g1", "p1", "PAIR", "p2", "p3", "seer"));
+
+        Rejected rejected = listener.await(Rejected.class, r -> r.gameId().equals(GameId.of("g1")));
+        assertEquals(new UseAbilityEvent(PlayerId.of("p1"), Ability.PAIR, PlayerId.of("p2"), PlayerId.of("p3"), "seer"),
+                rejected.event());
+    }
+
+    @Test
+    void treatsABlankSecondTargetOrRoleAsMissing() {
+        create("g1", PLAYERS, ROLES);
+        listener.awaitStarted(GameId.of("g1"));
+
+        handler.handle(new UseAbilityMessage("g1", "p1", "GUESS", "p2", " ", ""));
+
+        Rejected rejected = listener.await(Rejected.class, r -> r.gameId().equals(GameId.of("g1")));
+        assertEquals(new UseAbilityEvent(PlayerId.of("p1"), Ability.GUESS, PlayerId.of("p2")), rejected.event());
+    }
+
+    @Test
+    void forwardsACoupleMessageToTheGame() {
+        create("g1", PLAYERS, ROLES);
+        listener.awaitStarted(GameId.of("g1"));
+
+        assertEquals(Optional.empty(), handler.handle(new SendCoupleMessageMessage("g1", "p1", "hello")));
+
+        Rejected rejected = listener.await(Rejected.class, r -> r.gameId().equals(GameId.of("g1")));
+        assertEquals(new SendCoupleMessageEvent(PlayerId.of("p1"), "hello"), rejected.event());
+        assertEquals("player p1 is not a lover of a couple", rejected.reason());
+    }
+
+    @Test
+    void rejectsIncompleteCoupleMessages() {
+        assertEquals(Optional.of(new EventRejectedMessage(null, "SEND_COUPLE_MESSAGE", "game id is missing")),
+                handler.handle(new SendCoupleMessageMessage(null, "p1", "hi")));
+        assertEquals(Optional.of(new EventRejectedMessage("g1", "SEND_COUPLE_MESSAGE", "player id is missing")),
+                handler.handle(new SendCoupleMessageMessage("g1", " ", "hi")));
+        assertEquals(Optional.of(new EventRejectedMessage("g1", "SEND_COUPLE_MESSAGE", "text is missing")),
+                handler.handle(new SendCoupleMessageMessage("g1", "p1", null)));
+        assertEquals(Optional.of(new EventRejectedMessage("nope", "SEND_COUPLE_MESSAGE", "unknown game: nope")),
+                handler.handle(new SendCoupleMessageMessage("nope", "p1", "hi")));
     }
 }

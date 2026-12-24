@@ -90,7 +90,7 @@ class TargetedAbilityTest {
 
     @Test
     void needsAnExistingLivingTarget() {
-        assertEquals(EventOutcome.rejected("SEE needs a target"), poke().use(context, user, null));
+        assertEquals(EventOutcome.rejected("SEE needs a target"), poke().use(context, user, (PlayerId) null));
         assertEquals(EventOutcome.rejected("unknown player: ghost"), poke().use(context, user, PlayerId.of("ghost")));
         other.kill();
         assertEquals(EventOutcome.rejected("player other is already dead"), poke().use(context, user, OTHER));
@@ -118,7 +118,7 @@ class TargetedAbilityTest {
     void anActiveRuleCannotImplementAPassiveAbility() {
         assertThrows(IllegalArgumentException.class, () -> new PhaseAbility(Ability.NIGHT_SPEED, Phase.DAY) {
             @Override
-            protected EventOutcome useDuringPhase(AbilityContext ignored, Player player, PlayerId target) {
+            protected EventOutcome useDuringPhase(AbilityContext ignored, Player player, AbilityTarget target) {
                 return EventOutcome.rejected("never");
             }
         });
@@ -128,13 +128,13 @@ class TargetedAbilityTest {
     void requiresAnAbilityAndAPhase() {
         assertThrows(NullPointerException.class, () -> new PhaseAbility(null, Phase.DAY) {
             @Override
-            protected EventOutcome useDuringPhase(AbilityContext ignored, Player player, PlayerId target) {
+            protected EventOutcome useDuringPhase(AbilityContext ignored, Player player, AbilityTarget target) {
                 return EventOutcome.rejected("never");
             }
         });
         assertThrows(NullPointerException.class, () -> new PhaseAbility(Ability.MARK, null) {
             @Override
-            protected EventOutcome useDuringPhase(AbilityContext ignored, Player player, PlayerId target) {
+            protected EventOutcome useDuringPhase(AbilityContext ignored, Player player, AbilityTarget target) {
                 return EventOutcome.rejected("never");
             }
         });

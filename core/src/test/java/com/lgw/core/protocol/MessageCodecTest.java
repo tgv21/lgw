@@ -484,4 +484,106 @@ class MessageCodecTest {
         assertEquals("p3", json.get("playerId").asText());
         assertEquals("mill", json.get("place").asText());
     }
+
+    @Test
+    void decodesUseAbilityWithASecondTargetAndARole() throws ProtocolException {
+        IncomingMessage message = codec.decode("""
+                {"type":"USE_ABILITY","gameId":"g1","playerId":"p1","ability":"PAIR","target":"p2",\
+                "secondTarget":"p3","role":"seer"}""");
+
+        assertEquals(new UseAbilityMessage("g1", "p1", "PAIR", "p2", "p3", "seer"), message);
+    }
+
+    @Test
+    void decodesSendCoupleMessage() throws ProtocolException {
+        assertEquals(new SendCoupleMessageMessage("g1", "p1", "hello"),
+                codec.decode("{\"type\":\"SEND_COUPLE_MESSAGE\",\"gameId\":\"g1\",\"playerId\":\"p1\",\"text\":\"hello\"}"));
+    }
+
+    @Test
+    void encodesTheMessagesOfTheHunter() throws Exception {
+        JsonNode available = encode(new DeathAbilityAvailableMessage("g1", "p1", "SHOOT"));
+        assertEquals("DEATH_ABILITY_AVAILABLE", available.get("type").asText());
+        assertEquals("g1", available.get("gameId").asText());
+        assertEquals("p1", available.get("playerId").asText());
+        assertEquals("SHOOT", available.get("ability").asText());
+
+        JsonNode counted = encode(new MarksCountedMessage("g1", "p1", 2));
+        assertEquals("MARKS_COUNTED", counted.get("type").asText());
+        assertEquals("p1", counted.get("playerId").asText());
+        assertEquals(2, counted.get("marks").asInt());
+    }
+
+    @Test
+    void encodesBearGrowled() throws Exception {
+        JsonNode json = encode(new BearGrowledMessage("g1", "p1", "farm", 3));
+
+        assertEquals("BEAR_GROWLED", json.get("type").asText());
+        assertEquals("p1", json.get("playerId").asText());
+        assertEquals("farm", json.get("place").asText());
+        assertEquals(3, json.get("werewolves").asInt());
+    }
+
+    @Test
+    void encodesTheMessagesOfTheCouples() throws Exception {
+        JsonNode formed = encode(new CoupleFormedMessage("g1", 1, "p1", "p2"));
+        assertEquals("COUPLE_FORMED", formed.get("type").asText());
+        assertEquals(1, formed.get("couple").asInt());
+        assertEquals("p1", formed.get("playerId").asText());
+        assertEquals("p2", formed.get("partnerId").asText());
+
+        JsonNode joined = encode(new CoupleJoinedMessage("g1", 1, "p3", List.of("p1", "p2")));
+        assertEquals("COUPLE_JOINED", joined.get("type").asText());
+        assertEquals("p3", joined.get("playerId").asText());
+        assertEquals("p1", joined.get("lovers").get(0).asText());
+        assertEquals("p2", joined.get("lovers").get(1).asText());
+
+        JsonNode left = encode(new CoupleLeftMessage("g1", 1, "p3", "VILLAGER"));
+        assertEquals("COUPLE_LEFT", left.get("type").asText());
+        assertEquals("VILLAGER", left.get("team").asText());
+
+        JsonNode chat = encode(new CoupleChatMessage("g1", 2, "p1", "p2", "hello"));
+        assertEquals("COUPLE_MESSAGE", chat.get("type").asText());
+        assertEquals(2, chat.get("couple").asInt());
+        assertEquals("p1", chat.get("playerId").asText());
+        assertEquals("p2", chat.get("recipientId").asText());
+        assertEquals("hello", chat.get("text").asText());
+    }
+
+    @Test
+    void encodesTheMessagesOfKiraAndTheWhiteWerewolf() throws Exception {
+        JsonNode guessed = encode(new RoleGuessedMessage("g1", "p1", "p2", "seer"));
+        assertEquals("ROLE_GUESSED", guessed.get("type").asText());
+        assertEquals("p2", guessed.get("target").asText());
+        assertEquals("seer", guessed.get("role").asText());
+
+        JsonNode prey = encode(new PreyChosenMessage("g1", "p1", "p2"));
+        assertEquals("PREY_CHOSEN", prey.get("type").asText());
+        assertEquals("p1", prey.get("playerId").asText());
+        assertEquals("p2", prey.get("target").asText());
+    }
+
+    @Test
+    void encodesTheMessagesOfTheInfection() throws Exception {
+        JsonNode armed = encode(new InfectionArmedMessage("g1", "p1"));
+        assertEquals("INFECTION_ARMED", armed.get("type").asText());
+        assertEquals("p1", armed.get("playerId").asText());
+
+        JsonNode infected = encode(new PlayerInfectedMessage("g1", "p2"));
+        assertEquals("PLAYER_INFECTED", infected.get("type").asText());
+        assertEquals("p2", infected.get("playerId").asText());
+
+        JsonNode announced = encode(new InfectionAnnouncedMessage("g1"));
+        assertEquals("INFECTION_ANNOUNCED", announced.get("type").asText());
+        assertEquals("g1", announced.get("gameId").asText());
+        assertFalse(announced.has("playerId"), "nobody is named");
+    }
+
+    @Test
+    void encodesADrawWithoutWinningTeam() throws Exception {
+        JsonNode json = encode(new GameEndedMessage("g1", null, List.of()));
+
+        assertTrue(json.get("winningTeam").isNull());
+        assertEquals(0, json.get("winners").size());
+    }
 }

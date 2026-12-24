@@ -36,13 +36,14 @@ backend). The whole project runs with `docker compose up` from the repository ro
 com.lgw.core
 ├── CoreApplication      # entry point: wires the components, starts the server
 ├── ServerArguments      # command-line parsing (port)
-├── domain/              # value objects: PlayerId, GameId, Team (incl. SOLO), Phase (DAY / NIGHT), GameTime (day + phase)
+├── domain/              # value objects: PlayerId, GameId, Team (incl. SOLO, COUPLE), Phase (DAY / NIGHT), GameTime (day + phase)
 ├── config/              # GameConfiguration + ConfigurationValidator (legality rules)
 ├── role/                # roles: pure data, no threads, no I/O
 │   ├── Ability          # names + descriptions of what a role may do (active or passive)
 │   ├── Role             # name + base team + default speed + abilities (AbilityGrant: ability + usage limit)
 │   ├── UsageLimit       # how often an ability may be used (polymorphic, see below)
-│   ├── StandardRoles    # villager, werewolf, idiot, seer, chatty_seer, bodyguard, warwick, assassin, witch
+│   ├── StandardRoles    # villager, werewolf, idiot, seer, chatty_seer, bodyguard, warwick, assassin, witch,
+│   │                    #   bear_tamer, hunter, cupid, kira, infect_father, white_werewolf
 │   └── RoleCatalog      # every known role, by name
 ├── map/                 # map sets: pure data + rules, no threads, no I/O
 │   ├── MapGraph         # undirected, unweighted, connected graph of places (MapNode + capacity)
@@ -55,16 +56,17 @@ com.lgw.core
 │   ├── Game             # state of a game, applies events, day/night, detects the end
 │   ├── GameFactory      # validated configuration -> GameSetup -> game (roles + spawns + map)
 │   ├── Player           # a role (fixed) + a team and a speed (may change during the game) + alive/dead
-│   │                    #   + when each ability was used + revoked abilities
+│   │                    #   + when each ability was used + revoked / gained abilities + couple
+│   ├── Couple           # two lovers who die together + other members (e.g. the cupid)
 │   ├── RoleAssigner     # random role distribution following the composition
 │   ├── DayVote          # secret ballots of the current day, counted when the day ends
 │   ├── NightMarks       # marks of the werewolves during the current night (MarksReport for GET_MARKS)
 │   ├── MovementRules    # movement constants (20 s cooldown)
 │   ├── Corpse           # what a dead player leaves where they died, for one day
 │   ├── GameStart        # roles, teams, starting places, phase
-│   ├── GameResult       # winning team + winners (a SOLO player wins alone)
+│   ├── GameResult       # winning team + winners (a SOLO player wins alone; none for a draw)
 │   ├── ability/         # what each ability does (see "Abilities" below)
-│   └── event/           # GameEvent (sealed: kill, move, ability), EventOutcome, GameUpdate, DeathCause
+│   └── event/           # GameEvent (sealed: kill, move, ability, couple message), EventOutcome, GameUpdate, DeathCause
 ├── session/             # concurrency
 │   ├── GameSession      # one thread per game, event queue, end of thread at game end
 │   ├── GameManager      # creates games, routes events, tracks running games
@@ -101,19 +103,24 @@ reads the map files).
    When a `DAY` ends, its vote is counted first: `VOTE_RESULT`, then the `PLAYER_KILLED` of the
    eliminated player (if any), then `PHASE_CHANGED` to the `NIGHT` (unless the elimination ended
    the game). **Day 1 has no vote**: it ends with `PHASE_CHANGED` alone. When a `NIGHT` ends, the
-   most marked player dies first (`PLAYER_KILLED`, `CORPSE_APPEARED`), then `PHASE_CHANGED` to the
-   `DAY` (unless that death ended the game). `PHASE_CHANGED` is followed by a `CORPSE_REMOVED` for
-   every corpse that lay there for one day.
+   hunters learn how many werewolves marked them (`MARKS_COUNTED`), then the most marked player dies
+   (`PLAYER_KILLED`, `CORPSE_APPEARED`) or is infected (`PLAYER_INFECTED`, `INFECTION_ANNOUNCED`),
+   then the victims scheduled for dawn die (white werewolf, Kira), then `PHASE_CHANGED` to the `DAY`
+   (unless a death ended the game). `PHASE_CHANGED` is followed by a `CORPSE_REMOVED` for every
+   corpse that lay there for one day, then by the announcements of the new phase (`BEAR_GROWLED`).
 6. Events (`MOVE_PLAYER`, `USE_ABILITY`, and the admin command `KILL_PLAYER`) are queued and
    applied one by one by the game thread, interleaved with the phase changes. The game, as
    referee, accepts them (`PLAYER_MOVED`, `PLAYER_KILLED`, `PLAYER_MARKED`, `VOTE_CAST`...) or rejects them
    (`EVENT_REJECTED`).
 7. As soon as a single **side** has living players, the game is over (a side is a team, except
-   that every `SOLO` player is a side of their own). The game checks this before
+   that every `SOLO` player is a side of their own, and every couple too). If several players die at
+   once and **nobody** is left alive, the game ends in a **draw** (`winningTeam` `null`, no winner).
+   The game checks this before
    and after every event (accepted or rejected) and every phase change, so a change of team is
    taken into account at the next event or phase change at the latest; once over, the winner never
    changes. Then `GAME_ENDED` is sent with the
-   winners (every player of that team, dead or alive; only the winner for `SOLO`), then the day/night cycle and the thread
+   winners (every player of that team, dead or alive; only the winner for `SOLO`; the members of the
+   couple for `COUPLE`), then the day/night cycle and the thread
    stop and the game is forgotten (its id can be reused).
 
 ### Configuration rules
@@ -141,8 +148,15 @@ reads the map files).
 | `idiot`       | `VILLAGER` | 2     | `VOTE`, `VILLAGE_IDIOT` (passive)                                         |
 | `witch`       | `VILLAGER` | 2     | `RESURRECT` (1 per game), `VOTE`                                          |
 | `assassin`    | `SOLO`     | 3     | `ASSASSINATE` (1 per phase, not two days in a row), `VOTE`                |
+| `bear_tamer`  | `VILLAGER` | 2     | `VOTE`, `GROWL` (passive)                                                 |
+| `hunter`      | `VILLAGER` | 2     | `SHOOT` (1 per game, once dead), `VOTE`, `SENSE_MARKS` (passive)          |
+| `cupid`       | `VILLAGER` | 2     | `PAIR` (1 per game, first night), `VOTE`                                  |
+| `kira`        | `SOLO`     | 3     | `GUESS` (1 per phase), `VOTE`                                             |
+| `infect_father` | `WEREWOLF` | 2   | `MARK`, `INFECT` (1 per game), `VOTE`, `NIGHT_SPEED` (passive)            |
+| `white_werewolf` | `SOLO`  | 2     | `MARK`, `DEVOUR` (1 per phase, not two days in a row), `VOTE`, `NIGHT_SPEED` (passive) |
 
-Unless stated, an ability is unlimited. Every role votes; every werewolf marks and has `NIGHT_SPEED`.
+Unless stated, an ability is unlimited. Every role votes; every werewolf (and the white werewolf, who
+plays alone but as a werewolf) marks and has `NIGHT_SPEED`.
 Voting is an ability like any other, so each role decides whether (and how often) it votes.
 
 A player has a **role** (fixed for the whole game), a **team** (initially the base team of the
@@ -153,7 +167,22 @@ teams.
 **Solo team**: `SOLO` is not a real team. Every player of that team plays alone, against everyone
 else, other `SOLO` players included: two assassins are not together. A `SOLO` player wins only if
 they are the last living player (`GAME_ENDED` with `winningTeam` `SOLO` and that player alone as
-winner). It is the base team of the solo roles (the assassin).
+winner). It is the base team of the solo roles (the assassin, Kira, the white werewolf).
+
+**Couples**: `COUPLE` is not a single team either: it is the team of the members of a couple, and
+**each couple is a side of its own** (two couples never win together). A couple is built on two
+**lovers** (chosen by a cupid, `PAIR`): when one dies, whatever the cause, the other dies at once
+(`PLAYER_KILLED` with `cause` `LOVE`, with a corpse) and the couple is **broken**. A couple may hold
+other members, who are not lovers (the cupid who formed it joins it): they win with the couple but
+do not die with it; when the couple breaks, they go back to the base team of their role
+(`COUPLE_LEFT`). A player is in one couple at most. **A member of a couple never changes team** while
+in it (cupid included): an infected member gains `MARK` and `NIGHT_SPEED` and plays with the
+werewolves, but stays in the `COUPLE` team and wins with the couple only; if the couple breaks, an
+infected cupid goes back to the village, not to the werewolves. The couple wins when only its members are left alive (`GAME_ENDED` with
+`winningTeam` `COUPLE` and its members, lovers first, dead or alive). The dead lovers of a broken couple
+lost with it; a lover brought back to life by the witch is back in their own team. The two living
+lovers of a couple may write to each other at will (`SEND_COUPLE_MESSAGE` → `COUPLE_MESSAGE`); when a
+player becomes a lover, they are told with the name of the other lover (`COUPLE_FORMED`).
 
 ### Abilities
 
@@ -164,33 +193,47 @@ marks, protections) lives in the game, reached through `AbilityContext`.
 
 ```
 AbilityRule (sealed)
-├── ActiveAbility            used by the player (USE_ABILITY)
+├── ActiveAbility            used by the player (USE_ABILITY), with an AbilityTarget (player, second player, role)
 │   ├── ResurrectAbility     any phase, a corpse on the user's place
+│   ├── ShootAbility         usableWhenDead: any phase, only once dead, until the end of the phase after the death
 │   └── PhaseAbility         usable during one phase only (+ optional extra condition)
 │       ├── SpotLonersAbility        NIGHT, no target
+│       ├── PairAbility              NIGHT of day 1, two different living players in no couple
+│       ├── GuessAbility             NIGHT, a living player + a role name; right → dies at dawn
+│       ├── InfectAbility            NIGHT, no target; the victim of the werewolves is infected
 │       └── TargetedAbility  + target given, known, alive, not the user (unless allowed)
 │           ├── VoteAbility          DAY, from day 2
 │           ├── SeeAbility           DAY
 │           ├── ProtectAbility       DAY, self allowed, not the same player two days in a row
 │           ├── MarkAbility          NIGHT, same place, once per target
-│           └── AssassinateAbility   NIGHT, same place, kills at once (no corpse)
+│           ├── AssassinateAbility   NIGHT, same place, kills at once (no corpse)
+│           └── DevourAbility        NIGHT, same place, dies at dawn
 └── PassiveAbility           applied by the game through hooks (no-op by default)
-    ├── NightSpeedAbility    onPhaseStarted: +1 speed at nightfall, -1 at daybreak
+    ├── NightSpeedAbility    onPhaseStarted: +1 speed at nightfall, -1 at daybreak (only if given)
     ├── GossipAbility        afterUse: a RoleSeen is followed by a RoleAnnounced
-    └── VillageIdiotAbility  onVotedOut: survives, revealed, VOTE (and itself) revoked
+    ├── VillageIdiotAbility  onVotedOut: survives, revealed, VOTE (and itself) revoked
+    ├── SenseMarksAbility    onNightEnded: number of werewolves who marked the owner
+    └── GrowlAbility         afterPhaseStarted: at daybreak, number of werewolves on the owner's place
 ```
 
-Before a rule is called, the game checks, in this order: the user exists and is alive, their role
-grants the ability (`role <role> cannot use <ABILITY>`), the ability is not passive
+Before a rule is called, the game checks, in this order: the user exists and is alive (unless the
+rule is `usableWhenDead`), they hold the ability, from their role or gained during the game
+(`role <role> cannot use <ABILITY>`), the ability is not passive
 (`<ABILITY> is passive and cannot be used`), it was not revoked (`player <id> can no longer use
 <ABILITY>`), and its usage limit. The rule then checks the phase (`<ABILITY> can only be used
 during the day|night`), its extra condition, and the target. After an accepted use, the passive
-abilities of the user may add updates (`afterUse`).
+abilities of the user may add updates (`afterUse`), if the user is still alive.
 
 Passive hooks: `onPhaseStarted` is called for every player of a role granting the ability, dead or
 alive, revoked or not, so that a temporary effect is always undone as it was done (the night speed
-never accumulates: a werewolf moves 2 times per day and 3 per night, Warwick 3 and 4).
-`afterUse` and `onVotedOut` only apply to a living player whose ability was not revoked.
+never accumulates: a werewolf moves 2 times per day and 3 per night, Warwick 3 and 4; the bonus is
+only removed if it was given, so a player infected during a night is not slowed down at daybreak).
+`afterUse`, `onVotedOut`, `onNightEnded` and `afterPhaseStarted` only apply to a living player whose
+ability was not revoked.
+
+A player may **gain** abilities their role does not grant: an infected player gains `MARK` and
+`NIGHT_SPEED` (`StandardRoles.WEREWOLF_ABILITIES`). When a player dies holding an ability usable when
+dead that they may still use (the hunter's `SHOOT`), they are told (`DEATH_ABILITY_AVAILABLE`).
 
 To add a role, combine existing abilities in `StandardRoles`. To add an ability: a constant in
 `Ability`, a rule extending the right base class, a line in `AbilityRules`, and a `GameUpdate`
@@ -220,7 +263,7 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
 - `KILL_PLAYER` is an **administration command** (used by admins during a game, not by players):
   rejected if the game is unknown/over, the target is unknown, or already dead. It ignores the
   phase. A dead player leaves the map (their place is freed). `killerId` is `null`, `cause` is
-  `ADMIN`; the player leaves a corpse.
+  `ADMIN`; the player leaves a corpse. Like every death, it kills the other lover of a lover.
 - **Corpses**: a dead player leaves a **corpse** on the place where they died (`CORPSE_APPEARED`,
   right after `PLAYER_KILLED`), except when the village votes them out (`VOTE`) or the assassin kills
   them (`ASSASSIN`) (`DeathCause.leavesCorpse()`). A corpse lies there for **one day**: it disappears
@@ -263,6 +306,35 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
     row** (`everyOtherPhase`); needs a living target, not the assassin, on the **same place**. The
     target dies at once: `PLAYER_KILLED` with `cause` `ASSASSIN` and the assassin as `killerId`, and
     **no corpse**. The bodyguard does not protect from it.
+  - `SHOOT` (hunter): **only once dead**, during the phase of the death or the next one (`SHOOT can
+    only be used after your death`, `SHOOT can only be used until the end of the phase after your
+    death`), **once per game**; needs a living target, not the hunter, **wherever** they stand. The
+    target dies at once: `PLAYER_KILLED` with `cause` `HUNTER` and the hunter as `killerId`, with a
+    corpse. A hunter brought back to life who has not shot may shoot after their next death.
+  - `PAIR` (cupid): only during the **first night** (`PAIR can only be used during the first night`),
+    **once per game**; needs `target` and `secondTarget` (`PAIR needs a second target`): two different
+    living players (`the two lovers must be different players`), the cupid included, wherever they
+    stand, in no couple yet (`player <id> is already in a couple`). They become the lovers of a new
+    couple (numbered from 1 in the game): `COUPLE_FORMED` for each lover, with the other one. The
+    cupid then joins the couple (`COUPLE_JOINED`), unless already in one (e.g. a lover).
+  - `GUESS` (Kira): only during the `NIGHT`, **once per night**; needs a living target, not Kira,
+    wherever they stand, and a `role` (`GUESS needs a role`). The answer is `ROLE_GUESSED` (**for Kira
+    only**), whether right or wrong. If the role name is exactly the role of the target, the target
+    dies **when the night ends** (`PLAYER_KILLED` with `cause` `KIRA` and Kira as `killerId`, with a
+    corpse), if both are still alive then. The bodyguard does not protect from it.
+  - `INFECT` (infect father): only during the `NIGHT`, **once per game**, no target. The answer is
+    `INFECTION_ARMED` (**for the infect father only**). When the night ends, if the infect father is
+    still alive, the victim of the werewolves is **infected instead of killed**: they join the
+    werewolf team (their role does not change; a member of a couple stays in the `COUPLE` team), gain
+    `MARK` and `NIGHT_SPEED`, and are told
+    (`PLAYER_INFECTED`, **for that player only**); every player learns that someone was infected
+    (`INFECTION_ANNOUNCED`, nobody named). A protected victim is neither killed nor infected; without
+    victim, the infection is lost.
+  - `DEVOUR` (white werewolf): only during the `NIGHT`, once per night and **never two nights in a
+    row**; needs a living target, not the white werewolf, on the **same place**. The answer is
+    `PREY_CHOSEN` (**for the white werewolf only**); the target dies **when the night ends**, after the
+    victim of the werewolves (`PLAYER_KILLED` with `cause` `WHITE_WEREWOLF`, with a corpse), if both
+    are still alive then. The bodyguard does not protect from it.
   - `RESURRECT` (witch): during the `DAY` or the `NIGHT`, **once per game**; needs a dead player
     whose corpse lies on the **witch's place** (`player <id> is alive`, `player <id> left no
     corpse`, `the corpse of <id> is not on your place`), and room on that place (`place <p> is
@@ -273,6 +345,19 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
   `IDIOT_REVEALED` (**for the whole village**) instead of `PLAYER_KILLED`; they stay on the map and
   lose `VOTE` for the rest of the game. If the village designates them again, they die. Werewolves
   and admins kill them normally.
+- **Passive abilities**: `SENSE_MARKS` (hunter): when each night ends, before its deaths, the living
+  hunter learns how many living werewolves marked them (`MARKS_COUNTED`, **for the hunter only**,
+  0 included). `GROWL` (bear tamer): when each day starts (from day 2: day 1 starts with the game),
+  the number of living players of the `WEREWOLF` team (current team: neither the white werewolf nor a
+  werewolf in a couple) on the place of the living bear tamer, the tamer excluded, is announced
+  (`BEAR_GROWLED`, **for every player**, with the tamer and the place).
+- **Couple chat** (`SEND_COUPLE_MESSAGE`): only a living lover of an unbroken couple (`player <id> is
+  not a lover of a couple`), any phase, unlimited; the text must not be blank (`message is empty`)
+  nor longer than 500 characters (`message is too long (at most 500 characters)`). The answer is
+  `COUPLE_MESSAGE` (**for both lovers**).
+- **End of the night**: all the victims are chosen first (the victim of the werewolves, then the deaths
+  scheduled by living white werewolves and Kiras), then they die, so a killer who dies at dawn still
+  kills; a player is never killed twice. Two last players may thus kill each other: a draw.
 - **Kill of the werewolves**, when the `NIGHT` ends: only the marks of living werewolves on living
   players count. The player marked by the most werewolves dies (`PLAYER_KILLED` with `cause`
   `WEREWOLVES`, `killerId` `null`); on a tie, the victim is **drawn at random** among the tied
@@ -323,7 +408,8 @@ are dropped).
 |---------------|---------------------------------------------------------------|
 | `CREATE_GAME` | `gameId`, `map`, `players` (string[]), `roles` (role name → count), `phaseDurationSeconds` (int ≥ 60) |
 | `MOVE_PLAYER` | `gameId`, `playerId`, `destination`                           |
-| `USE_ABILITY` | `gameId`, `playerId`, `ability`, `target` (optional)          |
+| `USE_ABILITY` | `gameId`, `playerId`, `ability`, `target` (optional), `secondTarget` (optional, `PAIR`), `role` (optional, `GUESS`) |
+| `SEND_COUPLE_MESSAGE` | `gameId`, `playerId` (a lover), `text`                |
 | `KILL_PLAYER` | `gameId`, `target` — admin command                            |
 | `LIST_MAPS`   | —                                                             |
 | `GET_MAP`     | `map`                                                         |
@@ -339,13 +425,17 @@ are dropped).
 {"type":"USE_ABILITY","gameId":"g1","playerId":"p4","ability":"MARK","target":"p1"}
 {"type":"GET_MARKS","gameId":"g1"}
 {"type":"USE_ABILITY","gameId":"g1","playerId":"p2","ability":"VOTE","target":"p4"}
+{"type":"USE_ABILITY","gameId":"g1","playerId":"p3","ability":"PAIR","target":"p1","secondTarget":"p5"}
+{"type":"USE_ABILITY","gameId":"g1","playerId":"p4","ability":"GUESS","target":"p2","role":"seer"}
+{"type":"SEND_COUPLE_MESSAGE","gameId":"g1","playerId":"p1","text":"see you at the mill"}
 {"type":"KILL_PLAYER","gameId":"g1","target":"p3"}
 ```
 
 Role names: `villager`, `werewolf`, `idiot`, `seer`, `chatty_seer`, `bodyguard`, `warwick`,
-`assassin`, `witch`. Team names: `VILLAGER`, `WEREWOLF`, `SOLO`. Ability names: `MARK`, `VOTE`,
-`SEE`, `PROTECT`, `ASSASSINATE`, `RESURRECT`, `SPOT_LONERS`
-(`NIGHT_SPEED`, `GOSSIP` and `VILLAGE_IDIOT` are passive: they cannot be used).
+`assassin`, `witch`, `bear_tamer`, `hunter`, `cupid`, `kira`, `infect_father`, `white_werewolf`.
+Team names: `VILLAGER`, `WEREWOLF`, `SOLO`, `COUPLE`. Ability names: `MARK`, `VOTE`, `SEE`, `PROTECT`,
+`ASSASSINATE`, `RESURRECT`, `SPOT_LONERS`, `SHOOT`, `PAIR`, `GUESS`, `INFECT`, `DEVOUR`
+(`NIGHT_SPEED`, `GOSSIP`, `VILLAGE_IDIOT`, `SENSE_MARKS` and `GROWL` are passive: they cannot be used).
 
 ### Core → backend
 
@@ -353,7 +443,19 @@ Role names: `villager`, `werewolf`, `idiot`, `seer`, `chatty_seer`, `bodyguard`,
 |------------------|-----------------------------------------------------|----------------------------------------|
 | `GAME_CREATED`   | `gameId`, `map`, `roles` (player id → role name), `teams` (player id → team name), `speeds` (player id → speed), `positions` (player id → place), `phase`, `day`, `phaseDurationSeconds` | game thread started |
 | `GAME_REJECTED`  | `gameId`, `reason`                                  | illegal configuration                  |
-| `PLAYER_KILLED`  | `gameId`, `playerId`, `killerId` (the assassin for `ASSASSIN`, otherwise `null`), `cause` (`ADMIN`/`WEREWOLVES`/`VOTE`/`ASSASSIN`) | a player died (not sent for a protected victim nor for the first elimination of the idiot) |
+| `PLAYER_KILLED`  | `gameId`, `playerId`, `killerId` (the assassin / hunter / Kira / white werewolf for `ASSASSIN` / `HUNTER` / `KIRA` / `WHITE_WEREWOLF`, otherwise `null`), `cause` (`ADMIN`/`WEREWOLVES`/`VOTE`/`ASSASSIN`/`LOVE`/`HUNTER`/`KIRA`/`WHITE_WEREWOLF`) | a player died (not sent for a protected or infected victim nor for the first elimination of the idiot) |
+| `DEATH_ABILITY_AVAILABLE` | `gameId`, `playerId`, `ability` (e.g. `SHOOT`) | right after the death of a player who may still use an ability — for that player only |
+| `MARKS_COUNTED`  | `gameId`, `playerId`, `marks` (int)                 | end of each night, for each living hunter — for that player only |
+| `BEAR_GROWLED`   | `gameId`, `playerId` (the bear tamer), `place`, `werewolves` (int) | start of each day from day 2, after `PHASE_CHANGED` — for every player |
+| `COUPLE_FORMED`  | `gameId`, `couple` (int, from 1), `playerId` (a lover), `partnerId` | `PAIR` accepted, once per lover — for that lover only |
+| `COUPLE_JOINED`  | `gameId`, `couple`, `playerId` (e.g. the cupid), `lovers` (string[]) | after the `COUPLE_FORMED` of a couple the cupid joins — for that player only |
+| `COUPLE_LEFT`    | `gameId`, `couple`, `playerId`, `team` (their team from now on) | a couple broke: for each member who was not a lover — for that player only |
+| `COUPLE_MESSAGE` | `gameId`, `couple`, `playerId` (the writer), `recipientId`, `text` | `SEND_COUPLE_MESSAGE` accepted — for both lovers |
+| `ROLE_GUESSED`   | `gameId`, `playerId` (Kira), `target`, `role`       | `GUESS` accepted (right or wrong) — for Kira only |
+| `PREY_CHOSEN`    | `gameId`, `playerId` (the white werewolf), `target` | `DEVOUR` accepted — for the white werewolf only |
+| `INFECTION_ARMED` | `gameId`, `playerId` (the infect father)           | `INFECT` accepted — for the infect father only |
+| `PLAYER_INFECTED` | `gameId`, `playerId`                               | end of the night, instead of the `PLAYER_KILLED` of the victim — for that player only |
+| `INFECTION_ANNOUNCED` | `gameId` (no player)                           | right after `PLAYER_INFECTED` — for every player |
 | `CORPSE_APPEARED` | `gameId`, `playerId`, `place`                      | right after a `PLAYER_KILLED` that leaves a corpse — for the whole village |
 | `CORPSE_REMOVED` | `gameId`, `playerId`, `place`                       | one day after the death, right after `PHASE_CHANGED` — for the whole village |
 | `PLAYER_REVIVED` | `gameId`, `reviverId` (the witch), `playerId`, `place` | `RESURRECT` accepted — for the whole village |
@@ -370,7 +472,7 @@ Role names: `villager`, `werewolf`, `idiot`, `seer`, `chatty_seer`, `bodyguard`,
 | `PHASE_CHANGED`  | `gameId`, `phase` (`DAY`/`NIGHT`), `day`            | every `phaseDurationSeconds`           |
 | `PLAYER_MOVED`   | `gameId`, `playerId`, `from`, `to`                  | move accepted                          |
 | `EVENT_REJECTED` | `gameId`, `eventType`, `reason`                     | event refused (state unchanged)        |
-| `GAME_ENDED`     | `gameId`, `winningTeam` (`SOLO` for a solo winner), `winners` (string[]) | one side left, thread destroyed |
+| `GAME_ENDED`     | `gameId`, `winningTeam` (`SOLO` for a solo winner, `COUPLE` for a couple, `null` for a draw), `winners` (string[], empty for a draw) | one side left (or nobody), thread destroyed |
 | `ERROR`          | `reason`                                            | malformed message / connection refused |
 | `CORE_SHUTDOWN`  | `reason`, `interruptedGames` (string[])             | core stopping: last message, then EOF  |
 | `MAP_LIST`       | `maps` (`name`, `description`, `playerCounts`)[]    | answer to `LIST_MAPS`                  |

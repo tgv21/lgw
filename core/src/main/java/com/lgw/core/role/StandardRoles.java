@@ -5,8 +5,9 @@ import com.lgw.core.domain.Team;
 import java.util.List;
 
 /**
- * The roles shipped with the core. Every role votes; the werewolves (werewolf, Warwick) also mark at
- * night and move one more time during the night. The assassin plays alone ({@link Team#SOLO}).
+ * The roles shipped with the core. Every role votes; the werewolves (werewolf, Warwick, infect father)
+ * and the white werewolf also mark at night and move one more time during the night. The assassin, Kira
+ * and the white werewolf play alone ({@link Team#SOLO}).
  */
 public final class StandardRoles {
 
@@ -60,8 +61,45 @@ public final class StandardRoles {
     public static final Role WITCH = new Role("witch", Team.VILLAGER, DEFAULT_SPEED,
             List.of(new AbilityGrant(Ability.RESURRECT, UsageLimit.perGame(1)), VOTE));
 
+    /**
+     * A villager whose bear growls: when a day starts, the number of werewolves on their place is
+     * announced to every player.
+     */
+    public static final Role BEAR_TAMER = new Role("bear_tamer", Team.VILLAGER, DEFAULT_SPEED,
+            List.of(VOTE, AbilityGrant.passive(Ability.GROWL)));
+
+    /**
+     * A villager who learns, when each night ends, how many werewolves marked them; once dead, they may
+     * shoot a player.
+     */
+    public static final Role HUNTER = new Role("hunter", Team.VILLAGER, DEFAULT_SPEED,
+            List.of(new AbilityGrant(Ability.SHOOT, UsageLimit.perGame(1)), VOTE,
+                    AbilityGrant.passive(Ability.SENSE_MARKS)));
+
+    /** A villager who forms a couple during the first night, and joins it. */
+    public static final Role CUPID = new Role("cupid", Team.VILLAGER, DEFAULT_SPEED,
+            List.of(new AbilityGrant(Ability.PAIR, UsageLimit.perGame(1)), VOTE));
+
+    /** Plays alone, and fast. Guesses the role of a player each night: right, the player dies at dawn. */
+    public static final Role KIRA = new Role("kira", Team.SOLO, 3,
+            List.of(new AbilityGrant(Ability.GUESS, UsageLimit.perPhase(1)), VOTE));
+
+    /** A werewolf who, once a game, turns the victim of the werewolves into a werewolf. */
+    public static final Role INFECT_FATHER = new Role("infect_father", Team.WEREWOLF, DEFAULT_SPEED,
+            List.of(MARK, new AbilityGrant(Ability.INFECT, UsageLimit.perGame(1)), VOTE, NIGHT_SPEED));
+
+    /**
+     * Plays alone, but as a werewolf: marks with them and moves one more time at night. Every other night,
+     * also devours a player on their place, who dies at dawn.
+     */
+    public static final Role WHITE_WEREWOLF = new Role("white_werewolf", Team.SOLO, DEFAULT_SPEED,
+            List.of(MARK, new AbilityGrant(Ability.DEVOUR, UsageLimit.everyOtherPhase()), VOTE, NIGHT_SPEED));
+
     public static final List<Role> ALL = List.of(VILLAGER, WEREWOLF, IDIOT, SEER, CHATTY_SEER, BODYGUARD, WARWICK,
-            ASSASSIN, WITCH);
+            ASSASSIN, WITCH, BEAR_TAMER, HUNTER, CUPID, KIRA, INFECT_FATHER, WHITE_WEREWOLF);
+
+    /** What a player who joins the werewolves during the game (infected) gains: they mark and are faster at night. */
+    public static final List<AbilityGrant> WEREWOLF_ABILITIES = List.of(MARK, NIGHT_SPEED);
 
     private StandardRoles() {
     }

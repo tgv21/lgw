@@ -36,6 +36,10 @@ final class FakeContext implements AbilityContext {
     final Map<PlayerId, Corpse> corpses = new HashMap<>();
     final List<List<Object>> kills = new ArrayList<>();
     final List<List<PlayerId>> revivals = new ArrayList<>();
+    final List<List<Object>> dawnKills = new ArrayList<>();
+    final List<PlayerId> infectors = new ArrayList<>();
+    final Map<PlayerId, GameTime> deathTimes = new HashMap<>();
+    final List<List<PlayerId>> couples = new ArrayList<>();
 
     /** Kills the player and leaves their corpse on their place. */
     void leaveCorpse(Player player) {
@@ -125,5 +129,31 @@ final class FakeContext implements AbilityContext {
         players.get(player).revive();
         positions.put(player, corpse.place());
         return new GameUpdate.PlayerRevived(reviver, player, corpse.place());
+    }
+
+    @Override
+    public List<PlayerId> playersOn(String place) {
+        return players.keySet().stream().filter(id -> place.equals(positionOf(id).orElse(null))).toList();
+    }
+
+    @Override
+    public void scheduleDawnKill(PlayerId killer, PlayerId victim, DeathCause cause) {
+        dawnKills.add(List.of(killer, victim, cause));
+    }
+
+    @Override
+    public void armInfection(PlayerId infector) {
+        infectors.add(infector);
+    }
+
+    @Override
+    public Optional<GameTime> deathTimeOf(PlayerId player) {
+        return Optional.ofNullable(deathTimes.get(player));
+    }
+
+    @Override
+    public List<GameUpdate> formCouple(PlayerId matchmaker, PlayerId firstLover, PlayerId secondLover) {
+        couples.add(List.of(matchmaker, firstLover, secondLover));
+        return List.of(new GameUpdate.CoupleFormed(couples.size(), firstLover, secondLover));
     }
 }

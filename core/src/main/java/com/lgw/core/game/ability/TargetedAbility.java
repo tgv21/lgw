@@ -29,21 +29,37 @@ public abstract class TargetedAbility extends PhaseAbility {
     }
 
     @Override
-    protected final EventOutcome useDuringPhase(AbilityContext context, Player user, PlayerId targetId) {
+    protected final EventOutcome useDuringPhase(AbilityContext context, Player user, AbilityTarget target) {
+        Optional<String> invalid = invalidTarget(context, ability(), user, target.player(), selfTargetAllowed);
+        if (invalid.isPresent()) {
+            return EventOutcome.rejected(invalid.get());
+        }
+        return useOn(context, user, context.player(target.player()).orElseThrow());
+    }
+
+    /**
+     * Checks a targeted player: given, known, alive and, unless allowed, not the user.
+     *
+     * @param ability           the ability used, for the reason
+     * @param selfTargetAllowed whether the user may target themselves
+     * @return why the target is not valid, empty if it is
+     */
+    static Optional<String> invalidTarget(AbilityContext context, Ability ability, Player user, PlayerId targetId,
+                                          boolean selfTargetAllowed) {
         if (targetId == null) {
-            return EventOutcome.rejected(ability() + " needs a target");
+            return Optional.of(ability + " needs a target");
         }
         Optional<Player> target = context.player(targetId);
         if (target.isEmpty()) {
-            return EventOutcome.rejected("unknown player: " + targetId);
+            return Optional.of("unknown player: " + targetId);
         }
         if (!selfTargetAllowed && target.get() == user) {
-            return EventOutcome.rejected("a player cannot target themselves");
+            return Optional.of("a player cannot target themselves");
         }
         if (!target.get().isAlive()) {
-            return EventOutcome.rejected("player " + targetId + " is already dead");
+            return Optional.of("player " + targetId + " is already dead");
         }
-        return useOn(context, user, target.get());
+        return Optional.empty();
     }
 
     /**

@@ -1,7 +1,6 @@
 package com.lgw.core.game.ability;
 
 import com.lgw.core.domain.Phase;
-import com.lgw.core.domain.PlayerId;
 import com.lgw.core.game.Player;
 import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameUpdate;
@@ -18,7 +17,7 @@ final class SpotLonersAbility extends PhaseAbility {
     }
 
     @Override
-    protected EventOutcome useDuringPhase(AbilityContext context, Player user, PlayerId target) {
+    protected EventOutcome useDuringPhase(AbilityContext context, Player user, AbilityTarget target) {
         return EventOutcome.applied(new GameUpdate.LonersSpotted(user.id(), context.placesWithOccupancy(1)));
     }
 }

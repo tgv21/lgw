@@ -22,16 +22,17 @@ final class ResurrectAbility implements ActiveAbility {
     }
 
     @Override
-    public EventOutcome use(AbilityContext context, Player user, PlayerId targetId) {
+    public EventOutcome use(AbilityContext context, Player user, AbilityTarget target) {
         Objects.requireNonNull(context, "context");
+        PlayerId targetId = target.player();
         if (targetId == null) {
             return EventOutcome.rejected(ability() + " needs a target");
         }
-        Optional<Player> target = context.player(targetId);
-        if (target.isEmpty()) {
+        Optional<Player> dead = context.player(targetId);
+        if (dead.isEmpty()) {
             return EventOutcome.rejected("unknown player: " + targetId);
         }
-        if (target.get().isAlive()) {
+        if (dead.get().isAlive()) {
             return EventOutcome.rejected("player " + targetId + " is alive");
         }
         Optional<Corpse> corpse = context.corpseOf(targetId);

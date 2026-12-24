@@ -1,5 +1,18 @@
 package com.lgw.core.application;
 
+import com.lgw.core.game.event.SendCoupleMessageEvent;
+import com.lgw.core.protocol.InfectionAnnouncedMessage;
+import com.lgw.core.protocol.PlayerInfectedMessage;
+import com.lgw.core.protocol.InfectionArmedMessage;
+import com.lgw.core.protocol.PreyChosenMessage;
+import com.lgw.core.protocol.RoleGuessedMessage;
+import com.lgw.core.protocol.CoupleLeftMessage;
+import com.lgw.core.protocol.CoupleChatMessage;
+import com.lgw.core.protocol.CoupleJoinedMessage;
+import com.lgw.core.protocol.CoupleFormedMessage;
+import com.lgw.core.protocol.BearGrowledMessage;
+import com.lgw.core.protocol.DeathAbilityAvailableMessage;
+import com.lgw.core.protocol.MarksCountedMessage;
 import com.lgw.core.protocol.PlayerRevivedMessage;
 import com.lgw.core.protocol.CorpseRemovedMessage;
 import com.lgw.core.protocol.CorpseAppearedMessage;
@@ -285,5 +298,64 @@ class BackendNotifierTest {
                 List.of(new GameUpdate.PlayerKilled(PlayerId.of("p2"), PlayerId.of("p1"), DeathCause.ASSASSIN)));
 
         assertEquals(List.of(new PlayerKilledMessage("g1", "p2", "p1", "ASSASSIN")), sent);
+    }
+
+    @Test
+    void reportsTheUpdatesOfTheHunterAndTheBearTamer() {
+        notifier.onGameUpdated(GAME_ID, List.of(new GameUpdate.MarksCounted(PlayerId.of("p1"), 2),
+                new GameUpdate.DeathAbilityAvailable(PlayerId.of("p1"), Ability.SHOOT),
+                new GameUpdate.BearGrowled(PlayerId.of("p2"), "farm", 1)));
+
+        assertEquals(List.of(new MarksCountedMessage("g1", "p1", 2), new DeathAbilityAvailableMessage("g1", "p1", "SHOOT"),
+                new BearGrowledMessage("g1", "p2", "farm", 1)), sent);
+    }
+
+    @Test
+    void reportsTheShotOfTheHunter() {
+        notifier.onEventAccepted(GAME_ID, new UseAbilityEvent(PlayerId.of("p1"), Ability.SHOOT, PlayerId.of("p2")),
+                List.of(new GameUpdate.PlayerKilled(PlayerId.of("p2"), PlayerId.of("p1"), DeathCause.HUNTER)));
+
+        assertEquals(List.of(new PlayerKilledMessage("g1", "p2", "p1", "HUNTER")), sent);
+    }
+
+    @Test
+    void reportsTheUpdatesOfTheCouples() {
+        PlayerId p1 = PlayerId.of("p1");
+        PlayerId p2 = PlayerId.of("p2");
+        PlayerId cupid = PlayerId.of("cupid");
+        notifier.onEventAccepted(GAME_ID, new UseAbilityEvent(cupid, Ability.PAIR, p1, p2, null),
+                List.of(new GameUpdate.CoupleFormed(1, p1, p2), new GameUpdate.CoupleJoined(1, cupid, List.of(p1, p2))));
+        notifier.onEventAccepted(GAME_ID, new SendCoupleMessageEvent(p1, "hi"),
+                List.of(new GameUpdate.CoupleMessage(1, p1, p2, "hi")));
+        notifier.onGameUpdated(GAME_ID, List.of(new GameUpdate.PlayerKilled(p2, null, DeathCause.LOVE),
+                new GameUpdate.CoupleLeft(1, cupid, Team.VILLAGER)));
+
+        assertEquals(List.of(new CoupleFormedMessage("g1", 1, "p1", "p2"),
+                new CoupleJoinedMessage("g1", 1, "cupid", List.of("p1", "p2")),
+                new CoupleChatMessage("g1", 1, "p1", "p2", "hi"), new PlayerKilledMessage("g1", "p2", null, "LOVE"),
+                new CoupleLeftMessage("g1", 1, "cupid", "VILLAGER")), sent);
+    }
+
+    @Test
+    void reportsTheUpdatesOfKiraTheWhiteWerewolfAndTheInfectFather() {
+        notifier.onGameUpdated(GAME_ID, List.of(new GameUpdate.RoleGuessed(PlayerId.of("k"), PlayerId.of("p1"), "seer"),
+                new GameUpdate.PreyChosen(PlayerId.of("w"), PlayerId.of("p2")), new GameUpdate.InfectionArmed(PlayerId.of("f")),
+                new GameUpdate.PlayerInfected(PlayerId.of("p3")), new GameUpdate.InfectionAnnounced(),
+                new GameUpdate.PlayerKilled(PlayerId.of("p1"), PlayerId.of("k"), DeathCause.KIRA),
+                new GameUpdate.PlayerKilled(PlayerId.of("p2"), PlayerId.of("w"), DeathCause.WHITE_WEREWOLF)));
+
+        assertEquals(List.of(new RoleGuessedMessage("g1", "k", "p1", "seer"), new PreyChosenMessage("g1", "w", "p2"),
+                new InfectionArmedMessage("g1", "f"), new PlayerInfectedMessage("g1", "p3"), new InfectionAnnouncedMessage("g1"),
+                new PlayerKilledMessage("g1", "p1", "k", "KIRA"), new PlayerKilledMessage("g1", "p2", "w", "WHITE_WEREWOLF")),
+                sent);
+    }
+
+    @Test
+    void reportsACoupleVictoryAndADraw() {
+        notifier.onGameEnded(new GameResult(GAME_ID, Team.COUPLE, List.of(PlayerId.of("p1"), PlayerId.of("p2"))));
+        notifier.onGameEnded(new GameResult(GameId.of("g2"), null, List.of()));
+
+        assertEquals(List.of(new GameEndedMessage("g1", "COUPLE", List.of("p1", "p2")),
+                new GameEndedMessage("g2", null, List.of())), sent);
     }
 }
