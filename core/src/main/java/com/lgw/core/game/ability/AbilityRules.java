@@ -28,6 +28,13 @@ public final class AbilityRules {
                 case NIGHT_SPEED -> new NightSpeedAbility();
                 case GOSSIP -> new GossipAbility();
                 case VILLAGE_IDIOT -> new VillageIdiotAbility();
+                case SHOOT -> new ShootAbility();
+                case PAIR -> new PairAbility();
+                case GUESS -> new GuessAbility();
+                case INFECT -> new InfectAbility();
+                case DEVOUR -> new DevourAbility();
+                case SENSE_MARKS -> new SenseMarksAbility();
+                case GROWL -> new GrowlAbility();
             };
             if (rule.ability() != ability || (rule instanceof PassiveAbility) != ability.passive()) {
                 throw new IllegalStateException("wrong rule for ability " + ability);

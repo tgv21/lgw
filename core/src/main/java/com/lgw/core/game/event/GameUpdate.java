@@ -2,6 +2,8 @@ package com.lgw.core.game.event;
 
 import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
+import com.lgw.core.domain.Team;
+import com.lgw.core.role.Ability;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -18,7 +20,9 @@ public sealed interface GameUpdate {
      * The player died and left the map.
      *
      * @param player the dead player
-     * @param killer the player whose ability killed them, {@code null} when no single player killed them (administration kill, werewolves, vote); the assassin for {@code ASSASSIN}
+     * @param killer the player whose ability killed them, {@code null} when no single player killed them
+     *               (administration kill, werewolves, vote, love); the assassin for {@code ASSASSIN}, the hunter
+     *               for {@code HUNTER}, Kira for {@code KIRA}, the white werewolf for {@code WHITE_WEREWOLF}
      * @param cause  why the player died
      */
     record PlayerKilled(PlayerId player, PlayerId killer, DeathCause cause) implements GameUpdate {
@@ -185,5 +189,173 @@ public sealed interface GameUpdate {
             // Keeps the order of the players (Map.copyOf would not).
             votes = Collections.unmodifiableMap(new LinkedHashMap<>(votes));
         }
+    }
+    /**
+     * A player who just died may still use an ability (e.g. the hunter may {@code SHOOT}). Private to
+     * that player.
+     *
+     * @param player  the dead player
+     * @param ability the ability they may use
+     */
+    record DeathAbilityAvailable(PlayerId player, Ability ability) implements GameUpdate {
+
+        public DeathAbilityAvailable {
+            Objects.requireNonNull(player, "player");
+            Objects.requireNonNull(ability, "ability");
+        }
+    }
+
+    /**
+     * At the end of a night, how many werewolves marked a player ({@code SENSE_MARKS}). Private to that
+     * player.
+     *
+     * @param player the marked (or not) player
+     * @param marks  number of living werewolves who marked them, zero or more
+     */
+    record MarksCounted(PlayerId player, int marks) implements GameUpdate {
+
+        public MarksCounted {
+            Objects.requireNonNull(player, "player");
+        }
+    }
+
+    /**
+     * When a day starts, the number of werewolves around a bear tamer ({@code GROWL}). Public.
+     *
+     * @param tamer      the bear tamer
+     * @param place      where the bear tamer stands
+     * @param werewolves number of living players of the werewolf team on that place, the tamer excluded
+     */
+    record BearGrowled(PlayerId tamer, String place, int werewolves) implements GameUpdate {
+
+        public BearGrowled {
+            Objects.requireNonNull(tamer, "tamer");
+            Objects.requireNonNull(place, "place");
+        }
+    }
+
+    /**
+     * A player became one of the two lovers of a new couple. Private to that lover.
+     *
+     * @param couple  number of the couple in the game (from 1)
+     * @param lover   the lover told
+     * @param partner the other lover of the couple
+     */
+    record CoupleFormed(int couple, PlayerId lover, PlayerId partner) implements GameUpdate {
+
+        public CoupleFormed {
+            Objects.requireNonNull(lover, "lover");
+            Objects.requireNonNull(partner, "partner");
+        }
+    }
+
+    /**
+     * A player who is not one of its lovers joined a couple (e.g. the cupid who formed it). Private to
+     * that player.
+     *
+     * @param couple number of the couple in the game
+     * @param member the player who joined
+     * @param lovers the two lovers of the couple
+     */
+    record CoupleJoined(int couple, PlayerId member, List<PlayerId> lovers) implements GameUpdate {
+
+        public CoupleJoined {
+            Objects.requireNonNull(member, "member");
+            lovers = List.copyOf(lovers);
+        }
+    }
+
+    /**
+     * The lovers of a couple died: a living member who was not a lover is back in their own team.
+     * Private to that player.
+     *
+     * @param couple number of the broken couple
+     * @param member the player released
+     * @param team   their team from now on
+     */
+    record CoupleLeft(int couple, PlayerId member, Team team) implements GameUpdate {
+
+        public CoupleLeft {
+            Objects.requireNonNull(member, "member");
+            Objects.requireNonNull(team, "team");
+        }
+    }
+
+    /**
+     * A message on the chat of a couple, from one lover to the other. Private to both lovers.
+     *
+     * @param couple    number of the couple
+     * @param sender    the lover who wrote it
+     * @param recipient the other lover
+     * @param text      the message
+     */
+    record CoupleMessage(int couple, PlayerId sender, PlayerId recipient, String text) implements GameUpdate {
+
+        public CoupleMessage {
+            Objects.requireNonNull(sender, "sender");
+            Objects.requireNonNull(recipient, "recipient");
+            Objects.requireNonNull(text, "text");
+        }
+    }
+
+    /**
+     * Kira made a guess for the night (whether it is right is only known at dawn). Private to Kira.
+     *
+     * @param guesser Kira
+     * @param target  the player whose role was guessed
+     * @param role    the guessed role name
+     */
+    record RoleGuessed(PlayerId guesser, PlayerId target, String role) implements GameUpdate {
+
+        public RoleGuessed {
+            Objects.requireNonNull(guesser, "guesser");
+            Objects.requireNonNull(target, "target");
+            Objects.requireNonNull(role, "role");
+        }
+    }
+
+    /**
+     * The white werewolf chose the player they devour at dawn. Private to the white werewolf.
+     *
+     * @param hunter the white werewolf
+     * @param prey   the player who dies at dawn
+     */
+    record PreyChosen(PlayerId hunter, PlayerId prey) implements GameUpdate {
+
+        public PreyChosen {
+            Objects.requireNonNull(hunter, "hunter");
+            Objects.requireNonNull(prey, "prey");
+        }
+    }
+
+    /**
+     * The infect father armed the infection of this night. Private to the infect father.
+     *
+     * @param infector the infect father
+     */
+    record InfectionArmed(PlayerId infector) implements GameUpdate {
+
+        public InfectionArmed {
+            Objects.requireNonNull(infector, "infector");
+        }
+    }
+
+    /**
+     * The victim of the werewolves was infected instead of killed: they joined the werewolves. Private
+     * to the infected player.
+     *
+     * @param player the infected player
+     */
+    record PlayerInfected(PlayerId player) implements GameUpdate {
+
+        public PlayerInfected {
+            Objects.requireNonNull(player, "player");
+        }
+    }
+
+    /**
+     * Someone was infected this night, without saying who. Public.
+     */
+    record InfectionAnnounced() implements GameUpdate {
     }
 }

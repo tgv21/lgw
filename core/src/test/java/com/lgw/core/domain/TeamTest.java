@@ -40,4 +40,10 @@ class TeamTest {
         assertFalse(Team.VILLAGER.isSolo());
         assertFalse(Team.WEREWOLF.isSolo());
     }
+
+    @Test
+    void eachCoupleIsASideButNotASoloPlayer() {
+        assertEquals(Optional.of(Team.COUPLE), Team.fromName("COUPLE"));
+        assertFalse(Team.COUPLE.isSolo());
+    }
 }

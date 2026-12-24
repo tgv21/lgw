@@ -1,5 +1,6 @@
 package com.lgw.core.game.ability;
 
+import com.lgw.core.domain.GameTime;
 import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.game.Corpse;
@@ -23,7 +24,19 @@ public interface AbilityContext {
      */
     int day();
 
+    /**
+     * @return the current moment of the day/night cycle
+     */
+    default GameTime time() {
+        return new GameTime(day(), phase());
+    }
+
     Optional<Player> player(PlayerId playerId);
+
+    /**
+     * @return the living players standing on a place, in player order
+     */
+    List<PlayerId> playersOn(String place);
 
     /**
      * @return the current place of a living player (empty for a dead or unknown player)
@@ -81,4 +94,29 @@ public interface AbilityContext {
      * @return the update of the revival
      */
     GameUpdate revive(PlayerId reviver, PlayerId player);
+
+    /**
+     * Schedules a death for the end of the current night: the victim dies then if both the killer and the
+     * victim are still alive. Replaces the previous death scheduled by the same killer.
+     */
+    void scheduleDawnKill(PlayerId killer, PlayerId victim, DeathCause cause);
+
+    /**
+     * Arms an infection: when the current night ends, if the infector is still alive, the victim of the
+     * werewolves is infected instead of killed.
+     */
+    void armInfection(PlayerId infector);
+
+    /**
+     * @return when a dead player died, empty for a living (or unknown) player
+     */
+    Optional<GameTime> deathTimeOf(PlayerId player);
+
+    /**
+     * Forms a new couple of two living players who are in no couple: they become its lovers. The
+     * matchmaker then joins it, unless they already are in a couple (e.g. they chose themselves).
+     *
+     * @return the updates of the formation
+     */
+    List<GameUpdate> formCouple(PlayerId matchmaker, PlayerId firstLover, PlayerId secondLover);
 }

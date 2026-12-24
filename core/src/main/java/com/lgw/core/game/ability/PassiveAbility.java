@@ -1,10 +1,12 @@
 package com.lgw.core.game.ability;
 
 import com.lgw.core.domain.Phase;
+import com.lgw.core.domain.PlayerId;
 import com.lgw.core.game.Player;
 import com.lgw.core.game.event.GameUpdate;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -21,6 +23,28 @@ public non-sealed interface PassiveAbility extends AbilityRule {
      * @param phase the phase that starts
      */
     default void onPhaseStarted(Player owner, Phase phase) {
+    }
+
+    /**
+     * A new phase started, and every player was told so ({@link #onPhaseStarted}). Only called for a
+     * living owner whose ability was not revoked.
+     *
+     * @param context the game, in the new phase
+     * @return updates to report after the phase change
+     */
+    default List<GameUpdate> afterPhaseStarted(Player owner, Phase phase, AbilityContext context) {
+        return List.of();
+    }
+
+    /**
+     * A night ends: the marks of the werewolves are final, nobody died of them yet. Only called for a
+     * living owner whose ability was not revoked.
+     *
+     * @param marks the markers of each marked player (only living markers and targets)
+     * @return updates to report before the deaths of the night
+     */
+    default List<GameUpdate> onNightEnded(Player owner, Map<PlayerId, List<PlayerId>> marks) {
+        return List.of();
     }
 
     /**

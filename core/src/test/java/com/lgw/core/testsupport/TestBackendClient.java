@@ -77,6 +77,21 @@ public final class TestBackendClient implements Closeable {
                 .put("playerId", playerId).put("ability", ability).put("target", target).toString());
     }
 
+    /**
+     * Uses an ability with every optional part ({@code null} parts are sent as JSON {@code null}).
+     */
+    public void useAbility(String gameId, String playerId, String ability, String target, String secondTarget,
+                           String role) throws IOException {
+        sendLine(MAPPER.createObjectNode().put("type", "USE_ABILITY").put("gameId", gameId)
+                .put("playerId", playerId).put("ability", ability).put("target", target)
+                .put("secondTarget", secondTarget).put("role", role).toString());
+    }
+
+    public void sendCoupleMessage(String gameId, String playerId, String text) throws IOException {
+        sendLine(MAPPER.createObjectNode().put("type", "SEND_COUPLE_MESSAGE").put("gameId", gameId)
+                .put("playerId", playerId).put("text", text).toString());
+    }
+
     public void getMarks(String gameId) throws IOException {
         sendLine(MAPPER.createObjectNode().put("type", "GET_MARKS").put("gameId", gameId).toString());
     }

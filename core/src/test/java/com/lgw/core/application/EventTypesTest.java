@@ -23,4 +23,10 @@ class EventTypesTest {
         assertEquals("USE_ABILITY", EventTypes.of(new com.lgw.core.game.event.UseAbilityEvent(PlayerId.of("p1"),
                 com.lgw.core.role.Ability.MARK, PlayerId.of("p2"))));
     }
+
+    @Test
+    void namesTheCoupleMessageEvent() {
+        assertEquals("SEND_COUPLE_MESSAGE", EventTypes.of(new com.lgw.core.game.event.SendCoupleMessageEvent(
+                PlayerId.of("p1"), "hi")));
+    }
 }

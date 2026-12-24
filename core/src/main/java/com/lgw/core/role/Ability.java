@@ -43,6 +43,29 @@ public enum Ability {
     /** List the places where exactly one player stands, during the night. */
     SPOT_LONERS("List the places where exactly one living player stands, during the night.", false),
 
+    /** After your death, kill a living player at once. */
+    SHOOT("After your death, kill a living player at once, wherever they stand (they leave a corpse). You may"
+            + " shoot until the end of the phase that follows the one of your death. Once a game.", false),
+
+    /** Form a couple of two living players during the first night, and join it. */
+    PAIR("During the first night, choose two different living players (yourself included), wherever they"
+            + " stand: they become the lovers of a new couple, which you join. Give the second player as"
+            + " secondTarget. A player already in a couple cannot be chosen. Once a game.", false),
+
+    /** Guess the role of a living player during the night: they die at dawn if the guess is right. */
+    GUESS("During the night, guess the role of another living player, wherever they stand (give the role"
+            + " name as role). If you are right, they die when the night ends. Once a night.", false),
+
+    /** Turn the victim of the werewolves of this night into a werewolf instead of killing them. */
+    INFECT("During the night: when it ends, the victim of the werewolves is infected instead of killed: they"
+            + " join the werewolves. The village learns that someone was infected, but not who. Once a game.",
+            false),
+
+    /** Choose a living player on the same place, during the night: they die at dawn. */
+    DEVOUR("During the night, choose a living player standing on the same place as you: they die when the"
+            + " night ends, with the victim of the werewolves. Once a night, and never two nights in a row.",
+            false),
+
     /** Passive: one more move per phase during the night (speed + 1 at nightfall, - 1 at daybreak). */
     NIGHT_SPEED("Passive: your speed is increased by 1 during the night, so you may move one more time each"
             + " night.", true),
@@ -53,7 +76,14 @@ public enum Ability {
 
     /** Passive: survives the first elimination by the village, but loses the vote and is revealed. */
     VILLAGE_IDIOT("Passive: the first time the village votes you out, you do not die: you are revealed as the"
-            + " village idiot and lose your vote. If the village votes you out again, you die.", true);
+            + " village idiot and lose your vote. If the village votes you out again, you die.", true),
+
+    /** Passive: when a night ends, learn how many werewolves marked you. */
+    SENSE_MARKS("Passive: when a night ends, you learn how many werewolves marked you during it.", true),
+
+    /** Passive: when a day starts, the number of werewolves around you is announced to every player. */
+    GROWL("Passive: when a day starts (from day 2), the number of players of the werewolf team standing on"
+            + " your place (you excluded) is announced to every player.", true);
 
     private final String description;
     private final boolean passive;

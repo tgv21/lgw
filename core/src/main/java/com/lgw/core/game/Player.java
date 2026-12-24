@@ -4,6 +4,7 @@ import com.lgw.core.domain.GameTime;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.role.Ability;
+import com.lgw.core.role.AbilityGrant;
 import com.lgw.core.role.Role;
 
 import java.util.ArrayList;
@@ -13,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -22,7 +24,11 @@ import java.util.Set;
  * default speed of the role but are kept apart from it, as they may change during the game. The speed
  * is the number of moves the player may make during each phase. The player also remembers when they
  * used each ability and when they moved, so that the usage limits of their role and their speed can be
- * enforced. An ability of the role may be revoked during the game (e.g. the village idiot loses the vote).
+ * enforced. An ability of the role may be revoked during the game (e.g. the village idiot loses the vote),
+ * and a player may gain abilities the role does not grant (e.g. an infected player marks with the werewolves).
+ *
+ * <p>A member of a {@link Couple} is in the {@link Team#COUPLE} team and cannot change team while in it:
+ * their own team is kept apart, unchanged, and they get it back if they leave the couple.
  */
 public final class Player {
 
@@ -34,6 +40,9 @@ public final class Player {
     private final Map<Ability, List<GameTime>> abilityUses = new EnumMap<>(Ability.class);
     private final Map<GameTime, Integer> moves = new HashMap<>();
     private final Set<Ability> revoked = EnumSet.noneOf(Ability.class);
+    private final List<AbilityGrant> gained = new ArrayList<>();
+    private final Set<Ability> speedBonuses = EnumSet.noneOf(Ability.class);
+    private Couple couple;
 
     public Player(PlayerId id, Role role) {
         this.id = Objects.requireNonNull(id, "id");
@@ -51,14 +60,63 @@ public final class Player {
     }
 
     /**
-     * @return the current team (initially the base team of the role)
+     * @return the current team: {@link Team#COUPLE} while the player is in a couple, otherwise their own
+     *         team (initially the base team of the role)
      */
     public Team team() {
+        return couple != null ? Team.COUPLE : team;
+    }
+
+    /**
+     * @return the team of the player outside any couple (initially the base team of the role)
+     */
+    public Team ownTeam() {
         return team;
     }
 
+    /**
+     * Changes the team of the player.
+     *
+     * @throws IllegalArgumentException for {@link Team#COUPLE}: a player joins a couple instead
+     * @throws IllegalStateException    if the player is in a couple: its members cannot change team
+     */
     public void changeTeam(Team newTeam) {
-        this.team = Objects.requireNonNull(newTeam, "newTeam");
+        Objects.requireNonNull(newTeam, "newTeam");
+        if (newTeam == Team.COUPLE) {
+            throw new IllegalArgumentException("a player joins a couple instead of changing to the COUPLE team");
+        }
+        if (couple != null) {
+            throw new IllegalStateException("player " + id + " is in couple " + couple.number()
+                    + " and cannot change team");
+        }
+        this.team = newTeam;
+    }
+
+    /**
+     * @return the couple of the player (a broken one for a dead lover), empty if none
+     */
+    public Optional<Couple> couple() {
+        return Optional.ofNullable(couple);
+    }
+
+    /**
+     * Puts the player in a couple: their team becomes {@link Team#COUPLE}.
+     *
+     * @throws IllegalStateException if the player is already in a couple
+     */
+    public void enterCouple(Couple newCouple) {
+        Objects.requireNonNull(newCouple, "newCouple");
+        if (couple != null) {
+            throw new IllegalStateException("player " + id + " is already in couple " + couple.number());
+        }
+        couple = newCouple;
+    }
+
+    /**
+     * Takes the player out of their couple: they are back in their own team.
+     */
+    public void leaveCouple() {
+        couple = null;
     }
 
     /**
@@ -125,10 +183,62 @@ public final class Player {
     }
 
     /**
-     * @return whether the role of the player grants the ability and it was not revoked
+     * @return whether the role of the player grants the ability, or the player gained it, and it was not
+     *         revoked
      */
     public boolean hasAbility(Ability ability) {
-        return role.has(ability) && !revoked.contains(ability);
+        return grant(ability).isPresent() && !revoked.contains(ability);
+    }
+
+    /**
+     * @return how the player holds the ability (from their role, or gained during the game), empty if they
+     *         do not, revoked or not
+     */
+    public Optional<AbilityGrant> grant(Ability ability) {
+        Optional<AbilityGrant> fromRole = role.grant(ability);
+        return fromRole.isPresent()
+                ? fromRole
+                : gained.stream().filter(grant -> grant.ability() == ability).findFirst();
+    }
+
+    /**
+     * @return the abilities of the role, then the gained ones, revoked or not
+     */
+    public List<AbilityGrant> abilities() {
+        List<AbilityGrant> abilities = new ArrayList<>(role.abilities());
+        abilities.addAll(gained);
+        return List.copyOf(abilities);
+    }
+
+    /**
+     * Gives the player an ability their role does not grant, for the rest of the game.
+     *
+     * @return {@code false} if the player already holds the ability (it is not changed)
+     */
+    public boolean gain(AbilityGrant grant) {
+        Objects.requireNonNull(grant, "grant");
+        if (grant(grant.ability()).isPresent()) {
+            return false;
+        }
+        gained.add(grant);
+        return true;
+    }
+
+    /**
+     * Records that an ability currently raises the speed, so that a temporary bonus is applied, and
+     * removed, only once.
+     *
+     * @return {@code false} if the bonus was already applied
+     */
+    public boolean addSpeedBonus(Ability source) {
+        return speedBonuses.add(Objects.requireNonNull(source, "source"));
+    }
+
+    /**
+     * @return {@code false} if the bonus was not applied
+     */
+    public boolean removeSpeedBonus(Ability source) {
+        return speedBonuses.remove(Objects.requireNonNull(source, "source"));
     }
 
     /**
@@ -163,6 +273,6 @@ public final class Player {
 
     @Override
     public String toString() {
-        return "Player[" + id + ", " + role.name() + ", " + team + ", speed " + speed + (alive ? ", alive" : ", dead") + "]";
+        return "Player[" + id + ", " + role.name() + ", " + team() + ", speed " + speed + (alive ? ", alive" : ", dead") + "]";
     }
 }

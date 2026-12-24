@@ -33,7 +33,19 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
         @JsonSubTypes.Type(value = LonersSpottedMessage.class, name = "LONERS_SPOTTED"),
         @JsonSubTypes.Type(value = CorpseAppearedMessage.class, name = "CORPSE_APPEARED"),
         @JsonSubTypes.Type(value = CorpseRemovedMessage.class, name = "CORPSE_REMOVED"),
-        @JsonSubTypes.Type(value = PlayerRevivedMessage.class, name = "PLAYER_REVIVED")
+        @JsonSubTypes.Type(value = PlayerRevivedMessage.class, name = "PLAYER_REVIVED"),
+        @JsonSubTypes.Type(value = DeathAbilityAvailableMessage.class, name = "DEATH_ABILITY_AVAILABLE"),
+        @JsonSubTypes.Type(value = MarksCountedMessage.class, name = "MARKS_COUNTED"),
+        @JsonSubTypes.Type(value = BearGrowledMessage.class, name = "BEAR_GROWLED"),
+        @JsonSubTypes.Type(value = CoupleFormedMessage.class, name = "COUPLE_FORMED"),
+        @JsonSubTypes.Type(value = CoupleJoinedMessage.class, name = "COUPLE_JOINED"),
+        @JsonSubTypes.Type(value = CoupleLeftMessage.class, name = "COUPLE_LEFT"),
+        @JsonSubTypes.Type(value = CoupleChatMessage.class, name = "COUPLE_MESSAGE"),
+        @JsonSubTypes.Type(value = RoleGuessedMessage.class, name = "ROLE_GUESSED"),
+        @JsonSubTypes.Type(value = PreyChosenMessage.class, name = "PREY_CHOSEN"),
+        @JsonSubTypes.Type(value = InfectionArmedMessage.class, name = "INFECTION_ARMED"),
+        @JsonSubTypes.Type(value = PlayerInfectedMessage.class, name = "PLAYER_INFECTED"),
+        @JsonSubTypes.Type(value = InfectionAnnouncedMessage.class, name = "INFECTION_ANNOUNCED")
 })
 public sealed interface OutgoingMessage
         permits GameCreatedMessage, GameRejectedMessage, PlayerKilledMessage, PlayerMovedMessage,
@@ -41,5 +53,8 @@ public sealed interface OutgoingMessage
         MapListMessage, MapDetailsMessage, MapNotFoundMessage, RoleListMessage, PhaseChangedMessage,
         VoteCastMessage, VoteResultMessage, PlayerMarkedMessage, MarksMessage, QueryRejectedMessage,
         RoleSeenMessage, RoleAnnouncedMessage, PlayerProtectedMessage, IdiotRevealedMessage, LonersSpottedMessage,
-        CorpseAppearedMessage, CorpseRemovedMessage, PlayerRevivedMessage {
+        CorpseAppearedMessage, CorpseRemovedMessage, PlayerRevivedMessage, DeathAbilityAvailableMessage,
+        MarksCountedMessage, BearGrowledMessage, CoupleFormedMessage, CoupleJoinedMessage, CoupleLeftMessage,
+        CoupleChatMessage, RoleGuessedMessage, PreyChosenMessage, InfectionArmedMessage, PlayerInfectedMessage,
+        InfectionAnnouncedMessage {
 }

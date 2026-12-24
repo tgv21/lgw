@@ -74,7 +74,7 @@ class ResurrectAbilityTest {
 
     @Test
     void needsADeadPlayerWhoLeftACorpse() {
-        assertEquals(EventOutcome.rejected("RESURRECT needs a target"), rule.use(context, witch, null));
+        assertEquals(EventOutcome.rejected("RESURRECT needs a target"), rule.use(context, witch, (PlayerId) null));
         assertEquals(EventOutcome.rejected("unknown player: ghost"), rule.use(context, witch, PlayerId.of("ghost")));
         assertEquals(EventOutcome.rejected("player alive is alive"), rule.use(context, witch, ALIVE));
         context.corpses.clear();

@@ -1,7 +1,6 @@
 package com.lgw.core.game.ability;
 
 import com.lgw.core.domain.Phase;
-import com.lgw.core.domain.PlayerId;
 import com.lgw.core.game.Player;
 import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.role.Ability;
@@ -39,7 +38,7 @@ public abstract class PhaseAbility implements ActiveAbility {
     }
 
     @Override
-    public final EventOutcome use(AbilityContext context, Player user, PlayerId target) {
+    public final EventOutcome use(AbilityContext context, Player user, AbilityTarget target) {
         if (context.phase() != phase) {
             return EventOutcome.rejected(ability + " can only be used during the "
                     + phase.name().toLowerCase(Locale.ROOT));
@@ -63,5 +62,5 @@ public abstract class PhaseAbility implements ActiveAbility {
     /**
      * Uses the ability, during its phase.
      */
-    protected abstract EventOutcome useDuringPhase(AbilityContext context, Player user, PlayerId target);
+    protected abstract EventOutcome useDuringPhase(AbilityContext context, Player user, AbilityTarget target);
 }

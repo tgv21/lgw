@@ -3,6 +3,7 @@ package com.lgw.core.application;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.SendCoupleMessageEvent;
 import com.lgw.core.game.event.UseAbilityEvent;
 
 /**
@@ -13,6 +14,7 @@ public final class EventTypes {
     public static final String KILL_PLAYER = "KILL_PLAYER";
     public static final String MOVE_PLAYER = "MOVE_PLAYER";
     public static final String USE_ABILITY = "USE_ABILITY";
+    public static final String SEND_COUPLE_MESSAGE = "SEND_COUPLE_MESSAGE";
 
     private EventTypes() {
     }
@@ -22,6 +24,7 @@ public final class EventTypes {
             case KillPlayerEvent ignored -> KILL_PLAYER;
             case MovePlayerEvent ignored -> MOVE_PLAYER;
             case UseAbilityEvent ignored -> USE_ABILITY;
+            case SendCoupleMessageEvent ignored -> SEND_COUPLE_MESSAGE;
         };
     }
 }

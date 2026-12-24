@@ -1,5 +1,9 @@
 package com.lgw.core.game;
 
+import com.lgw.core.game.event.UseAbilityEvent;
+import com.lgw.core.game.event.SendCoupleMessageEvent;
+import com.lgw.core.domain.Team;
+import com.lgw.core.role.Ability;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.game.event.GameUpdate;
 import org.junit.jupiter.api.Test;
@@ -50,5 +54,46 @@ class GameUpdateTest {
         assertThrows(NullPointerException.class, () -> new GameUpdate.PlayerRevived(null, P2, "a"));
         assertThrows(NullPointerException.class, () -> new GameUpdate.PlayerRevived(P1, null, "a"));
         assertThrows(NullPointerException.class, () -> new GameUpdate.PlayerRevived(P1, P2, null));
+    }
+
+    @Test
+    void theUpdatesOfTheNewRolesRequireTheirFields() {
+        assertThrows(NullPointerException.class, () -> new GameUpdate.DeathAbilityAvailable(null, Ability.SHOOT));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.DeathAbilityAvailable(P1, null));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.MarksCounted(null, 0));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.BearGrowled(null, "a", 0));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.BearGrowled(P1, null, 0));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CoupleFormed(1, null, P2));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CoupleFormed(1, P1, null));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CoupleJoined(1, null, List.of()));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CoupleJoined(1, P1, null));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CoupleLeft(1, null, Team.VILLAGER));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CoupleLeft(1, P1, null));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CoupleMessage(1, null, P2, "hi"));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CoupleMessage(1, P1, null, "hi"));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.CoupleMessage(1, P1, P2, null));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.RoleGuessed(null, P2, "seer"));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.RoleGuessed(P1, null, "seer"));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.RoleGuessed(P1, P2, null));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.PreyChosen(null, P2));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.PreyChosen(P1, null));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.InfectionArmed(null));
+        assertThrows(NullPointerException.class, () -> new GameUpdate.PlayerInfected(null));
+    }
+
+    @Test
+    void theLoversOfAJoinedCoupleAreCopied() {
+        List<PlayerId> lovers = new ArrayList<>(List.of(P1, P2));
+        GameUpdate.CoupleJoined joined = new GameUpdate.CoupleJoined(1, PlayerId.of("cupid"), lovers);
+        lovers.clear();
+
+        assertEquals(List.of(P1, P2), joined.lovers());
+    }
+
+    @Test
+    void theEventsOfTheNewRolesRequireTheirFields() {
+        assertThrows(NullPointerException.class, () -> new SendCoupleMessageEvent(null, "hi"));
+        assertThrows(NullPointerException.class, () -> new SendCoupleMessageEvent(P1, null));
+        assertEquals(new UseAbilityEvent(P1, Ability.MARK, P2, null, null), new UseAbilityEvent(P1, Ability.MARK, P2));
     }
 }

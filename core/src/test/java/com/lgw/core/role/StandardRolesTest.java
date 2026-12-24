@@ -94,10 +94,72 @@ class StandardRolesTest {
     void everyRoleVotesAndEveryWerewolfMarksAndIsFasterAtNight() {
         for (Role role : StandardRoles.ALL) {
             assertTrue(role.has(Ability.VOTE), role.name());
-            boolean werewolf = role.baseTeam() == Team.WEREWOLF;
+            boolean werewolf = role.baseTeam() == Team.WEREWOLF || role == StandardRoles.WHITE_WEREWOLF;
             assertEquals(werewolf, role.has(Ability.MARK), role.name());
             assertEquals(werewolf, role.has(Ability.NIGHT_SPEED), role.name());
         }
+    }
+
+    @Test
+    void theBearTamerIsAVillagerWhoseBearGrowls() {
+        assertEquals("bear_tamer", StandardRoles.BEAR_TAMER.name());
+        assertEquals(Team.VILLAGER, StandardRoles.BEAR_TAMER.baseTeam());
+        assertEquals(2, StandardRoles.BEAR_TAMER.defaultSpeed());
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.VOTE), AbilityGrant.passive(Ability.GROWL)),
+                StandardRoles.BEAR_TAMER.abilities());
+    }
+
+    @Test
+    void theHunterSensesTheMarksAndShootsOnceAfterDeath() {
+        assertEquals("hunter", StandardRoles.HUNTER.name());
+        assertEquals(Team.VILLAGER, StandardRoles.HUNTER.baseTeam());
+        assertEquals(2, StandardRoles.HUNTER.defaultSpeed());
+        assertEquals(List.of(new AbilityGrant(Ability.SHOOT, UsageLimit.perGame(1)), AbilityGrant.unlimited(Ability.VOTE),
+                AbilityGrant.passive(Ability.SENSE_MARKS)), StandardRoles.HUNTER.abilities());
+    }
+
+    @Test
+    void theCupidPairsOnceAGame() {
+        assertEquals("cupid", StandardRoles.CUPID.name());
+        assertEquals(Team.VILLAGER, StandardRoles.CUPID.baseTeam());
+        assertEquals(2, StandardRoles.CUPID.defaultSpeed());
+        assertEquals(List.of(new AbilityGrant(Ability.PAIR, UsageLimit.perGame(1)), AbilityGrant.unlimited(Ability.VOTE)),
+                StandardRoles.CUPID.abilities());
+    }
+
+    @Test
+    void kiraIsAFastSoloPlayerWhoGuessesOnceANight() {
+        assertEquals("kira", StandardRoles.KIRA.name());
+        assertEquals(Team.SOLO, StandardRoles.KIRA.baseTeam());
+        assertEquals(3, StandardRoles.KIRA.defaultSpeed());
+        assertEquals(List.of(new AbilityGrant(Ability.GUESS, UsageLimit.perPhase(1)), AbilityGrant.unlimited(Ability.VOTE)),
+                StandardRoles.KIRA.abilities());
+    }
+
+    @Test
+    void theInfectFatherIsAWerewolfWhoInfectsOnceAGame() {
+        assertEquals("infect_father", StandardRoles.INFECT_FATHER.name());
+        assertEquals(Team.WEREWOLF, StandardRoles.INFECT_FATHER.baseTeam());
+        assertEquals(2, StandardRoles.INFECT_FATHER.defaultSpeed());
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK), new AbilityGrant(Ability.INFECT, UsageLimit.perGame(1)),
+                AbilityGrant.unlimited(Ability.VOTE), AbilityGrant.passive(Ability.NIGHT_SPEED)),
+                StandardRoles.INFECT_FATHER.abilities());
+    }
+
+    @Test
+    void theWhiteWerewolfPlaysAloneAsAWerewolfAndDevoursEveryOtherNight() {
+        assertEquals("white_werewolf", StandardRoles.WHITE_WEREWOLF.name());
+        assertEquals(Team.SOLO, StandardRoles.WHITE_WEREWOLF.baseTeam());
+        assertEquals(2, StandardRoles.WHITE_WEREWOLF.defaultSpeed());
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK),
+                new AbilityGrant(Ability.DEVOUR, UsageLimit.everyOtherPhase()), AbilityGrant.unlimited(Ability.VOTE),
+                AbilityGrant.passive(Ability.NIGHT_SPEED)), StandardRoles.WHITE_WEREWOLF.abilities());
+    }
+
+    @Test
+    void aWerewolfMadeDuringTheGameMarksAndIsFasterAtNight() {
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK), AbilityGrant.passive(Ability.NIGHT_SPEED)),
+                StandardRoles.WEREWOLF_ABILITIES);
     }
 
     @Test
@@ -110,15 +172,17 @@ class StandardRolesTest {
     }
 
     @Test
-    void everyStandardRoleButWarwickAndTheAssassinStartsWithASpeedOfTwo() {
+    void everyStandardRoleButWarwickTheAssassinAndKiraStartsWithASpeedOfTwo() {
         assertEquals(2, StandardRoles.DEFAULT_SPEED);
-        StandardRoles.ALL.stream().filter(role -> role != StandardRoles.WARWICK && role != StandardRoles.ASSASSIN)
+        StandardRoles.ALL.stream().filter(role -> role != StandardRoles.WARWICK && role != StandardRoles.ASSASSIN
+                        && role != StandardRoles.KIRA)
                 .forEach(role -> assertEquals(2, role.defaultSpeed(), role.name()));
     }
 
     @Test
     void onlyTheEffectsAppliedByTheGameArePassive() {
-        assertEquals(Set.of(Ability.NIGHT_SPEED, Ability.GOSSIP, Ability.VILLAGE_IDIOT),
+        assertEquals(Set.of(Ability.NIGHT_SPEED, Ability.GOSSIP, Ability.VILLAGE_IDIOT, Ability.SENSE_MARKS,
+                        Ability.GROWL),
                 Arrays.stream(Ability.values()).filter(Ability::passive)
                         .collect(Collectors.toSet()));
     }
@@ -127,7 +191,8 @@ class StandardRolesTest {
     void listsEveryStandardRole() {
         assertEquals(List.of(StandardRoles.VILLAGER, StandardRoles.WEREWOLF, StandardRoles.IDIOT, StandardRoles.SEER,
                 StandardRoles.CHATTY_SEER, StandardRoles.BODYGUARD, StandardRoles.WARWICK, StandardRoles.ASSASSIN,
-                StandardRoles.WITCH), StandardRoles.ALL);
+                StandardRoles.WITCH, StandardRoles.BEAR_TAMER, StandardRoles.HUNTER, StandardRoles.CUPID,
+                StandardRoles.KIRA, StandardRoles.INFECT_FATHER, StandardRoles.WHITE_WEREWOLF), StandardRoles.ALL);
     }
 
     @ParameterizedTest
