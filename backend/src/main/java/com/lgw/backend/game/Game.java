@@ -1,6 +1,7 @@
 package com.lgw.backend.game;
 
 import com.lgw.backend.map.GameMap;
+import com.lgw.backend.role.GameRole;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -49,8 +50,34 @@ final class Game {
     private final Set<String> leaving = new HashSet<>();
     /** Speed of each player given by the core at the start (moves allowed per phase), when it said it. */
     private final Map<String, Integer> speeds = new LinkedHashMap<>();
-    /** Players whose role moves one more time during the night ({@code NIGHT_SPEED}). */
+    /** Players who move one more time during the night ({@code NIGHT_SPEED}: from their role, or an infection). */
     private final Set<String> nightRunners;
+    /** Players who mark with the werewolves ({@code MARK}: from their role, or an infection), dead or alive. */
+    private final Set<String> pack;
+    /** Team of each player outside a couple: the base team of their role, the werewolves once infected outside one. */
+    private final Map<String, String> ownTeams = new HashMap<>();
+    /** Abilities each player gained during the game (an infected player gains {@code MARK} and {@code NIGHT_SPEED}). */
+    private final Map<String, List<String>> gainedAbilities = new HashMap<>();
+    /** The night each infected player was infected. */
+    private final Map<String, Integer> infections = new HashMap<>();
+    /** The night each infect father armed his infection ({@code INFECT}). */
+    private final Map<String, Integer> armedInfections = new HashMap<>();
+    /** The couples of the game, by number. */
+    private final Map<Integer, CoupleState> couples = new TreeMap<>();
+    /** The couple of each of its members (lovers and others), while they are in it. */
+    private final Map<String, Integer> coupleOf = new HashMap<>();
+    /** The couple each cupid formed ({@code PAIR}). */
+    private final Map<String, GameView.Pairing> pairings = new HashMap<>();
+    /** How many werewolves marked each hunter, night after night ({@code SENSE_MARKS}). */
+    private final Map<String, List<GameView.MarkSense>> sensedMarks = new HashMap<>();
+    /** The ability each dead player may still use ({@code SHOOT}), with the phase of their death. */
+    private final Map<String, PendingDeathAbility> deathAbilities = new HashMap<>();
+    /** Players shot by each dead hunter ({@code SHOOT}). */
+    private final Map<String, List<GameView.AbilityUse>> shots = new HashMap<>();
+    /** Roles named by each Kira ({@code GUESS}), oldest first. */
+    private final Map<String, List<GameView.RoleSight>> guesses = new HashMap<>();
+    /** Preys chosen by each white werewolf ({@code DEVOUR}), oldest first. */
+    private final Map<String, List<GameView.AbilityUse>> preys = new HashMap<>();
     /** Moves accepted for each player during the current phase. */
     private final Map<String, Integer> movesThisPhase = new HashMap<>();
     /** When the backend learnt the last accepted move of each player. */
@@ -78,6 +105,37 @@ final class Game {
     private final Map<String, List<GameView.AbilityUse>> kills = new HashMap<>();
     /** Players brought back to life by each witch ({@code RESURRECT}), oldest first. */
     private final Map<String, List<GameView.AbilityUse>> revivals = new HashMap<>();
+
+    /**
+     * A couple, as the backend follows it.
+     *
+     * @param lovers   the two lovers, in the order the core told them
+     * @param members  its other members (the cupid who formed it), as far as the core told them
+     */
+    private record CoupleState(List<String> lovers, Set<String> members, List<GameView.CoupleChatMessage> messages,
+                               boolean[] broken) {
+
+        CoupleState() {
+            this(new ArrayList<>(), new HashSet<>(), new ArrayList<>(), new boolean[1]);
+        }
+
+        String partnerOf(String lover) {
+            return lovers.stream().filter(other -> !other.equals(lover)).findFirst().orElse(null);
+        }
+    }
+
+    /**
+     * An ability a dead player may still use, during the phase of their death and the next one.
+     *
+     * @param phaseIndex index of the phase of the death (see {@link #phaseIndex})
+     */
+    private record PendingDeathAbility(String ability, int phaseIndex) {
+    }
+
+    /** Number of the phase in the game: day 1 is 2, night 1 is 3, day 2 is 4... */
+    private static int phaseIndex(Phase phase, int day) {
+        return day * 2 + (phase == Phase.NIGHT ? 1 : 0);
+    }
 
     private GameMap map;
     private GameStatus status = GameStatus.RUNNING;
@@ -117,9 +175,11 @@ final class Game {
         }
         start.roles().forEach(roles::putIfAbsent);
         start.teams().keySet().forEach(player -> roles.putIfAbsent(player, null));
-        this.nightRunners = Set.copyOf(start.nightRunners());
+        this.nightRunners = new HashSet<>(start.nightRunners());
+        this.pack = new HashSet<>(start.markers());
         roles.keySet().forEach(player -> {
             teams.put(player, start.teams().get(player));
+            ownTeams.put(player, start.teams().get(player));
             if (start.speeds().get(player) != null) {
                 speeds.put(player, start.speeds().get(player));
             }
@@ -141,10 +201,12 @@ final class Game {
      * @param positions    starting place of each player
      * @param nightRunners players whose role has {@code NIGHT_SPEED}: +1 speed during the night (the core does not
      *                     announce speed changes, the backend applies the rule of the role)
+     * @param markers      players whose role has {@code MARK}: the pack, who see each other (without it: the players
+     *                     of the werewolf team)
      */
     record Start(String map, Map<String, String> roles, Map<String, String> teams, Map<String, Integer> speeds,
                  Map<String, String> positions, Phase phase, int day, Duration phaseDuration,
-                 Set<String> nightRunners) {
+                 Set<String> nightRunners, Set<String> markers) {
 
         Start {
             roles = roles == null ? Map.of() : roles;
@@ -153,6 +215,21 @@ final class Game {
             positions = positions == null ? Map.of() : positions;
             phase = phase == null ? Phase.DAY : phase;
             nightRunners = nightRunners == null ? Set.of() : nightRunners;
+            if (markers == null || markers.isEmpty()) {
+                Set<String> werewolves = new HashSet<>();
+                teams.forEach((player, team) -> {
+                    if (GameView.WEREWOLF.equals(team)) {
+                        werewolves.add(player);
+                    }
+                });
+                markers = werewolves;
+            }
+        }
+
+        /** The pack: the players of the werewolf team. */
+        Start(String map, Map<String, String> roles, Map<String, String> teams, Map<String, Integer> speeds,
+              Map<String, String> positions, Phase phase, int day, Duration phaseDuration, Set<String> nightRunners) {
+            this(map, roles, teams, speeds, positions, phase, day, phaseDuration, nightRunners, null);
         }
     }
 
@@ -255,6 +332,11 @@ final class Game {
             if ("ASSASSIN".equals(cause) && wasAlive) {
                 kills.computeIfAbsent(killer, key -> new ArrayList<>()).add(new GameView.AbilityUse(day, player));
             }
+            if (HUNTER.equals(cause) && wasAlive) {
+                shots.computeIfAbsent(killer, key -> new ArrayList<>()).add(new GameView.AbilityUse(day, player));
+                // One shot per game.
+                deathAbilities.remove(killer);
+            }
         }
         if (cause != null) {
             deathCauses.put(player, cause);
@@ -264,21 +346,22 @@ final class Game {
         if (!wasAlive) {
             return;
         }
-        if (WEREWOLVES.equals(cause) || ASSASSIN.equals(cause)) {
+        // The couple of a lover breaks with their death (the core kills the other lover and frees the other members).
+        Integer number = coupleOf.get(player);
+        CoupleState couple = number == null ? null : couples.get(number);
+        if (couple != null && couple.lovers().contains(player)) {
+            couple.broken()[0] = true;
+        }
+        Set<String> knowers = secretKnowers(player, killer, cause, couple);
+        if (knowers != null) {
             // A murder in the dark: only the victim and the murderers know it, until the corpse is reported.
-            Set<String> knowers = new HashSet<>();
-            knowers.add(player);
-            if (ASSASSIN.equals(cause) && killer != null) {
-                knowers.add(killer);
-            } else if (WEREWOLVES.equals(cause)) {
-                teams.forEach((member, team) -> {
-                    if (GameView.WEREWOLF.equals(team)) {
-                        knowers.add(member);
-                    }
-                });
-            }
             hiddenDeaths.put(player, knowers);
             log.add(GameView.LogEntry.secretDeath(at, phase, day, player, cause, knowers));
+            if (!ASSASSIN.equals(cause) && place != null) {
+                // The corpse is there from now on (CORPSE_APPEARED follows): the dead player must not watch the whole
+                // map in between.
+                addCorpse(player, place);
+            }
         } else {
             // The other deaths are announced at once, with the role of the dead player.
             hiddenDeaths.remove(player);
@@ -288,6 +371,40 @@ final class Game {
 
     private static final String WEREWOLVES = "WEREWOLVES";
     private static final String ASSASSIN = "ASSASSIN";
+    private static final String HUNTER = "HUNTER";
+    private static final String KIRA = "KIRA";
+    private static final String WHITE_WEREWOLF = "WHITE_WEREWOLF";
+    private static final String LOVE = "LOVE";
+
+    /**
+     * Who knows a death that is not announced, {@code null} for a death announced at once (with the role): a kill in the
+     * dark (the werewolves, the assassin, Kira, the white werewolf) is only known by the victim and the killers; the
+     * lover who dies of grief keeps the secret of the other lover's death (whoever knew it learns both).
+     */
+    private Set<String> secretKnowers(String player, String killer, String cause, CoupleState couple) {
+        Set<String> knowers = new HashSet<>();
+        knowers.add(player);
+        switch (cause == null ? "" : cause) {
+            case WEREWOLVES -> knowers.addAll(pack);
+            case ASSASSIN, KIRA, WHITE_WEREWOLF -> {
+                if (killer != null) {
+                    knowers.add(killer);
+                }
+            }
+            case LOVE -> {
+                String partner = couple == null ? null : couple.partnerOf(player);
+                Set<String> partnerKnowers = partner == null ? null : hiddenDeaths.get(partner);
+                if (partnerKnowers == null) {
+                    return null;
+                }
+                knowers.addAll(partnerKnowers);
+            }
+            default -> {
+                return null;
+            }
+        }
+        return knowers;
+    }
 
     /**
      * {@code reporter} reports the corpse of {@code dead}, which lies on their place: the death is announced to
@@ -376,6 +493,14 @@ final class Game {
         killers.remove(player);
         corpses.remove(player);
         hiddenDeaths.remove(player);
+        // A hunter who did not shoot may shoot after their next death (the core tells it again).
+        deathAbilities.remove(player);
+        // The couple of a dead lover is broken: back to life, they are back in their own team.
+        Integer number = coupleOf.get(player);
+        if (number != null && couples.get(number).broken()[0]) {
+            coupleOf.remove(player);
+            teams.put(player, ownTeams.get(player));
+        }
         updateLoners(place);
         Set<String> told = new HashSet<>();
         told.add(player);
@@ -385,6 +510,156 @@ final class Game {
         }
         log.add(GameView.LogEntry.revived(at, phase, day, player, told));
     }
+
+    // --- Roles of the couples (hunter, bear tamer, cupid, Kira, infect father, white werewolf) ---
+
+    /** The dead {@code player} may still use {@code ability} during this phase and the next ({@code SHOOT}). */
+    synchronized void deathAbilityAvailable(String player, String ability, Instant at) {
+        if (!roles.containsKey(player)) {
+            return;
+        }
+        deathAbilities.put(player, new PendingDeathAbility(ability, phaseIndex(phase, day)));
+        log.add(GameView.LogEntry.deathAbility(at, phase, day, player, ability));
+    }
+
+    /** Whether the dead {@code player} may still use {@code ability}: told by the core, and not too late. */
+    synchronized boolean canUseWhenDead(String player, String ability) {
+        PendingDeathAbility pending = deathAbilities.get(player);
+        return pending != null && pending.ability().equals(ability) && !Boolean.TRUE.equals(alive.get(player))
+                && phaseIndex(phase, day) - pending.phaseIndex() <= 1;
+    }
+
+    /** The hunter learns how many werewolves marked them during the night that ends ({@code MARKS_COUNTED}). */
+    synchronized void senseMarks(String hunter, int marks, Instant at) {
+        sensedMarks.computeIfAbsent(hunter, key -> new ArrayList<>()).add(new GameView.MarkSense(day, marks));
+        log.add(GameView.LogEntry.marksSensed(at, phase, day, hunter, marks));
+    }
+
+    /** The bear of {@code tamer} counted {@code werewolves} on their place at daybreak ({@code BEAR_GROWLED}). */
+    synchronized void bearGrowled(String tamer, String place, int werewolves, Instant at) {
+        log.add(GameView.LogEntry.bearGrowled(at, phase, day, tamer, place, werewolves));
+    }
+
+    /** {@code lover} is in love with {@code partner}, in couple {@code number} ({@code COUPLE_FORMED}). */
+    synchronized void coupleFormed(int number, String lover, String partner, Instant at) {
+        CoupleState couple = couples.computeIfAbsent(number, key -> new CoupleState());
+        for (String member : List.of(lover, partner)) {
+            if (!couple.lovers().contains(member)) {
+                couple.lovers().add(member);
+            }
+            coupleOf.put(member, number);
+            teams.put(member, COUPLE);
+        }
+        log.add(GameView.LogEntry.coupleFormed(at, phase, day, lover, partner));
+    }
+
+    /** Whether both lovers of couple {@code number} were told ({@code COUPLE_FORMED} twice). */
+    synchronized boolean coupleComplete(int number) {
+        CoupleState couple = couples.get(number);
+        return couple != null && couple.lovers().size() == 2 && log.stream().filter(entry ->
+                GameView.LogEntry.COUPLE_FORMED.equals(entry.type()) && couple.lovers().contains(entry.playerId())).count() >= 2;
+    }
+
+    /** The lovers of couple {@code number}, as far as known. */
+    synchronized List<String> loversOf(int number) {
+        CoupleState couple = couples.get(number);
+        return couple == null ? List.of() : List.copyOf(couple.lovers());
+    }
+
+    /** The cupid {@code cupid} paired {@code lovers} during the current night ({@code PAIR}). */
+    synchronized void pair(String cupid, List<String> lovers) {
+        pairings.putIfAbsent(cupid, new GameView.Pairing(day, lovers));
+    }
+
+    /** {@code member} (the cupid) joined couple {@code number}, of {@code lovers} ({@code COUPLE_JOINED}). */
+    synchronized void coupleJoined(int number, String member, List<String> lovers, Instant at) {
+        CoupleState couple = couples.computeIfAbsent(number, key -> new CoupleState());
+        lovers.forEach(lover -> {
+            if (!couple.lovers().contains(lover)) {
+                couple.lovers().add(lover);
+            }
+        });
+        couple.members().add(member);
+        coupleOf.put(member, number);
+        teams.put(member, COUPLE);
+        pairings.putIfAbsent(member, new GameView.Pairing(day, lovers));
+        log.add(GameView.LogEntry.coupleJoined(at, phase, day, member, lovers));
+    }
+
+    /** The couple of {@code member} broke: they are back in {@code team} ({@code COUPLE_LEFT}). */
+    synchronized void coupleLeft(int number, String member, String team, Instant at) {
+        CoupleState couple = couples.get(number);
+        if (couple != null) {
+            couple.broken()[0] = true;
+        }
+        coupleOf.remove(member);
+        if (team != null) {
+            teams.put(member, team);
+        }
+        log.add(GameView.LogEntry.coupleLeft(at, phase, day, member, team));
+    }
+
+    /** {@code writer} wrote {@code text} to the other lover ({@code COUPLE_MESSAGE}). */
+    synchronized void coupleMessage(int number, String writer, String text, Instant at) {
+        CoupleState couple = couples.computeIfAbsent(number, key -> new CoupleState());
+        couple.messages().add(new GameView.CoupleChatMessage(at, writer, text));
+    }
+
+    /** Whether {@code player} is a living lover of a couple that is not broken (who may write to the other one). */
+    synchronized boolean isLivingLover(String player) {
+        Integer number = coupleOf.get(player);
+        CoupleState couple = number == null ? null : couples.get(number);
+        return couple != null && !couple.broken()[0] && couple.lovers().contains(player)
+                && Boolean.TRUE.equals(alive.get(player));
+    }
+
+    /** Kira named {@code role} for {@code target} during the current night ({@code ROLE_GUESSED}). */
+    synchronized void guess(String kira, String target, String role) {
+        guesses.computeIfAbsent(kira, key -> new ArrayList<>()).add(new GameView.RoleSight(day, target, role));
+    }
+
+    /** The white werewolf chose {@code target}, who dies at dawn ({@code PREY_CHOSEN}). */
+    synchronized void prey(String whiteWerewolf, String target) {
+        preys.computeIfAbsent(whiteWerewolf, key -> new ArrayList<>()).add(new GameView.AbilityUse(day, target));
+    }
+
+    /** The infect father armed his infection for the current night ({@code INFECTION_ARMED}). */
+    synchronized void armInfection(String infectFather) {
+        armedInfections.putIfAbsent(infectFather, day);
+    }
+
+    /**
+     * {@code player} was infected instead of killed ({@code PLAYER_INFECTED}): they mark with the pack and move faster
+     * at night; they join the werewolves, unless in a couple (a member of a couple never changes team). Told to them
+     * and to the pack, who sees a new werewolf.
+     */
+    synchronized void infect(String player, Instant at) {
+        if (!roles.containsKey(player) || infections.containsKey(player)) {
+            return;
+        }
+        infections.put(player, day);
+        List<String> gained = gainedAbilities.computeIfAbsent(player, key -> new ArrayList<>());
+        for (String ability : List.of(GameService.MARK, GameRole.NIGHT_SPEED)) {
+            if (!gained.contains(ability)) {
+                gained.add(ability);
+            }
+        }
+        nightRunners.add(player);
+        if (!coupleOf.containsKey(player)) {
+            teams.put(player, GameView.WEREWOLF);
+            ownTeams.put(player, GameView.WEREWOLF);
+        }
+        pack.add(player);
+        log.add(GameView.LogEntry.infected(at, phase, day, player, Set.copyOf(pack)));
+    }
+
+    /** Somebody was infected, nobody named ({@code INFECTION_ANNOUNCED}). */
+    synchronized void announceInfection(Instant at) {
+        log.add(GameView.LogEntry.infectionAnnounced(at, phase, day));
+    }
+
+    /** Team of the members of a couple. */
+    private static final String COUPLE = "COUPLE";
 
     /** A seer saw the role of a player ({@code ROLE_SEEN}), during the current day. */
     synchronized void see(String seer, String target, String role) {
@@ -514,7 +789,7 @@ final class Game {
                     votes.containsKey(player), votes.get(player), speed, movesLeft,
                     lastMove == null ? null : lastMove.plus(MOVE_COOLDOWN),
                     revealed.contains(player) && Boolean.TRUE.equals(alive.get(player)),
-                    lostAbilities.getOrDefault(player, List.of())));
+                    lostAbilities.getOrDefault(player, List.of()), gainedAbilities.getOrDefault(player, List.of())));
         });
         Instant phaseEndsAt = status == GameStatus.RUNNING && phaseDuration != null && phaseStartedAt != null
                 ? phaseStartedAt.plus(phaseDuration) : null;
@@ -523,7 +798,43 @@ final class Game {
                 List.copyOf(players), List.copyOf(voteResults), compositionVisible, rolesInPlay(), winningTeam,
                 winners, interruptionReason, createdBy, createdAt, List.copyOf(log), secrets(),
                 corpses.entrySet().stream().map(entry -> new GameView.Corpse(entry.getKey(), entry.getValue())).toList(),
-                fullPlaces(), revision, new GameView.Secrecy(copyOfHiddenDeaths(), fullAround()));
+                fullPlaces(), revision, new GameView.Secrecy(copyOfHiddenDeaths(), fullAround(), pack, coupleSight()));
+    }
+
+    /** For each member of a couple, its lovers. */
+    private Map<String, Set<String>> coupleSight() {
+        Map<String, Set<String>> sight = new HashMap<>();
+        coupleOf.forEach((member, number) -> sight.put(member, Set.copyOf(couples.get(number).lovers())));
+        return Collections.unmodifiableMap(sight);
+    }
+
+    /** What {@code player} knows of their couple, {@code null} if they are in none (and were never a lover). */
+    private GameView.CoupleSecrets coupleSecretsOf(String player) {
+        for (Map.Entry<Integer, CoupleState> entry : couples.entrySet()) {
+            CoupleState couple = entry.getValue();
+            boolean lover = couple.lovers().contains(player);
+            // A member released when the couple broke still remembers it.
+            if (lover || couple.members().contains(player)) {
+                return new GameView.CoupleSecrets(entry.getKey(), couple.lovers(), lover ? couple.partnerOf(player) : null,
+                        couple.broken()[0], lover ? couple.messages() : List.of());
+            }
+        }
+        return null;
+    }
+
+    /** The ability the dead {@code player} may still use, and until when; {@code null} if none (or too late). */
+    private GameView.DeathAbility deathAbilityOf(String player) {
+        PendingDeathAbility pending = deathAbilities.get(player);
+        if (pending == null || status != GameStatus.RUNNING || Boolean.TRUE.equals(alive.get(player))) {
+            return null;
+        }
+        int phasesLeft = pending.phaseIndex() + 2 - phaseIndex(phase, day);
+        if (phasesLeft <= 0) {
+            return null;
+        }
+        Instant until = phaseDuration == null || phaseStartedAt == null ? null
+                : phaseStartedAt.plus(phaseDuration.multipliedBy(phasesLeft));
+        return new GameView.DeathAbility(pending.ability(), until);
     }
 
     private Map<String, Set<String>> copyOfHiddenDeaths() {
@@ -576,8 +887,20 @@ final class Game {
             GameView.Loners spotted = loners.get(player);
             List<GameView.AbilityUse> killed = kills.get(player);
             List<GameView.AbilityUse> revived = revivals.get(player);
-            if (seen != null || guarded != null || spotted != null || killed != null || revived != null) {
-                result.put(player, new GameView.PlayerSecrets(seen, guarded, spotted, killed, revived));
+            List<GameView.MarkSense> sensed = sensedMarks.get(player);
+            GameView.DeathAbility deathAbility = deathAbilityOf(player);
+            List<GameView.AbilityUse> shot = shots.get(player);
+            List<GameView.RoleSight> guessed = guesses.get(player);
+            List<GameView.AbilityUse> preyed = preys.get(player);
+            Integer armed = armedInfections.get(player);
+            Integer infected = infections.get(player);
+            GameView.Pairing pairing = pairings.get(player);
+            GameView.CoupleSecrets couple = coupleSecretsOf(player);
+            if (seen != null || guarded != null || spotted != null || killed != null || revived != null
+                    || sensed != null || deathAbility != null || shot != null || guessed != null || preyed != null
+                    || armed != null || infected != null || pairing != null || couple != null) {
+                result.put(player, new GameView.PlayerSecrets(seen, guarded, spotted, killed, revived, sensed,
+                        deathAbility, shot, guessed, preyed, armed, infected, pairing, couple));
             }
         });
         return Collections.unmodifiableMap(result);
