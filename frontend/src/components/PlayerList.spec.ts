@@ -54,7 +54,7 @@ describe('PlayerList', () => {
     expect(mount(PlayerList, { props: { game: together, meId: 'alice', marks: { bob: ['dave'] } } }).find('[data-test="mark"]').exists()).toBe(true)
   })
 
-  it('shows the werewolves who marked each living player', () => {
+  it('shows how many marks each living player has, not who marked them', () => {
     const night: Game = {
       ...game,
       phase: 'NIGHT',
@@ -62,7 +62,7 @@ describe('PlayerList', () => {
     }
     const list = mount(PlayerList, { props: { game: night, meId: 'alice', marks: { bob: ['alice', 'dave'] } } })
 
-    expect(list.find('[data-player="bob"] [data-test="marked"]').text()).toBe('🐺 marqué par toi, Dave')
+    expect(list.find('[data-player="bob"] [data-test="marked"]').text()).toBe('🐺 2 marques (dont la tienne)')
     expect(list.find('[data-player="dave"] [data-test="marked"]').exists()).toBe(false)
   })
 

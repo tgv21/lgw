@@ -4,6 +4,8 @@ import {
   canMark,
   canVote,
   markCounts,
+  describeMarks,
+  groupRolesByTeam,
   deathLabel,
   describeVoteResult,
   lastVoteResult,
@@ -166,11 +168,30 @@ describe('canMark', () => {
 
   it('lists the marked players, most marked first', () => {
     const g = night()
-    expect(markCounts(g, { bob: ['dave'], alice: ['dave', 'erin'], carol: [] }, 'dave')).toEqual([
-      { id: 'alice', name: 'Alice', by: ['toi', 'Erin'] },
-      { id: 'bob', name: 'Bob', by: ['toi'] },
+    expect(markCounts(g, { bob: ['erin'], alice: ['dave', 'erin'], carol: [] }, 'dave')).toEqual([
+      { id: 'alice', name: 'Alice', count: 2, mine: true },
+      { id: 'bob', name: 'Bob', count: 1, mine: false },
     ])
     expect(markCounts(g, null)).toEqual([])
+  })
+
+  it('groups the roles by team: villagers, werewolves, then solo', () => {
+    const fromCore = (role: string) => ({ seer: 'VILLAGER', kira: 'SOLO', werewolf: 'WEREWOLF', villager: 'VILLAGER' })[role]
+    expect(groupRolesByTeam(['kira', 'werewolf', 'seer', 'villager', 'mystery'], fromCore)).toEqual([
+      { team: 'VILLAGER', label: 'Villageois', roles: ['seer', 'villager'] },
+      { team: 'WEREWOLF', label: 'Loups-Garous', roles: ['werewolf'] },
+      { team: 'SOLO', label: 'Solo', roles: ['kira'] },
+      { team: 'OTHER', label: 'Autres', roles: ['mystery'] },
+    ])
+    // Without the core, the known team of the role.
+    expect(groupRolesByTeam(['white_werewolf', 'hunter']).map((group) => group.team)).toEqual(['VILLAGER', 'SOLO'])
+  })
+
+  it('tells how many marks a player has, not who marked them', () => {
+    expect(describeMarks({ bob: ['dave', 'erin'] }, 'bob', 'dave')).toBe('2 marques (dont la tienne)')
+    expect(describeMarks({ bob: ['dave'] }, 'bob', 'dave')).toBe('1 marque (la tienne)')
+    expect(describeMarks({ bob: ['erin'] }, 'bob', 'dave')).toBe('1 marque')
+    expect(describeMarks({ bob: [] }, 'bob', 'dave')).toBeNull()
   })
 })
 

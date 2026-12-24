@@ -639,7 +639,7 @@ public class GameService implements CoreEventListener {
             log.warn("Player killed in unknown game {}", event.gameId());
             return;
         }
-        game.kill(event.playerId(), event.killerId(), event.cause(), clock.instant());
+        game.kill(event.playerId(), event.killerId(), event.cause(), Boolean.TRUE.equals(event.infected()), clock.instant());
         changed(event.gameId());
         refreshLoners(event.gameId());
         if (event.byVote()) {

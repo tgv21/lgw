@@ -18,7 +18,7 @@ import {
   teamLabel,
   todaysSight,
 } from './game'
-import { describeLogEntry, isAnnouncement } from './log'
+import { describeLogEntry, popsUp } from './log'
 
 const player = (id: string, role: string | null, extra: Partial<Player> = {}): Player => ({
   id,
@@ -124,7 +124,7 @@ describe('village idiot and chatty seer in the log', () => {
       "Vic est l'idiot du village. Le village l'épargne, mais il ne pourra plus voter.",
     )
     expect(describeLogEntry(revealed, entry, 'vic').title).toBe("Tu es l'idiot du village")
-    expect(isAnnouncement(entry)).toBe(true)
+    expect(popsUp(entry)).toBe(false)
     expect(describeVoteResult(revealed, { day: 2, votes: { vic: 3 }, eliminatedId: 'vic' })).toBe(
       "Vic a été désigné par le village (3 voix), mais c'est l'idiot du village : il est épargné.",
     )
@@ -133,7 +133,7 @@ describe('village idiot and chatty seer in the log', () => {
   it('announces the role seen by a chatty seer, without the player', () => {
     const line = describeLogEntry(game(), { at, type: 'ROLE_ANNOUNCED', phase: 'DAY', day: 1, role: 'werewolf' })
     expect(line.text).toBe("La voyante bavarde a vu un joueur : Loup-Garou Simple. Elle ne dit pas de qui il s'agit.")
-    expect(isAnnouncement({ at, type: 'ROLE_ANNOUNCED', phase: 'DAY', day: 1, role: 'werewolf' })).toBe(true)
+    expect(popsUp({ at, type: 'ROLE_ANNOUNCED', phase: 'DAY', day: 1, role: 'werewolf' })).toBe(false)
   })
 })
 
@@ -230,7 +230,7 @@ describe('corpses, resurrection and solo win in the log', () => {
     expect(describeLogEntry(g, entry, 'dan').secret).toBe(true)
     const witch = { ...g, secrets: { wit: { seenRoles: [], protections: [], loners: null, revivals: [{ day: 2, playerId: 'dan' }] } } }
     expect(describeLogEntry(witch, entry, 'wit').title).toBe('Tu as ramené Dan à la vie')
-    expect(isAnnouncement(entry)).toBe(true)
+    expect(popsUp(entry)).toBe(false)
   })
 
   it('tells a murder in the dark to the murderer and the victim only', () => {
@@ -247,7 +247,11 @@ describe('corpses, resurrection and solo win in the log', () => {
     const reported = { at: '', type: 'PLAYER_DIED' as const, phase: 'DAY' as const, day: 2, playerId: 'dan', cause: 'WEREWOLVES' as const, role: 'villager', reporterId: 'ali' }
     const line = describeLogEntry(g, reported)
     expect(line.title).toBe('Ali a signalé le corps de Dan')
-    expect(line.detail).toBe('Mort : dévoré par les loups-garous. Son rôle était : Simple Villageois.')
+    // How they died, then their role, each on its own line.
+    expect(line.detail).toBe('Dan a été dévoré par les loups-garous.\nSon rôle était : Simple Villageois.')
+    expect(line.text).toBe('Ali a signalé le corps de Dan. Dan a été dévoré par les loups-garous. Son rôle était : Simple Villageois.')
+    expect(describeLogEntry(g, { ...reported, infected: true }).detail)
+      .toBe('Dan a été dévoré par les loups-garous.\nSon rôle était : Simple Villageois.\nIl avait été infecté par les loups-garous.')
     expect(describeLogEntry(g, reported, 'ali').title).toBe('Tu as signalé le corps de Dan')
     expect(line.secret).toBeUndefined()
   })
@@ -284,11 +288,12 @@ describe('reports, full places and revisions', () => {
 })
 
 describe('opening of the vote', () => {
-  it('is announced in the log, with a notification', () => {
+  it('is announced in the log, its title alone, without a pop-up', () => {
     const entry = { at: '', type: 'VOTE_STARTED' as const, phase: 'DAY' as const, day: 2 }
     const line = describeLogEntry(game(), entry)
     expect(line.title).toBe('Le vote est ouvert')
+    expect(line.detail).toBeNull()
     expect(line.tone).toBe('vote')
-    expect(isAnnouncement(entry)).toBe(true)
+    expect(popsUp(entry)).toBe(false)
   })
 })

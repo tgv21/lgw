@@ -26,10 +26,10 @@ export interface LogLine {
   secret?: boolean
 }
 
-/** A line whose sentence is its title, then its detail. */
+/** A line whose sentence is its title, then its detail (which may hold several lines). */
 function line(icon: string, tone: LogTone, title: string, detail: string | null = null, text?: string): LogLine {
   const end = /[.!?]$/.test(title) ? '' : '.'
-  return { icon, tone, title, detail, text: text ?? `${title}${end}${detail ? ` ${detail}` : ''}` }
+  return { icon, tone, title, detail, text: text ?? `${title}${end}${detail ? ` ${detail.replace(/\n/g, ' ')}` : ''}` }
 }
 
 /** The announcements of a phase: what happened between nightfall and dawn, or dawn and nightfall. */
@@ -42,34 +42,58 @@ export interface LogSection {
   entries: GameLogEntry[]
 }
 
-/** "Bob a", "Tu as". */
-function subject(game: Game | null | undefined, playerId: string | undefined, viewerId?: string | null): string {
-  if (playerId && playerId === viewerId) return 'Tu as'
-  return `${nameOf(game, playerId)} a`
-}
-
 function nameOf(game: Game | null | undefined, playerId: string | undefined): string {
   if (!playerId) return '?'
   return findPlayer(game, playerId)?.name ?? playerId
 }
 
-/** "dévoré par les loups-garous": how a reported player died. */
-function howDied(cause: GameLogEntry['cause']): string | null {
+/** "Bob a été dévoré par les loups-garous", "Tu meurs de chagrin": how a player died, in one sentence. */
+function howDied(cause: GameLogEntry['cause'], name: string, mine: boolean): string {
+  const has = mine ? 'Tu as' : `${name} a`
   switch (cause) {
     case 'WEREWOLVES':
-      return 'dévoré par les loups-garous'
+      return `${has} été dévoré par les loups-garous`
+    case 'VOTE':
+      return `${has} été éliminé par le village`
     case 'ASSASSIN':
-      return 'assassiné'
-    case 'KIRA':
-      return 'tué par Kira'
-    case 'WHITE_WEREWOLF':
-      return 'dévoré par le loup-garou blanc'
-    case 'LOVE':
-      return 'mort de chagrin'
+      return `${has} été assassiné`
+    case 'ADMIN':
+      return `${has} été tué par le meneur`
     case 'HUNTER':
-      return 'abattu par le chasseur'
+      return `${has} été abattu par le chasseur`
+    case 'LOVE':
+      return mine ? 'Ton amour est mort : tu meurs de chagrin' : `${name} est mort de chagrin`
+    case 'KIRA':
+      return mine ? "Tu meurs d'une crise cardiaque" : `${name} est mort d'une crise cardiaque`
+    case 'WHITE_WEREWOLF':
+      return `${has} été dévoré par le loup-garou blanc`
+    case 'LEFT':
+      return mine ? 'Tu as quitté la partie et meurs' : `${name} a quitté la partie et meurt`
     default:
-      return null
+      return `${has} trouvé la mort`
+  }
+}
+
+/** The icon of a death. */
+function deathIcon(cause: GameLogEntry['cause']): string {
+  switch (cause) {
+    case 'WEREWOLVES':
+    case 'WHITE_WEREWOLF':
+      return '🐺'
+    case 'VOTE':
+      return '⚖️'
+    case 'ASSASSIN':
+      return '🗡️'
+    case 'HUNTER':
+      return '🏹'
+    case 'LOVE':
+      return '💔'
+    case 'KIRA':
+      return '🫀'
+    case 'LEFT':
+      return '🚪'
+    default:
+      return '☠️'
   }
 }
 
@@ -88,17 +112,18 @@ function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: str
         ? line('🌙', 'night', `La nuit ${entry.day} tombe : le village s'endort`)
         : line('☀️', 'day', `Jour ${entry.day} : le village se réveille`)
     case 'PLAYER_DIED': {
-      const who = subject(game, entry.playerId, viewerId)
       const mine = entry.playerId === viewerId
-      // Every death announces the role of the dead player.
-      const role = entry.role ? `${mine ? 'Ton' : 'Son'} rôle était : ${roleLabel(entry.role)}.` : null
       const name = nameOf(game, entry.playerId)
+      // An announced death says how the player died, then their role (and whether they had been infected), each on
+      // its own line.
+      const role = entry.role ? `${mine ? 'Ton' : 'Son'} rôle était : ${roleLabel(entry.role)}.` : null
+      const infected = entry.infected ? `${mine ? 'Tu avais' : 'Il avait'} été infecté par les loups-garous.` : null
+      const how = howDied(entry.cause, name, mine)
       if (entry.reporterId) {
         // Found and reported: the death is announced to everybody.
         const reporter = entry.reporterId === viewerId ? 'Tu as' : `${nameOf(game, entry.reporterId)} a`
-        const how = howDied(entry.cause)
-        const detail = [how ? `Mort : ${how}.` : null, role].filter(Boolean).join(' ') || null
-        return line('📢', 'death', `${reporter} signalé le corps de ${mine ? 'toi' : name}`, detail)
+        return line('📢', 'death', `${reporter} signalé le corps de ${mine ? 'toi' : name}`,
+          [`${how}.`, role, infected].filter(Boolean).join('\n'))
       }
       if (entry.secret) {
         // Nobody else was told: the victim, and the assassin or the pack.
@@ -112,8 +137,8 @@ function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: str
         const killedByMe = findPlayer(game, entry.playerId)?.killedBy === viewerId
         const untilReported = 'Sa mort reste secrète tant que personne ne signale son corps.'
         if (entry.cause === 'KIRA') {
-          if (mine) return line('📓', 'death', 'Kira a deviné ton rôle : tu meurs', 'Ta mort reste secrète tant que personne ne signale ton corps.')
-          return line('📓', 'death', killedByMe ? `Tu avais deviné juste : ${name} est mort` : `${name} a été tué par Kira`, untilReported)
+          if (mine) return line('🫀', 'death', "Tu meurs d'une crise cardiaque", 'Kira a deviné ton rôle. Ta mort reste secrète tant que personne ne signale ton corps.')
+          return line('🫀', 'death', killedByMe ? `Tu avais deviné juste : ${name} est mort d'une crise cardiaque` : `${name} est mort d'une crise cardiaque`, untilReported)
         }
         if (entry.cause === 'WHITE_WEREWOLF') {
           if (mine) return line('🐺', 'death', 'Tu as été dévoré par le loup-garou blanc', 'Ta mort reste secrète tant que personne ne signale ton corps.')
@@ -128,32 +153,10 @@ function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: str
           ? line('🐺', 'death', 'Tu as été dévoré par les loups-garous', 'Ta mort reste secrète tant que personne ne signale ton corps.')
           : line('🐺', 'death', `${name} a été dévoré par la meute`, 'Seule la meute le sait, tant que personne ne signale son corps.')
       }
-      switch (entry.cause) {
-        case 'WEREWOLVES':
-          return line('🐺', 'death', `${who} été dévoré par les loups-garous`, role)
-        case 'VOTE':
-          return line('⚖️', 'death', `${who} été éliminé par le village`, role)
-        case 'ASSASSIN':
-          return line('🗡️', 'death', `${who} été assassiné`, role)
-        case 'ADMIN':
-          return line('☠️', 'death', `${who} été tué par le meneur`, role)
-        case 'HUNTER':
-          return line('🏹', 'death', `${who} été abattu par le chasseur`, role)
-        case 'LOVE':
-          return line('💔', 'death', mine ? 'Ton amour est mort : tu meurs de chagrin' : `${name} est mort de chagrin`, role)
-        case 'KIRA':
-          return line('📓', 'death', `${who} été tué par Kira`, role)
-        case 'WHITE_WEREWOLF':
-          return line('🐺', 'death', `${who} été dévoré par le loup-garou blanc`, role)
-        case 'LEFT':
-          return line('🚪', 'death', `${who} quitté la partie et ${mine ? 'meurs' : 'meurt'}`, role)
-        default:
-          return line('☠️', 'death', `${who} trouvé la mort`, role)
-      }
+      return line(deathIcon(entry.cause), 'death', how, [role, infected].filter(Boolean).join('\n') || null)
     }
     case 'VOTE_STARTED':
-      return line('🗳️', 'vote', 'Le vote est ouvert',
-        'Vote contre un joueur depuis la liste ou la carte : le plus voté est éliminé au crépuscule.')
+      return line('🗳️', 'vote', 'Le vote est ouvert')
     case 'VOTE_RESULT': {
       // How many votes each player got is not told: only the outcome.
       const title = `Vote du jour ${entry.day}`
@@ -190,8 +193,8 @@ function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: str
       const tamer = entry.playerId === viewerId ? 'ton ours' : `l'ours de ${nameOf(game, entry.playerId)}`
       const count = entry.count ?? 0
       return count > 0
-        ? line('🐻', 'info', `${tamer.charAt(0).toUpperCase() + tamer.slice(1)} grogne`, `Il sent ${werewolves(count)} à ${entry.place ?? '?'}.`)
-        : line('🐻', 'info', `${tamer.charAt(0).toUpperCase() + tamer.slice(1)} reste calme`, `Aucun loup-garou à ${entry.place ?? '?'}.`)
+        ? line('🐻', 'info', `${tamer.charAt(0).toUpperCase() + tamer.slice(1)} grogne`, `Il sent ${werewolves(count)} près de lui.`)
+        : line('🐻', 'info', `${tamer.charAt(0).toUpperCase() + tamer.slice(1)} reste calme`, 'Aucun loup-garou près de lui.')
     }
     case 'INFECTION_ANNOUNCED':
       return line('🦠', 'night', 'Quelqu\'un a été infecté cette nuit', 'La victime des loups-garous n\'est pas morte : elle joue désormais avec eux.')
@@ -208,7 +211,7 @@ function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: str
     case 'COUPLE_FORMED': {
       const partner = entry.players?.[1]
       return line('💘', 'info', `Tu es amoureux de ${partner === viewerId ? 'toi' : nameOf(game, partner)}`,
-        'Si l\'un de vous meurt, l\'autre meurt de chagrin. Vous gagnez ensemble, contre tous : parlez-vous dans l\'onglet Couple.')
+        'Si l\'un de vous meurt, l\'autre meurt de chagrin. Vous gagnez ensemble, contre tous : parlez-vous dans l\'onglet Chat.')
     }
     case 'COUPLE_JOINED': {
       const lovers = (entry.players ?? []).map((id) => (id === viewerId ? 'toi' : nameOf(game, id))).join(' et ')
@@ -259,34 +262,11 @@ export function logSections(log: GameLogEntry[] | null | undefined): LogSection[
 }
 
 /**
- * Whether an entry is worth a notification when it arrives: the opening of the vote, deaths, a vote without elimination (the death of the
- * eliminated player, or the revelation of the idiot, tells it), the role seen by a chatty seer, a player brought
- * back to life, the end. The phases
- * already show on the screen.
+ * Whether an entry pops up when it arrives: only the start of a day or a night. The other announcements wait in the
+ * log (its tab counts them), so that the pop-ups stay readable.
  */
-export function isAnnouncement(entry: GameLogEntry): boolean {
-  switch (entry.type) {
-    case 'PLAYER_DIED':
-    case 'ROLE_ANNOUNCED':
-    case 'IDIOT_REVEALED':
-    case 'PLAYER_REVIVED':
-    case 'VOTE_STARTED':
-    case 'BEAR_GROWLED':
-    case 'INFECTION_ANNOUNCED':
-    case 'PLAYER_INFECTED':
-    case 'MARKS_SENSED':
-    case 'DEATH_ABILITY':
-    case 'COUPLE_FORMED':
-    case 'COUPLE_JOINED':
-    case 'COUPLE_LEFT':
-    case 'GAME_ENDED':
-    case 'GAME_INTERRUPTED':
-      return true
-    case 'VOTE_RESULT':
-      return !entry.playerId
-    default:
-      return false
-  }
+export function popsUp(entry: GameLogEntry): boolean {
+  return entry.type === 'PHASE_CHANGED'
 }
 
 /** "14:05". */

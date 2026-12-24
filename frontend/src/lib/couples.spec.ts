@@ -16,7 +16,7 @@ import {
   seesEverything,
   seesPlace,
 } from './game'
-import { describeLogEntry, isAnnouncement } from './log'
+import { describeLogEntry, popsUp } from './log'
 
 // The roles added with the couples: hunter, bear tamer, cupid, Kira, infect father, white werewolf.
 
@@ -165,10 +165,10 @@ describe('log of the new roles', () => {
 
   it('tells the growl of the bear to everybody', () => {
     expect(describeLogEntry(game(), entry({ type: 'BEAR_GROWLED', playerId: 'hunter', place: 'mill', count: 2 })).text)
-      .toBe("L'ours de Hunter grogne. Il sent 2 loups-garous à mill.")
+      .toBe("L'ours de Hunter grogne. Il sent 2 loups-garous près de lui.")
     expect(describeLogEntry(game(), entry({ type: 'BEAR_GROWLED', playerId: 'hunter', place: 'mill', count: 0 }), 'hunter').title)
       .toBe('Ton ours reste calme')
-    expect(isAnnouncement(entry({ type: 'BEAR_GROWLED' }))).toBe(true)
+    expect(popsUp(entry({ type: 'BEAR_GROWLED' }))).toBe(false)
   })
 
   it('tells the hunter they may still shoot, and how many marked them', () => {

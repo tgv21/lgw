@@ -61,7 +61,7 @@ const cards: Record<LogTone, { box: string; title: string }> = {
                   <p class="min-w-0 flex-1 text-sm font-semibold" :class="cards[line.tone].title" data-test="log-title">{{ line.title }}</p>
                   <span class="shrink-0 pt-0.5 text-xs text-slate-500 tabular-nums">{{ line.time }}</span>
                 </div>
-                <p v-if="line.detail" class="mt-1 text-sm text-slate-300" data-test="log-detail">{{ line.detail }}</p>
+                <p v-if="line.detail" class="mt-1 whitespace-pre-line text-sm text-slate-300" data-test="log-detail">{{ line.detail }}</p>
                 <p v-if="line.secret" class="mt-1 text-xs italic text-slate-500" data-test="log-secret">🔒 Secret : le village n'a pas été prévenu.</p>
               </div>
             </div>

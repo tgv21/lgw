@@ -233,7 +233,7 @@ that do not apply are left out:
 | `PHASE_CHANGED`    | `phase` and `day` are the new phase                                        |
 | `VOTE_STARTED`     | the vote of `day` is open: each day from day 2, right after its `PHASE_CHANGED` |
 | `VOTE_RESULT`      | `votes` (player id → count), `playerId` the eliminated player (absent on a tie or without votes); `day` is the day voted |
-| `PLAYER_DIED`      | `playerId`, `cause` (`ADMIN`, `WEREWOLVES`, `VOTE`, `ASSASSIN`, `LOVE`, `HUNTER`, `KIRA`, `WHITE_WEREWOLF`, `LEFT`), `role` and `team` of the dead player; `reporterId` when the report of the corpse announced it. Never the killer. Secret, without `role` nor `team`, for a death by the werewolves (told to the victim and the pack), the assassin, Kira or the white werewolf (the victim and the killer), and for a lover dying of grief (`LOVE`) while the death of the other lover is still secret (told to whoever knew it). The hunter's shot is public |
+| `PLAYER_DIED`      | `playerId`, `cause` (`ADMIN`, `WEREWOLVES`, `VOTE`, `ASSASSIN`, `LOVE`, `HUNTER`, `KIRA`, `WHITE_WEREWOLF`, `LEFT`), `role` and `team` of the dead player; `reporterId` when the report of the corpse announced it; `infected` `true` when the dead player had been infected (only with the role). Never the killer. Secret, without `role` nor `team`, for a death by the werewolves (told to the victim and the pack), the assassin, Kira or the white werewolf (the victim and the killer), and for a lover dying of grief (`LOVE`) while the death of the other lover is still secret (told to whoever knew it). The hunter's shot is public |
 | `DEATH_ABILITY`    | `playerId` died but may still use `ability` (`SHOOT`) during this phase and the next. Secret: told to them |
 | `MARKS_SENSED`     | `playerId` the hunter, `count` the werewolves who marked them during the night that ends. Secret: told to them |
 | `BEAR_GROWLED`     | `playerId` the bear tamer, `place` their place, `count` the players of the werewolf team there (the tamer excluded): each day from day 2 |
@@ -241,7 +241,7 @@ that do not apply are left out:
 | `INFECTION_ANNOUNCED` | somebody was infected, nobody named |
 | `COUPLE_FORMED`    | `players` the lover told, then the other lover. Secret: told to that lover |
 | `COUPLE_JOINED`    | `playerId` the cupid, `players` the lovers of the couple they formed and joined. Secret: told to the cupid |
-| `COUPLE_LEFT`      | `playerId`'s couple broke: they are back in `team`. Secret: told to them |
+| `COUPLE_LEFT`      | `playerId`'s couple broke: they are back in `team` (every member, lovers included, dead or alive). Secret: told to them |
 | `PLAYER_REVIVED`   | `playerId` back to life. Secret: told to them and the witch only |
 | `ROLE_ANNOUNCED`   | `role`: a chatty seer saw a player with this role (neither the player nor the seer is told) |
 | `IDIOT_REVEALED`   | `playerId` the village idiot designated by the vote, who survives, with `role` and `team`; `day` is the day voted |
@@ -301,15 +301,17 @@ alone, or nothing):
   joins the couple. `secrets.<member>.couple` is `{"number":1,"lovers":["a","b"],"partnerId":"b","broken":false,"messages":[…]}`
   (`partnerId` and `messages` only for a lover); `secrets.<cupid>.pairing` is `{"day":1,"lovers":["a","b"]}`. A member
   sees the `team` of the lovers; the lovers do not see the cupid. When a lover dies, the other one dies too
-  (`LOVE`) and the couple is broken: its other members are back in their team (`COUPLE_LEFT`), and a lover brought
-  back to life too.
+  (`LOVE`) and the couple is broken: every member, the lovers included, dead or alive, is back in the team they are
+  supposed to have (`COUPLE_LEFT`, from the core): a lover brought back to life is not in the couple any more, and
+  may be paired again (`couple` is then the new one).
 - **Hunter**: `secrets.<hunter>.sensedMarks` lists `{"day":1,"marks":2}` each night; once dead,
   `secrets.<hunter>.deathAbility` is `{"ability":"SHOOT","until":"…"}` while they may shoot (`shots` once done).
 - **Kira** (`GUESS`): `secrets.<kira>.guesses` lists `{"day":1,"playerId":"a","role":"seer"}`, right or wrong. **White
   werewolf** (`DEVOUR`): `secrets.<white>.preys` lists `{"day":1,"playerId":"a"}`. **Infect father** (`INFECT`):
   `secrets.<father>.infection` is the night he armed it; the infected player gets `secrets.<player>.infected` (the
-  night) and `gainedAbilities` `["MARK","NIGHT_SPEED"]` (only shown to them), and joins the werewolves unless in a
-  couple.
+  night) and `gainedAbilities` `["MARK","NIGHT_SPEED"]` (only shown to them), and joins the werewolves (a member of
+  a couple stays in the `COUPLE` team until it breaks, then becomes a werewolf). The announced death of a player who
+  had been infected (even revived since) carries `"infected":true` (`PLAYER_KILLED.infected` of the core).
 - **The pack**: the players who mark (a werewolf, Warwick, the infect father, the white werewolf, an infected player)
   see each other with the team `WEREWOLF`, whatever their real team (the white werewolf, a werewolf in a couple), and
   see the marks (`GET /api/games/{id}/marks`).

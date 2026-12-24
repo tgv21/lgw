@@ -130,12 +130,24 @@ public sealed interface CoreEvent {
      * @param cause    why the player died: {@link #CAUSE_ADMIN}, {@link #CAUSE_WEREWOLVES}, {@link #CAUSE_VOTE} or
      *                 {@link #CAUSE_ASSASSIN};
      *                 {@code null} from an older core (then: admin kill without killer, ability with one)
+     * @param infected whether the dead player had been infected (even if revived since); {@code false} from an older
+     *                 core
      */
-    record PlayerKilled(String gameId, String playerId, String killerId, String cause) implements CoreEvent {
+    record PlayerKilled(String gameId, String playerId, String killerId, String cause, Boolean infected)
+            implements CoreEvent {
+
+        public PlayerKilled {
+            infected = Boolean.TRUE.equals(infected);
+        }
+
+        /** The death of a player who was never infected. */
+        public PlayerKilled(String gameId, String playerId, String killerId, String cause) {
+            this(gameId, playerId, killerId, cause, false);
+        }
 
         /** Without cause, as an older core sends it. */
         public PlayerKilled(String gameId, String playerId, String killerId) {
-            this(gameId, playerId, killerId, null);
+            this(gameId, playerId, killerId, null, false);
         }
 
         /** Whether this death is the elimination by the vote of a day, which answers no event. */

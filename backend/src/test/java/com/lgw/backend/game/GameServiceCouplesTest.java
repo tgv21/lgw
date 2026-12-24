@@ -146,6 +146,8 @@ class GameServiceCouplesTest {
                 new CoreEvent.CorpseAppeared(game.id(), "romeo", "square"),
                 new CoreEvent.PlayerKilled(game.id(), "juliet", null, "LOVE"),
                 new CoreEvent.CorpseAppeared(game.id(), "juliet", "well"),
+                new CoreEvent.CoupleLeft(game.id(), 1, "romeo", "VILLAGER"),
+                new CoreEvent.CoupleLeft(game.id(), 1, "juliet", "VILLAGER"),
                 new CoreEvent.CoupleLeft(game.id(), 1, "cupid", "VILLAGER"));
         GameView now = service.getGame(game.id());
 
@@ -302,6 +304,74 @@ class GameServiceCouplesTest {
         assertThat(now.showsMarksTo("romeo")).isTrue();
         // The pack sees a werewolf, not a lover.
         assertThat(player(now.visibleTo("wolf"), "romeo").team()).isEqualTo("WEREWOLF");
+    }
+
+    @Test
+    void anInfectedLoverIsAWerewolfOnceTheCoupleBreaksAndTheirDeathSaysItDeadOrAlive() throws Exception {
+        GameView game = pairRomeoAndJuliet(startGame());
+        core.push(new CoreEvent.PlayerInfected(game.id(), "romeo"),
+                new CoreEvent.PhaseChanged(game.id(), "DAY", 2),
+                new CoreEvent.PlayerKilled(game.id(), "juliet", null, "VOTE"),
+                new CoreEvent.PlayerKilled(game.id(), "romeo", null, "LOVE", true),
+                new CoreEvent.CoupleLeft(game.id(), 1, "romeo", "WEREWOLF"),
+                new CoreEvent.CoupleLeft(game.id(), 1, "juliet", "VILLAGER"),
+                new CoreEvent.CoupleLeft(game.id(), 1, "cupid", "VILLAGER"));
+        GameView now = service.getGame(game.id());
+
+        GameView romeo = now.visibleTo("romeo");
+        assertThat(player(romeo, "romeo").team()).isEqualTo("WEREWOLF");
+        assertThat(romeo.log()).anyMatch(entry -> GameView.LogEntry.COUPLE_LEFT.equals(entry.type())
+                && "WEREWOLF".equals(entry.team()));
+        // Grief after a vote is public: everybody learns the role, and that Romeo had been infected.
+        GameView kira = now.visibleTo("kira");
+        assertThat(kira.log()).anyMatch(entry -> GameView.LogEntry.PLAYER_DIED.equals(entry.type())
+                && "romeo".equals(entry.playerId()) && Boolean.TRUE.equals(entry.infected()));
+        assertThat(kira.log()).anyMatch(entry -> GameView.LogEntry.PLAYER_DIED.equals(entry.type())
+                && "juliet".equals(entry.playerId()) && entry.infected() == null);
+    }
+
+    @Test
+    void theInfectionIsSaidWhenTheCorpseIsReported() throws Exception {
+        GameView game = startGame();
+        core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1),
+                new CoreEvent.PlayerKilled(game.id(), "romeo", "white", "WHITE_WEREWOLF", true),
+                new CoreEvent.CorpseAppeared(game.id(), "romeo", "square"));
+        assertThat(service.getGame(game.id()).visibleTo("romeo").log()).anyMatch(entry ->
+                "romeo".equals(entry.playerId()) && Boolean.TRUE.equals(entry.secret()) && entry.infected() == null);
+        core.push(new CoreEvent.PhaseChanged(game.id(), "DAY", 2),
+                new CoreEvent.PlayerMoved(game.id(), "kira", "mill", "square"));
+
+        GameView reported = service.reportCorpse(game.id(), "kira", "romeo");
+
+        assertThat(reported.visibleTo("wolf").log()).anyMatch(entry -> "romeo".equals(entry.playerId())
+                && "kira".equals(entry.reporterId()) && Boolean.TRUE.equals(entry.infected()));
+    }
+
+    @Test
+    void aRevivedLoverIsNoLongerInTheCoupleAndMayBePairedAgain() throws Exception {
+        GameView game = pairRomeoAndJuliet(startGame());
+        core.push(new CoreEvent.PlayerKilled(game.id(), "romeo", null, "WEREWOLVES"),
+                new CoreEvent.CorpseAppeared(game.id(), "romeo", "square"),
+                new CoreEvent.PlayerKilled(game.id(), "juliet", null, "LOVE"),
+                new CoreEvent.CorpseAppeared(game.id(), "juliet", "well"),
+                new CoreEvent.CoupleLeft(game.id(), 1, "romeo", "VILLAGER"),
+                new CoreEvent.CoupleLeft(game.id(), 1, "juliet", "VILLAGER"),
+                new CoreEvent.CoupleLeft(game.id(), 1, "cupid", "VILLAGER"),
+                new CoreEvent.PlayerRevived(game.id(), "kira", "romeo", "square"));
+        GameView revived = service.getGame(game.id()).visibleTo("romeo");
+        assertThat(player(revived, "romeo").team()).isEqualTo("VILLAGER");
+        assertThat(revived.secrets().get("romeo").couple().broken()).isTrue();
+        assertThatThrownBy(() -> service.sendCoupleMessage(game.id(), "romeo", "juliet?"))
+                .isInstanceOf(NotAllowedException.class);
+
+        core.push(new CoreEvent.CoupleFormed(game.id(), 2, "romeo", "bear"),
+                new CoreEvent.CoupleFormed(game.id(), 2, "bear", "romeo"));
+
+        GameView again = service.getGame(game.id()).visibleTo("romeo");
+        assertThat(player(again, "romeo").team()).isEqualTo("COUPLE");
+        assertThat(again.secrets().get("romeo").couple().number()).isEqualTo(2);
+        assertThat(again.secrets().get("romeo").couple().partnerId()).isEqualTo("bear");
+        assertThat(again.secrets().get("romeo").couple().broken()).isFalse();
     }
 
     // --- White werewolf and Kira ---

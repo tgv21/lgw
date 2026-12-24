@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Game, GameLogEntry } from '../api/types'
-import { describeLogEntry, formatTime, isAnnouncement, logSections } from './log'
+import { describeLogEntry, formatTime, logSections, popsUp } from './log'
 
 const game: Game = {
   id: 'g1',
@@ -90,13 +90,24 @@ describe('logSections', () => {
   })
 })
 
-describe('isAnnouncement', () => {
-  it('announces the deaths, a vote without elimination and the end, not the phases', () => {
-    expect(isAnnouncement(entry({ type: 'PLAYER_DIED' }))).toBe(true)
-    expect(isAnnouncement(entry({ type: 'VOTE_RESULT', votes: {} }))).toBe(true)
-    expect(isAnnouncement(entry({ type: 'VOTE_RESULT', votes: { bob: 2 }, playerId: 'bob' }))).toBe(false)
-    expect(isAnnouncement(entry({ type: 'GAME_ENDED' }))).toBe(true)
-    expect(isAnnouncement(entry({ type: 'PHASE_CHANGED' }))).toBe(false)
+describe('popsUp', () => {
+  it('pops up the start of a day or a night only', () => {
+    expect(popsUp(entry({ type: 'PHASE_CHANGED' }))).toBe(true)
+    expect(popsUp(entry({ type: 'PLAYER_DIED' }))).toBe(false)
+    expect(popsUp(entry({ type: 'VOTE_STARTED' }))).toBe(false)
+    expect(popsUp(entry({ type: 'VOTE_RESULT', votes: {} }))).toBe(false)
+    expect(popsUp(entry({ type: 'GAME_ENDED' }))).toBe(false)
+  })
+})
+
+describe('announcements of a death', () => {
+  it('say how the player died, then their role on another line', () => {
+    const kira = describeLogEntry(game, entry({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'KIRA', role: 'villager' }))
+    expect([kira.title, kira.detail]).toEqual(["Bob est mort d'une crise cardiaque", 'Son rôle était : Simple Villageois.'])
+    const infected = describeLogEntry(game, entry({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'VOTE', role: 'villager', infected: true }))
+    expect(infected.detail).toBe('Son rôle était : Simple Villageois.\nIl avait été infecté par les loups-garous.')
+    expect(describeLogEntry(game, entry({ type: 'PLAYER_DIED', playerId: 'bob', cause: 'KIRA', role: 'villager' }), 'bob').title)
+      .toBe("Tu meurs d'une crise cardiaque")
   })
 })
 

@@ -113,6 +113,32 @@ export function roleColor(role: string | null | undefined, team?: string | null)
   return teamColor(team ?? (role ? ROLES[role]?.team : null))
 }
 
+/** The roles of one team, as the lobby shows them. */
+export interface RoleGroup {
+  team: string
+  label: string
+  roles: string[]
+}
+
+const GROUP_LABELS: Record<string, string> = { VILLAGER: 'Villageois', WEREWOLF: 'Loups-Garous', SOLO: 'Solo' }
+
+/**
+ * The roles by base team: the villagers, the werewolves, the solo roles, then any other team (in the order met);
+ * the roles keep their order within a team. `baseTeamOf` gives the team of a role (that of the core), else the
+ * known one is used.
+ */
+export function groupRolesByTeam(roles: string[], baseTeamOf: (role: string) => string | null | undefined = () => null): RoleGroup[] {
+  const groups = new Map<string, string[]>(Object.keys(GROUP_LABELS).map((team) => [team, []]))
+  for (const role of roles) {
+    const team = baseTeamOf(role) ?? ROLES[role]?.team ?? 'OTHER'
+    if (!groups.has(team)) groups.set(team, [])
+    groups.get(team)!.push(role)
+  }
+  return [...groups]
+    .filter(([, members]) => members.length > 0)
+    .map(([team, members]) => ({ team, label: GROUP_LABELS[team] ?? (team === 'OTHER' ? 'Autres' : teamLabel(team, true)), roles: members }))
+}
+
 /**
  * The werewolves' ability: at night, mark living players on the same place, each once. At dawn, the player marked by
  * the most werewolves is devoured (drawn at random on a tie).
@@ -703,21 +729,30 @@ export function canMark(
 export interface MarkCount {
   id: string
   name: string
-  /** Names of the werewolves who marked the player ("toi" for the viewer). */
-  by: string[]
+  /** How many werewolves marked the player (who marked whom is not shown). */
+  count: number
+  /** Whether one of the marks is the viewer's. */
+  mine: boolean
 }
 
-/** The marked players, most marked first (then by name), with who marked them. */
+/** The marked players, most marked first (then by name), with how many marks each. */
 export function markCounts(
   game: Game | null | undefined,
   marks: MarksByTarget | null | undefined,
   viewerId?: string | null,
 ): MarkCount[] {
-  const nameOf = (id: string) => (id === viewerId ? 'toi' : (findPlayer(game, id)?.name ?? id))
   return Object.entries(marks ?? {})
     .filter(([, by]) => by.length > 0)
-    .map(([id, by]) => ({ id, name: findPlayer(game, id)?.name ?? id, by: by.map(nameOf) }))
-    .sort((a, b) => b.by.length - a.by.length || a.name.localeCompare(b.name))
+    .map(([id, by]) => ({ id, name: findPlayer(game, id)?.name ?? id, count: by.length, mine: Boolean(viewerId && by.includes(viewerId)) }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+}
+
+/** "2 marques (dont la tienne)": how many werewolves marked the player tonight, not who; `null` without marks. */
+export function describeMarks(marks: MarksByTarget | null | undefined, playerId: string, viewerId?: string | null): string | null {
+  const by = marks?.[playerId] ?? []
+  if (!by.length) return null
+  const mine = Boolean(viewerId && by.includes(viewerId))
+  return `${by.length} marque${by.length > 1 ? 's' : ''}${mine ? (by.length > 1 ? ' (dont la tienne)' : ' (la tienne)') : ''}`
 }
 
 /** "2 à 4 joueurs", "2, 4 ou 6 joueurs". */
