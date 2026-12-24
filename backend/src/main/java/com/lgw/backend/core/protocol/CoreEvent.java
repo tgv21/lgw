@@ -41,7 +41,19 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreEvent.MapList.class, name = "MAP_LIST"),
         @JsonSubTypes.Type(value = CoreEvent.MapDetails.class, name = "MAP_DETAILS"),
         @JsonSubTypes.Type(value = CoreEvent.MapNotFound.class, name = "MAP_NOT_FOUND"),
-        @JsonSubTypes.Type(value = CoreEvent.RoleList.class, name = "ROLE_LIST")
+        @JsonSubTypes.Type(value = CoreEvent.RoleList.class, name = "ROLE_LIST"),
+        @JsonSubTypes.Type(value = CoreEvent.DeathAbilityAvailable.class, name = "DEATH_ABILITY_AVAILABLE"),
+        @JsonSubTypes.Type(value = CoreEvent.MarksCounted.class, name = "MARKS_COUNTED"),
+        @JsonSubTypes.Type(value = CoreEvent.BearGrowled.class, name = "BEAR_GROWLED"),
+        @JsonSubTypes.Type(value = CoreEvent.CoupleFormed.class, name = "COUPLE_FORMED"),
+        @JsonSubTypes.Type(value = CoreEvent.CoupleJoined.class, name = "COUPLE_JOINED"),
+        @JsonSubTypes.Type(value = CoreEvent.CoupleLeft.class, name = "COUPLE_LEFT"),
+        @JsonSubTypes.Type(value = CoreEvent.CoupleMessage.class, name = "COUPLE_MESSAGE"),
+        @JsonSubTypes.Type(value = CoreEvent.RoleGuessed.class, name = "ROLE_GUESSED"),
+        @JsonSubTypes.Type(value = CoreEvent.PreyChosen.class, name = "PREY_CHOSEN"),
+        @JsonSubTypes.Type(value = CoreEvent.InfectionArmed.class, name = "INFECTION_ARMED"),
+        @JsonSubTypes.Type(value = CoreEvent.PlayerInfected.class, name = "PLAYER_INFECTED"),
+        @JsonSubTypes.Type(value = CoreEvent.InfectionAnnounced.class, name = "INFECTION_ANNOUNCED")
 })
 public sealed interface CoreEvent {
 
@@ -51,6 +63,8 @@ public sealed interface CoreEvent {
     String MOVE_PLAYER = "MOVE_PLAYER";
     /** Protocol name of the {@code USE_ABILITY} event, as found in {@link EventRejected#eventType()}. */
     String USE_ABILITY = "USE_ABILITY";
+    /** Protocol name of the {@code SEND_COUPLE_MESSAGE} event, as found in {@link EventRejected#eventType()}. */
+    String SEND_COUPLE_MESSAGE = "SEND_COUPLE_MESSAGE";
     /** Protocol name of the {@code GET_MARKS} query, as found in {@link QueryRejected#query()}. */
     String GET_MARKS = "GET_MARKS";
 
@@ -62,6 +76,14 @@ public sealed interface CoreEvent {
     String CAUSE_VOTE = "VOTE";
     /** {@link PlayerKilled#cause()} of a kill by the assassin ({@code ASSASSINATE}): {@code killerId} is the assassin. */
     String CAUSE_ASSASSIN = "ASSASSIN";
+    /** {@link PlayerKilled#cause()} of the other lover of a lover who died: they die of grief, at once. */
+    String CAUSE_LOVE = "LOVE";
+    /** {@link PlayerKilled#cause()} of the shot of a dead hunter ({@code SHOOT}): {@code killerId} is the hunter. */
+    String CAUSE_HUNTER = "HUNTER";
+    /** {@link PlayerKilled#cause()} of a right guess of Kira ({@code GUESS}), at dawn: {@code killerId} is Kira. */
+    String CAUSE_KIRA = "KIRA";
+    /** {@link PlayerKilled#cause()} of the prey of the white werewolf ({@code DEVOUR}), at dawn: {@code killerId} is them. */
+    String CAUSE_WHITE_WEREWOLF = "WHITE_WEREWOLF";
 
     /**
      * {@code GAME_CREATED}: the game is running.
@@ -124,6 +146,11 @@ public sealed interface CoreEvent {
         /** Whether this death is the kill of the assassin, which answers their {@code ASSASSINATE}. */
         public boolean byAssassin() {
             return CAUSE_ASSASSIN.equals(cause);
+        }
+
+        /** Whether this death is the shot of a dead hunter, which answers their {@code SHOOT}. */
+        public boolean byHunter() {
+            return CAUSE_HUNTER.equals(cause);
         }
 
         /** Whether this death is the kill of the werewolves at the end of a night, which answers no event. */
@@ -342,6 +369,93 @@ public sealed interface CoreEvent {
         /** @param capacity maximum number of players on the place at once */
         public record Node(String name, int capacity) {
         }
+    }
+
+    /**
+     * {@code DEATH_ABILITY_AVAILABLE}: a player who just died may still use an ability (the hunter's {@code SHOOT}),
+     * during the phase of their death and the next one. Private to that player.
+     */
+    record DeathAbilityAvailable(String gameId, String playerId, String ability) implements CoreEvent {
+    }
+
+    /**
+     * {@code MARKS_COUNTED}: at the end of a night, how many living werewolves marked a living hunter
+     * ({@code SENSE_MARKS}). Private to that player.
+     */
+    record MarksCounted(String gameId, String playerId, int marks) implements CoreEvent {
+    }
+
+    /**
+     * {@code BEAR_GROWLED}: at daybreak from day 2, how many players of the werewolf team stand on the place of the
+     * living bear tamer, the tamer excluded ({@code GROWL}). Public.
+     *
+     * @param playerId the bear tamer
+     */
+    record BearGrowled(String gameId, String playerId, String place, int werewolves) implements CoreEvent {
+    }
+
+    /**
+     * {@code COUPLE_FORMED}: a cupid paired two lovers ({@code PAIR}); sent once per lover, to that lover only.
+     *
+     * @param couple    number of the couple in the game, from 1
+     * @param playerId  the lover told
+     * @param partnerId the other lover
+     */
+    record CoupleFormed(String gameId, int couple, String playerId, String partnerId) implements CoreEvent {
+    }
+
+    /**
+     * {@code COUPLE_JOINED}: a player who is not a lover (the cupid who formed it) joined a couple: they win with it
+     * without dying with it. Private to that player.
+     */
+    record CoupleJoined(String gameId, int couple, String playerId, List<String> lovers) implements CoreEvent {
+
+        public CoupleJoined {
+            lovers = lovers == null ? List.of() : List.copyOf(lovers);
+        }
+    }
+
+    /** {@code COUPLE_LEFT}: a couple broke; a member who was not a lover is back in {@code team}. Private to them. */
+    record CoupleLeft(String gameId, int couple, String playerId, String team) implements CoreEvent {
+    }
+
+    /**
+     * {@code COUPLE_MESSAGE}: a lover wrote to the other one ({@code SEND_COUPLE_MESSAGE}). For both lovers.
+     *
+     * @param playerId    the writer
+     * @param recipientId the other lover
+     */
+    record CoupleMessage(String gameId, int couple, String playerId, String recipientId, String text)
+            implements CoreEvent {
+    }
+
+    /**
+     * {@code ROLE_GUESSED}: Kira named the role of a player ({@code GUESS}), right or wrong: if right, the target dies
+     * at dawn. Private to Kira.
+     */
+    record RoleGuessed(String gameId, String playerId, String target, String role) implements CoreEvent {
+    }
+
+    /** {@code PREY_CHOSEN}: the white werewolf chose a prey, who dies at dawn ({@code DEVOUR}). Private to them. */
+    record PreyChosen(String gameId, String playerId, String target) implements CoreEvent {
+    }
+
+    /**
+     * {@code INFECTION_ARMED}: the infect father armed his infection ({@code INFECT}): the victim of the werewolves will
+     * be infected instead of killed. Private to him.
+     */
+    record InfectionArmed(String gameId, String playerId) implements CoreEvent {
+    }
+
+    /**
+     * {@code PLAYER_INFECTED}: at dawn, the victim of the werewolves was infected instead of killed: they play with the
+     * werewolves (mark, night speed), in the werewolf team unless in a couple. Private to that player.
+     */
+    record PlayerInfected(String gameId, String playerId) implements CoreEvent {
+    }
+
+    /** {@code INFECTION_ANNOUNCED}: somebody was infected, nobody named. Public. */
+    record InfectionAnnounced(String gameId) implements CoreEvent {
     }
 
     /** {@code MAP_NOT_FOUND}: answer to {@code GET_MAP} for an unknown map set. */

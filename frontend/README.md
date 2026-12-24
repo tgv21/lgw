@@ -92,6 +92,31 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
      the place is not full), instead of reporting it: "✨ Ressusciter" in the corpse menu on the map, the "Corps
      sur ton lieu" panel or the list. Nothing is announced: only she and the revived player are told (🔒).
 
+   - **Chasseur**: at dawn, the role panel and a 🔒 entry of the log tell how many werewolves marked them. Once dead,
+     they get one shot, during the phase of their death and the next one: a gold banner above the map (with the time
+     left), a "🏹 Il te reste une balle" block at the top of the role panel (where they are taken at once), and "🏹 Tirer"
+     in the list (two clicks). The victim's death is announced to everybody, with the role.
+   - **Montreur d'ours**: from day 2, each daybreak the log tells everybody whether the bear growls and how many players
+     of the werewolf team stand by the tamer (neither the white werewolf nor a werewolf in a couple).
+   - **Cupidon**: the first night only, "💘 Unir" two players (themselves allowed, two clicks). The lovers (team
+     `COUPLE`, "Couple") are told who the other one is, see each other with 💘 in the list and on the map, and get a
+     "💘 Couple" tab: a chat only they read (500 characters per message, Enter sends), whose new messages pop up. The
+     cupid joins the couple and wins with it without dying with it. If a lover dies, the other dies of grief; the couple
+     is broken and the cupid goes back to their side. Each couple is a side of its own.
+   - **Kira** (solo): at night, once per night, names the role of any player ("📓" block); if right, the player dies at
+     dawn, in secret (a corpse to report), if Kira is still alive.
+   - **Infect Père des Loups**: a werewolf who, once per game at night, "🦠 Infecter": the pack's victim is infected
+     instead of killed. Everybody learns that someone was infected; the infected player (told in secret) keeps their
+     role, marks with the pack and moves once more at night; a lover stays in their couple and wins with it only.
+   - **Loup-Garou Blanc** (solo): marks with the pack, which sees him as a werewolf; a night out of two, "🐺 Dévorer" a
+     player of his place, who dies at dawn in secret. The salvateur protects from neither Kira nor him.
+
+   A game may end in a **draw** ("Égalité : personne ne gagne"): the last players died at the same time.
+
+   **Dead players and their corpse**: while the corpse of a dead player lies on the map (a secret death, not reported
+   yet: the witch may still bring them back), they see nothing more than before their death: the map is veiled ("💀 Ton
+   corps gît à …"). Once it is reported or gone, they watch the whole game.
+
    **Secret deaths and corpses**: a death by the werewolves or the assassin is not announced; for the others the
    victim still looks alive (the backend hides it), only the victim, the werewolves or the assassin, and whoever
    found the corpse know. The werewolves' victim leaves a corpse where they died, for one day, that only the

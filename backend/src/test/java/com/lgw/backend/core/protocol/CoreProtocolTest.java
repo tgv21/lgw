@@ -54,6 +54,43 @@ class CoreProtocolTest {
     }
 
     @Test
+    void useAbilityWithTheExtraTargetsIsSerializedAsTheCoreExpects() {
+        String pair = jsonMapper.writeValueAsString(new CoreCommand.UseAbility("g1", "p3", "PAIR", "p1", "p5", null));
+        String guess = jsonMapper.writeValueAsString(new CoreCommand.UseAbility("g1", "p4", "GUESS", "p2", null, "seer"));
+
+        assertThat(json(pair)).isEqualTo(json("""
+                {"type":"USE_ABILITY","gameId":"g1","playerId":"p3","ability":"PAIR","target":"p1","secondTarget":"p5"}
+                """));
+        assertThat(json(guess)).isEqualTo(json("""
+                {"type":"USE_ABILITY","gameId":"g1","playerId":"p4","ability":"GUESS","target":"p2","role":"seer"}
+                """));
+    }
+
+    @Test
+    void sendCoupleMessageIsSerializedAsTheCoreExpects() {
+        assertThat(json(jsonMapper.writeValueAsString(new CoreCommand.SendCoupleMessage("g1", "p1", "hi"))))
+                .isEqualTo(json("""
+                        {"type":"SEND_COUPLE_MESSAGE","gameId":"g1","playerId":"p1","text":"hi"}
+                        """));
+    }
+
+    @Test
+    void theMessagesOfTheNewRolesAreRead() {
+        assertThat(jsonMapper.readValue("""
+                {"type":"COUPLE_FORMED","gameId":"g1","couple":1,"playerId":"p1","partnerId":"p5"}
+                """, CoreEvent.class)).isEqualTo(new CoreEvent.CoupleFormed("g1", 1, "p1", "p5"));
+        assertThat(jsonMapper.readValue("""
+                {"type":"BEAR_GROWLED","gameId":"g1","playerId":"p2","place":"mill","werewolves":2}
+                """, CoreEvent.class)).isEqualTo(new CoreEvent.BearGrowled("g1", "p2", "mill", 2));
+        assertThat(jsonMapper.readValue("""
+                {"type":"INFECTION_ANNOUNCED","gameId":"g1"}
+                """, CoreEvent.class)).isEqualTo(new CoreEvent.InfectionAnnounced("g1"));
+        assertThat(jsonMapper.readValue("""
+                {"type":"GAME_ENDED","gameId":"g1","winningTeam":null,"winners":[]}
+                """, CoreEvent.class)).isEqualTo(new CoreEvent.GameEnded("g1", null, java.util.List.of()));
+    }
+
+    @Test
     void getMarksIsSerializedAsTheCoreExpects() {
         assertThat(json(jsonMapper.writeValueAsString(new CoreCommand.GetMarks("g1")))).isEqualTo(json("""
                 {"type":"GET_MARKS","gameId":"g1"}

@@ -121,6 +121,20 @@ public class GameService implements CoreEventListener {
     static final String ASSASSINATE = "ASSASSINATE";
     /** The ability of the witch, whose acceptance is answered by {@code PLAYER_REVIVED}. */
     static final String RESURRECT = "RESURRECT";
+    /** The ability of the dead hunter, whose acceptance is answered by {@code PLAYER_KILLED} with cause {@code HUNTER}. */
+    static final String SHOOT = "SHOOT";
+    /** The ability of the cupid, whose acceptance is answered by the {@code COUPLE_FORMED} of both lovers. */
+    static final String PAIR = "PAIR";
+    /** The ability of Kira, whose acceptance is answered by {@code ROLE_GUESSED}. */
+    static final String GUESS = "GUESS";
+    /** The ability of the white werewolf, whose acceptance is answered by {@code PREY_CHOSEN}. */
+    static final String DEVOUR = "DEVOUR";
+    /** The ability of the infect father, whose acceptance is answered by {@code INFECTION_ARMED}. */
+    static final String INFECT = "INFECT";
+    /** Longest message of the chat of a couple, in characters ({@code Game.MAX_COUPLE_MESSAGE_LENGTH} of the core). */
+    public static final int MAX_COUPLE_MESSAGE_LENGTH = 500;
+    /** The roles that mark with the werewolves, when the stored roles are not known. */
+    private static final Set<String> KNOWN_MARKERS = Set.of("werewolf", "warwick", "infect_father", "white_werewolf");
 
     private final CoreCommandSender sender;
     private final MapService maps;
@@ -285,12 +299,27 @@ public class GameService implements CoreEventListener {
      * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
      */
     public GameView useAbility(String gameId, String playerId, String ability, String target) {
+        return useAbility(gameId, playerId, ability, target, null, null);
+    }
+
+    /**
+     * Same as {@link #useAbility(String, String, String, String)}, with the extra targets of some abilities. A dead
+     * player may only use the ability the core told them they still have ({@code SHOOT}, during the phase of their
+     * death and the next one).
+     *
+     * @param secondTarget the second lover, for {@code PAIR}
+     * @param role         the role named, for {@code GUESS}
+     */
+    public GameView useAbility(String gameId, String playerId, String ability, String target, String secondTarget,
+                               String role) {
         Game game = find(gameId);
         if (!game.hasPlayer(playerId)) {
             throw new NotAllowedException("you are not a player of this game");
         }
-        if (!game.isAlive(playerId)) {
-            throw new NotAllowedException("dead players cannot use abilities");
+        if (!game.isAlive(playerId) && !game.canUseWhenDead(playerId, ability)) {
+            throw new NotAllowedException(SHOOT.equals(ability)
+                    ? "too late: the shot is only possible during the phase of your death and the next one"
+                    : "dead players cannot use abilities");
         }
         if (RESURRECT.equals(ability) && target != null && !game.hasCorpse(target)) {
             // The core still knows a reported corpse: the backend took it away.
@@ -298,7 +327,33 @@ public class GameService implements CoreEventListener {
         }
         return submitEvent(gameId,
                 new PendingEvent(CoreEvent.USE_ABILITY, playerId, ability, target, new CompletableFuture<>()),
-                new CoreCommand.UseAbility(gameId, playerId, ability, target));
+                new CoreCommand.UseAbility(gameId, playerId, ability, target, secondTarget, role));
+    }
+
+    /**
+     * A living lover writes to the other one, on the chat of their couple (any phase, unlimited).
+     *
+     * @return the game once the core accepted it, with the message
+     * @throws NotAllowedException      if the player is not a living lover of the game
+     * @throws EventRejectedException   if the text is blank or too long, the game is over, or the core refused it
+     * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
+     */
+    public GameView sendCoupleMessage(String gameId, String playerId, String text) {
+        Game game = find(gameId);
+        if (!game.hasPlayer(playerId)) {
+            throw new NotAllowedException("you are not a player of this game");
+        }
+        if (!game.isLivingLover(playerId)) {
+            throw new NotAllowedException("only a living lover can write to the other one");
+        }
+        if (text == null || text.isBlank()) {
+            throw new EventRejectedException("message is empty");
+        }
+        if (text.length() > MAX_COUPLE_MESSAGE_LENGTH) {
+            throw new EventRejectedException("message is too long (at most " + MAX_COUPLE_MESSAGE_LENGTH + " characters)");
+        }
+        return submitEvent(gameId, new PendingEvent(CoreEvent.SEND_COUPLE_MESSAGE, playerId),
+                new CoreCommand.SendCoupleMessage(gameId, playerId, text));
     }
 
     /**
@@ -501,6 +556,18 @@ public class GameService implements CoreEventListener {
             case CoreEvent.GameEnded ended -> onGameEnded(ended);
             case CoreEvent.Error error -> log.warn("Core reported an error: {}", error.reason());
             case CoreEvent.CoreShutdown shutdown -> onCoreShutdown(shutdown);
+            case CoreEvent.DeathAbilityAvailable available -> onDeathAbilityAvailable(available);
+            case CoreEvent.MarksCounted counted -> onMarksCounted(counted);
+            case CoreEvent.BearGrowled growled -> onBearGrowled(growled);
+            case CoreEvent.CoupleFormed formed -> onCoupleFormed(formed);
+            case CoreEvent.CoupleJoined joined -> onCoupleJoined(joined);
+            case CoreEvent.CoupleLeft left -> onCoupleLeft(left);
+            case CoreEvent.CoupleMessage message -> onCoupleMessage(message);
+            case CoreEvent.RoleGuessed guessed -> onRoleGuessed(guessed);
+            case CoreEvent.PreyChosen prey -> onPreyChosen(prey);
+            case CoreEvent.InfectionArmed armed -> onInfectionArmed(armed);
+            case CoreEvent.PlayerInfected infected -> onPlayerInfected(infected);
+            case CoreEvent.InfectionAnnounced announced -> onInfectionAnnounced(announced);
             case CoreEvent.MapList _, CoreEvent.MapDetails _, CoreEvent.MapNotFound _, CoreEvent.RoleList _ -> {
                 // Map and role answers: handled by MapService and RoleService.
             }
@@ -516,7 +583,7 @@ public class GameService implements CoreEventListener {
         PendingCreation pending = pendingCreations.get(event.gameId());
         Game.Start start = new Game.Start(event.map(), event.roles(), event.teams(), event.speeds(),
                 event.positions(), Phase.of(event.phase()), event.day(),
-                Duration.ofSeconds(event.phaseDurationSeconds()), nightRunners(event.roles()));
+                Duration.ofSeconds(event.phaseDurationSeconds()), nightRunners(event.roles()), markers(event.roles()));
         Game game = new Game(event.gameId(),
                 pending == null ? null : pending.createdBy(),
                 clock.instant(),
@@ -536,16 +603,26 @@ public class GameService implements CoreEventListener {
 
     /** The players whose role has {@code NIGHT_SPEED}, as far as the stored roles tell. */
     private Set<String> nightRunners(Map<String, String> playerRoles) {
+        return playersWith(playerRoles, GameRole.NIGHT_SPEED, Set.of());
+    }
+
+    /** The players whose role has {@code MARK} (the pack), from the stored roles or the known ones. */
+    private Set<String> markers(Map<String, String> playerRoles) {
+        return playersWith(playerRoles, MARK, KNOWN_MARKERS);
+    }
+
+    /** The players whose role has {@code ability}; a role the stored roles do not know has it if {@code known}. */
+    private Set<String> playersWith(Map<String, String> playerRoles, String ability, Set<String> known) {
         if (playerRoles == null) {
             return Set.of();
         }
-        Set<String> runners = new HashSet<>();
+        Set<String> found = new HashSet<>();
         playerRoles.forEach((player, role) -> {
-            if (role != null && roles.apply(role).map(found -> found.has(GameRole.NIGHT_SPEED)).orElse(false)) {
-                runners.add(player);
+            if (role != null && roles.apply(role).map(stored -> stored.has(ability)).orElse(known.contains(role))) {
+                found.add(player);
             }
         });
-        return runners;
+        return found;
     }
 
     private void onGameRejected(CoreEvent.GameRejected event) {
@@ -573,9 +650,17 @@ public class GameService implements CoreEventListener {
             if (event.killerId() != null) {
                 completeAbility(event.gameId(), game, event.killerId(), ASSASSINATE);
             }
+        } else if (event.byHunter()) {
+            log.info("Game {}: player {} shot by the hunter {}", event.gameId(), event.playerId(), event.killerId());
+            if (event.killerId() != null) {
+                completeAbility(event.gameId(), game, event.killerId(), SHOOT);
+            }
         } else if (event.byWerewolves()) {
             // The end of the night kills the most marked player: no event waits for it.
             log.info("Game {}: player {} killed by the werewolves", event.gameId(), event.playerId());
+        } else if (CoreEvent.CAUSE_LOVE.equals(event.cause())) {
+            // The other lover died: no event waits for it.
+            log.info("Game {}: player {} died of grief", event.gameId(), event.playerId());
         } else if (event.killerId() == null) {
             log.info("Game {}: player {} killed by an administrator", event.gameId(), event.playerId());
             completeEvent(event.gameId(), game, pending ->
@@ -752,6 +837,132 @@ public class GameService implements CoreEventListener {
         if (event.reviverId() != null) {
             completeAbility(event.gameId(), game, event.reviverId(), RESURRECT);
         }
+    }
+
+    // --- Roles of the couples ---
+
+    /** Runs {@code action} on the game of {@code gameId}, then announces the change; logs an unknown game. */
+    private void update(String gameId, String what, Consumer<Game> action) {
+        Game game = games.get(gameId);
+        if (game == null) {
+            log.warn("{} in unknown game {}", what, gameId);
+            return;
+        }
+        action.accept(game);
+        changed(gameId);
+    }
+
+    private void onDeathAbilityAvailable(CoreEvent.DeathAbilityAvailable event) {
+        update(event.gameId(), "Death ability", game ->
+                game.deathAbilityAvailable(event.playerId(), event.ability(), clock.instant()));
+        log.info("Game {}: the dead {} may still use {}", event.gameId(), event.playerId(), event.ability());
+    }
+
+    private void onMarksCounted(CoreEvent.MarksCounted event) {
+        update(event.gameId(), "Marks counted", game -> game.senseMarks(event.playerId(), event.marks(), clock.instant()));
+        log.info("Game {}: {} was marked {} times", event.gameId(), event.playerId(), event.marks());
+    }
+
+    private void onBearGrowled(CoreEvent.BearGrowled event) {
+        update(event.gameId(), "Bear growl", game ->
+                game.bearGrowled(event.playerId(), event.place(), event.werewolves(), clock.instant()));
+        log.info("Game {}: the bear of {} counts {} werewolves on {}", event.gameId(), event.playerId(),
+                event.werewolves(), event.place());
+    }
+
+    private void onCoupleFormed(CoreEvent.CoupleFormed event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Couple formed in unknown game {}", event.gameId());
+            return;
+        }
+        game.coupleFormed(event.couple(), event.playerId(), event.partnerId(), clock.instant());
+        log.info("Game {}: {} is in love with {} (couple {})", event.gameId(), event.playerId(), event.partnerId(),
+                event.couple());
+        if (game.coupleComplete(event.couple())) {
+            // Both lovers are told: the PAIR of the cupid is answered.
+            PendingEvent pending = takePendingEvent(event.gameId(), candidate ->
+                    candidate.type().equals(CoreEvent.USE_ABILITY) && PAIR.equals(candidate.ability()));
+            if (pending != null) {
+                game.pair(pending.player(), game.loversOf(event.couple()));
+            }
+            changed(event.gameId());
+            if (pending != null) {
+                pending.result().complete(game.view());
+            }
+            return;
+        }
+        changed(event.gameId());
+    }
+
+    private void onCoupleJoined(CoreEvent.CoupleJoined event) {
+        update(event.gameId(), "Couple joined", game ->
+                game.coupleJoined(event.couple(), event.playerId(), event.lovers(), clock.instant()));
+        log.info("Game {}: {} joined couple {}", event.gameId(), event.playerId(), event.couple());
+    }
+
+    private void onCoupleLeft(CoreEvent.CoupleLeft event) {
+        update(event.gameId(), "Couple left", game ->
+                game.coupleLeft(event.couple(), event.playerId(), event.team(), clock.instant()));
+        log.info("Game {}: {} left couple {}, back in {}", event.gameId(), event.playerId(), event.couple(),
+                event.team());
+    }
+
+    private void onCoupleMessage(CoreEvent.CoupleMessage event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Couple message in unknown game {}", event.gameId());
+            return;
+        }
+        game.coupleMessage(event.couple(), event.playerId(), event.text(), clock.instant());
+        changed(event.gameId());
+        completeEvent(event.gameId(), game, pending -> pending.type().equals(CoreEvent.SEND_COUPLE_MESSAGE)
+                && pending.player().equals(event.playerId()));
+    }
+
+    private void onRoleGuessed(CoreEvent.RoleGuessed event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Role guessed in unknown game {}", event.gameId());
+            return;
+        }
+        game.guess(event.playerId(), event.target(), event.role());
+        changed(event.gameId());
+        log.info("Game {}: Kira {} named {} for {}", event.gameId(), event.playerId(), event.role(), event.target());
+        completeAbility(event.gameId(), game, event.playerId(), GUESS);
+    }
+
+    private void onPreyChosen(CoreEvent.PreyChosen event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Prey chosen in unknown game {}", event.gameId());
+            return;
+        }
+        game.prey(event.playerId(), event.target());
+        changed(event.gameId());
+        log.info("Game {}: the white werewolf {} will devour {}", event.gameId(), event.playerId(), event.target());
+        completeAbility(event.gameId(), game, event.playerId(), DEVOUR);
+    }
+
+    private void onInfectionArmed(CoreEvent.InfectionArmed event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Infection armed in unknown game {}", event.gameId());
+            return;
+        }
+        game.armInfection(event.playerId());
+        changed(event.gameId());
+        log.info("Game {}: the infect father {} armed his infection", event.gameId(), event.playerId());
+        completeAbility(event.gameId(), game, event.playerId(), INFECT);
+    }
+
+    private void onPlayerInfected(CoreEvent.PlayerInfected event) {
+        update(event.gameId(), "Player infected", game -> game.infect(event.playerId(), clock.instant()));
+        log.info("Game {}: {} was infected", event.gameId(), event.playerId());
+    }
+
+    private void onInfectionAnnounced(CoreEvent.InfectionAnnounced event) {
+        update(event.gameId(), "Infection announced", game -> game.announceInfection(clock.instant()));
     }
 
     /** Completes the oldest {@code USE_ABILITY} of {@code player} with {@code ability} still waiting. */

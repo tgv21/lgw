@@ -131,6 +131,8 @@ export interface Player {
   roleRevealed?: boolean
   /** Abilities of their role the player can no longer use (`VOTE` for the revealed idiot). Public. */
   lostAbilities?: string[]
+  /** Abilities the player gained beyond their role (`MARK`, `NIGHT_SPEED` once infected): only shown to them. */
+  gainedAbilities?: string[]
 }
 
 /** A role seen by a seer (`SEE`). */
@@ -161,6 +163,46 @@ export interface AbilityUse {
   playerId: string
 }
 
+/** How many werewolves marked the hunter during a night (`SENSE_MARKS`). */
+export interface MarkSense {
+  /** Number of the night. */
+  day: number
+  marks: number
+}
+
+/** An ability a dead player may still use (the hunter's `SHOOT`), and until when (ISO date, approximate). */
+export interface DeathAbility {
+  ability: string
+  until: string | null
+}
+
+/** The couple a cupid formed (`PAIR`). */
+export interface Pairing {
+  day: number
+  lovers: string[]
+}
+
+/** A message of the chat of a couple. */
+export interface CoupleChatMessage {
+  /** ISO date. */
+  at: string
+  playerId: string
+  text: string
+}
+
+/** The couple of the viewer, as they know it. */
+export interface CoupleSecrets {
+  number: number
+  /** The two lovers, who die together. */
+  lovers: string[]
+  /** The other lover, for a lover; `null` for a member who is not a lover (the cupid). */
+  partnerId: string | null
+  /** A lover died: the couple no longer wins, its other members are back in their team. */
+  broken: boolean
+  /** What the lovers wrote to each other, oldest first (lovers only). */
+  messages: CoupleChatMessage[]
+}
+
 /** What a player learnt with their abilities, only shown to them while the game runs. */
 export interface PlayerSecrets {
   seenRoles: RoleSight[]
@@ -171,6 +213,24 @@ export interface PlayerSecrets {
   kills?: AbilityUse[]
   /** The players the witch brought back to life (`RESURRECT`). */
   revivals?: AbilityUse[]
+  /** Hunter: how many werewolves marked them, night after night. */
+  sensedMarks?: MarkSense[]
+  /** Dead hunter: the shot they may still take, and until when; `null` otherwise. */
+  deathAbility?: DeathAbility | null
+  /** Hunter: the players they shot once dead. */
+  shots?: AbilityUse[]
+  /** Kira: the roles they named (`day`: the night), right or wrong. */
+  guesses?: RoleSight[]
+  /** White werewolf: the players they chose to devour at dawn. */
+  preys?: AbilityUse[]
+  /** Infect father: the night he armed his infection; `null` if not yet. */
+  infection?: number | null
+  /** The night the werewolves infected the viewer; `null` if never. */
+  infected?: number | null
+  /** Cupid: the lovers they paired; `null` if not yet. */
+  pairing?: Pairing | null
+  /** The couple of the viewer (or the one they were in, once broken); `null` if none. */
+  couple?: CoupleSecrets | null
 }
 
 /** A corpse on the map, not reported yet: the werewolves' victim leaves one where they died, for one day. */
@@ -183,7 +243,7 @@ export interface Corpse {
  * `WEREWOLVES`: the most marked player, killed at the end of the night. `LEFT`: the player joined another lobby
  * while alive in the game; their role is then announced to everybody.
  */
-export type DeathCause = 'ADMIN' | 'WEREWOLVES' | 'VOTE' | 'ASSASSIN' | 'LEFT'
+export type DeathCause = 'ADMIN' | 'WEREWOLVES' | 'VOTE' | 'ASSASSIN' | 'LOVE' | 'HUNTER' | 'KIRA' | 'WHITE_WEREWOLF' | 'LEFT'
 
 export type GameLogType =
   | 'GAME_STARTED'
@@ -196,6 +256,14 @@ export type GameLogType =
   | 'PLAYER_REVIVED'
   | 'GAME_ENDED'
   | 'GAME_INTERRUPTED'
+  | 'BEAR_GROWLED'
+  | 'INFECTION_ANNOUNCED'
+  | 'PLAYER_INFECTED'
+  | 'MARKS_SENSED'
+  | 'DEATH_ABILITY'
+  | 'COUPLE_FORMED'
+  | 'COUPLE_JOINED'
+  | 'COUPLE_LEFT'
 
 /**
  * An announcement of the narrator, the same for every player. The fields that do not apply to its type are
@@ -229,6 +297,12 @@ export interface GameLogEntry {
   reason?: string
   /** `PLAYER_DIED`: who reported the corpse, which announced the death. */
   reporterId?: string
+  /** `BEAR_GROWLED`: the place of the bear tamer. */
+  place?: string
+  /** `BEAR_GROWLED`: the werewolves next to the tamer; `MARKS_SENSED`: the marks of the night. */
+  count?: number
+  /** `DEATH_ABILITY`: the ability the dead player may still use (`SHOOT`). */
+  ability?: string
   /**
    * A secret entry, only told to some players: a death by the werewolves (the victim and the pack) or the assassin
    * (the victim and the assassin), without the role; a resurrection (the witch and the revived player).

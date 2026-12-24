@@ -24,7 +24,12 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { Game, GameMap, GameRole, MapNode, Player } from '../api/types'
 import { layoutGraph } from '../lib/layout'
 import {
+  awaitsBurial,
   canAssassinate,
+  canDevour,
+  canShoot,
+  corpseOf,
+  knownLovers,
   canMark,
   canMoveTo,
   canProtect,
@@ -57,11 +62,15 @@ const props = withDefaults(
     busy?: boolean
     marks?: MarksByTarget | null
     roles?: GameRole[] | null
+    /** Current time (epoch ms), for the hunter's shot. */
+    now?: number
   }>(),
-  { meId: null, cooldownLeft: 0, movesLeft: null, busy: false, marks: null, roles: null },
+  { meId: null, cooldownLeft: 0, movesLeft: null, busy: false, marks: null, roles: null, now: () => Date.now() },
 )
 const emit = defineEmits<{
   move: [place: string]
+  shoot: [playerId: string]
+  devour: [playerId: string]
   vote: [playerId: string]
   mark: [playerId: string]
   see: [playerId: string]
@@ -124,6 +133,11 @@ interface Token {
   protectable: boolean
   /** Whether the viewer (the assassin) can kill them now. */
   assassinable: boolean
+  /** Whether the viewer (the white werewolf) can devour them, or (a dead hunter) shoot them, now. */
+  devourable: boolean
+  shootable: boolean
+  /** Whether the viewer knows them as a lover (their partner, or one the cupid paired). */
+  lover: boolean
   /** Whether the viewer (the bodyguard) protects them for this night, or the coming one. */
   guarded: boolean
 }
@@ -161,6 +175,10 @@ const lonely = computed(() => {
   if (props.game.status !== 'RUNNING' || props.game.phase !== 'NIGHT') return new Set<string>()
   return new Set(lonelyPlaces(props.game, props.meId))
 })
+/** The lovers the viewer knows. */
+const lovers = computed(() => new Set(knownLovers(props.game, props.meId)))
+/** The viewer is dead and their corpse still lies there: they see nothing until it is gone. */
+const buried = computed(() => (awaitsBurial(props.game, props.meId) ? corpseOf(props.game, props.meId) : null))
 /** The player the viewer (a bodyguard) protects for the night of the current day. */
 const guardedId = computed(() => protectionOf(props.game, props.meId, props.game.day)?.playerId ?? null)
 
@@ -228,6 +246,9 @@ const tokens = computed<Token[]>(() =>
         seeable: canSee(props.game, props.meId, player, props.roles),
         protectable: canProtect(props.game, props.meId, player, props.roles),
         assassinable: canAssassinate(props.game, props.meId, player, props.roles),
+        devourable: canDevour(props.game, props.meId, player, props.roles),
+        shootable: canShoot(props.game, props.meId, player, props.now),
+        lover: lovers.value.has(player.id),
         guarded: props.game.status === 'RUNNING' && guardedId.value === player.id,
       }
     })
@@ -432,11 +453,15 @@ function onVote(token: Token) {
   emit('vote', token.player.id)
 }
 
-function confirmThen(action: 'mark' | 'assassinate', token: Token) {
+type Confirmed = 'mark' | 'assassinate' | 'devour' | 'shoot'
+
+function confirmThen(action: Confirmed, token: Token) {
   const key = `${action}:${token.player.id}`
   if (confirming.value === key) {
     confirming.value = null
     if (action === 'mark') emit('mark', token.player.id)
+    else if (action === 'devour') emit('devour', token.player.id)
+    else if (action === 'shoot') emit('shoot', token.player.id)
     else emit('assassinate', token.player.id)
   } else {
     confirming.value = key
@@ -444,11 +469,11 @@ function confirmThen(action: 'mark' | 'assassinate', token: Token) {
   }
 }
 
-const isConfirming = (action: 'mark' | 'assassinate', token: Token) => confirming.value === `${action}:${token.player.id}`
+const isConfirming = (action: Confirmed, token: Token) => confirming.value === `${action}:${token.player.id}`
 
 /** Whether the viewer can act on the player now (vote, mark, see, protect, assassinate). */
 function acts(token: Token): boolean {
-  return token.votable || token.markable || token.seeable || token.protectable || token.assassinable
+  return token.votable || token.markable || token.seeable || token.protectable || token.assassinable || token.devourable || token.shootable
 }
 
 function tokenCursor(token: Token): string {
@@ -609,7 +634,7 @@ function onPlaceClick(place: Place) {
           v-if="hoveredId === token.player.id || acts(token)"
           :cx="token.x" :cy="token.y" :r="TOKEN_R + 5"
           fill="none"
-          :stroke="token.markable ? '#f26d6d' : token.assassinable ? '#c4b5fd' : token.seeable ? '#a5b4fc' : token.protectable ? '#6ee7b7' : '#fbe2a8'"
+          :stroke="token.shootable ? '#fbbf24' : token.markable || token.devourable ? '#f26d6d' : token.assassinable ? '#c4b5fd' : token.seeable ? '#a5b4fc' : token.protectable ? '#6ee7b7' : '#fbe2a8'"
           :stroke-width="hoveredId === token.player.id ? 3 : 1.5"
           :stroke-opacity="hoveredId === token.player.id ? 1 : 0.5"
           :stroke-dasharray="hoveredId === token.player.id ? undefined : '4 4'"
@@ -641,6 +666,10 @@ function onPlaceClick(place: Place) {
           <circle :cx="token.x + TOKEN_R * 0.75" :cy="token.y - TOKEN_R * 0.75" r="7" fill="#f5c46b" stroke="#070a14" stroke-width="2" />
           <text :x="token.x + TOKEN_R * 0.75" :y="token.y - TOKEN_R * 0.75 + 3.5" text-anchor="middle" class="fill-night-950 text-[10px] font-bold">✓</text>
         </g>
+        <g v-if="token.lover" class="pointer-events-none" data-test="token-lover">
+          <circle :cx="token.x - TOKEN_R * 0.75" :cy="token.y + TOKEN_R * 0.75" r="8" fill="#831843" stroke="#070a14" stroke-width="2" />
+          <text :x="token.x - TOKEN_R * 0.75" :y="token.y + TOKEN_R * 0.75 + 3.5" text-anchor="middle" class="text-[9px]">💘</text>
+        </g>
         <g v-if="token.guarded" class="pointer-events-none" data-test="token-guarded">
           <circle :cx="token.x + TOKEN_R * 0.75" :cy="token.y + TOKEN_R * 0.75" r="8" fill="#065f46" stroke="#070a14" stroke-width="2" />
           <text :x="token.x + TOKEN_R * 0.75" :y="token.y + TOKEN_R * 0.75 + 3.5" text-anchor="middle" class="text-[9px]">🛡️</text>
@@ -654,6 +683,18 @@ function onPlaceClick(place: Place) {
         />
       </g>
     </svg>
+
+    <!-- A dead player whose corpse still lies on the map sees nothing: they may yet be brought back to life. -->
+    <div
+      v-if="buried"
+      class="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-night-950/70 p-6 text-center backdrop-blur-[2px]"
+      data-test="burial-veil"
+    >
+      <div class="max-w-sm space-y-1">
+        <p class="font-display text-2xl text-slate-200">💀 Ton corps gît à {{ buried.place }}</p>
+        <p class="text-sm text-slate-400">Tant qu'il n'a pas été signalé ou n'a pas disparu, tu ne vois plus rien : on pourrait encore te ramener à la vie.</p>
+      </div>
+    </div>
 
     <!-- Menu of a corpse: report it, or (the witch) bring the player back. -->
     <div
@@ -720,6 +761,7 @@ function onPlaceClick(place: Place) {
         <span v-if="markedBy(hovered.player)" class="text-blood-400">· 🐺 {{ markedBy(hovered.player) }}</span>
       </p>
       <p v-if="hovered.guarded" class="mt-0.5 whitespace-nowrap text-xs text-emerald-300">🛡️ sous ta protection</p>
+      <p v-if="hovered.lover && !hovered.isMe" class="mt-0.5 whitespace-nowrap text-xs text-pink-300">💘 amoureux</p>
       <div v-if="acts(hovered)" class="mt-2 flex gap-2">
         <button
           v-if="hovered.votable"
@@ -749,6 +791,26 @@ function onPlaceClick(place: Place) {
           @click.stop="confirmThen('assassinate', hovered)"
         >
           {{ isConfirming('assassinate', hovered) ? 'Confirmer ?' : '🗡️ Assassiner' }}
+        </button>
+        <button
+          v-if="hovered.shootable"
+          class="whitespace-nowrap px-3 py-1 text-xs"
+          :class="isConfirming('shoot', hovered) ? 'btn-danger' : 'btn-primary'"
+          :disabled="busy"
+          data-test="token-shoot"
+          @click.stop="confirmThen('shoot', hovered)"
+        >
+          {{ isConfirming('shoot', hovered) ? 'Confirmer ?' : '🏹 Tirer' }}
+        </button>
+        <button
+          v-if="hovered.devourable"
+          class="whitespace-nowrap px-3 py-1 text-xs"
+          :class="isConfirming('devour', hovered) ? 'btn-danger' : 'btn-ghost'"
+          :disabled="busy"
+          data-test="token-devour"
+          @click.stop="confirmThen('devour', hovered)"
+        >
+          {{ isConfirming('devour', hovered) ? 'Confirmer ?' : '🐺 Dévorer' }}
         </button>
         <button
           v-if="hovered.seeable"

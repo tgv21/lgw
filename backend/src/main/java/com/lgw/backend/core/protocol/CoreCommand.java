@@ -1,5 +1,6 @@
 package com.lgw.backend.core.protocol;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreCommand.KillPlayer.class, name = "KILL_PLAYER"),
         @JsonSubTypes.Type(value = CoreCommand.MovePlayer.class, name = "MOVE_PLAYER"),
         @JsonSubTypes.Type(value = CoreCommand.UseAbility.class, name = "USE_ABILITY"),
+        @JsonSubTypes.Type(value = CoreCommand.SendCoupleMessage.class, name = "SEND_COUPLE_MESSAGE"),
         @JsonSubTypes.Type(value = CoreCommand.ListMaps.class, name = "LIST_MAPS"),
         @JsonSubTypes.Type(value = CoreCommand.GetMap.class, name = "GET_MAP"),
         @JsonSubTypes.Type(value = CoreCommand.ListRoles.class, name = "LIST_ROLES"),
@@ -48,9 +50,25 @@ public sealed interface CoreCommand {
      * Answered by the outcome ({@link CoreEvent.PlayerMarked} for {@code MARK}, {@link CoreEvent.VoteCast} for
      * {@code VOTE}) or {@link CoreEvent.EventRejected}.
      *
-     * @param target targeted player, if the ability needs one
+     * @param target       targeted player, if the ability needs one
+     * @param secondTarget second targeted player ({@code PAIR}: the second lover), otherwise {@code null}
+     * @param role         role name ({@code GUESS}), otherwise {@code null}
      */
-    record UseAbility(String gameId, String playerId, String ability, String target) implements CoreCommand {
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record UseAbility(String gameId, String playerId, String ability, String target, String secondTarget, String role)
+            implements CoreCommand {
+
+        /** With one target at most. */
+        public UseAbility(String gameId, String playerId, String ability, String target) {
+            this(gameId, playerId, ability, target, null, null);
+        }
+    }
+
+    /**
+     * {@code SEND_COUPLE_MESSAGE}: a living lover writes to the other one (at most 500 characters).
+     * Answered by {@link CoreEvent.CoupleMessage} or {@link CoreEvent.EventRejected}.
+     */
+    record SendCoupleMessage(String gameId, String playerId, String text) implements CoreCommand {
     }
 
     /**

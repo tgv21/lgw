@@ -41,7 +41,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  *   <li>{@code GET /api/games/{id}/map}: the map set of the game (places, links, spawn points)</li>
  *   <li>{@code POST /api/games/{id}/moves}: the logged-in player moves to an adjacent place → 200</li>
  *   <li>{@code POST /api/games/{id}/abilities}: the logged-in player uses an ability of their role, e.g. a
- *       werewolf's {@code MARK} → 200</li>
+ *       werewolf's {@code MARK} → 200 (with {@code secondTarget} for {@code PAIR}, {@code role} for {@code GUESS})</li>
+ *   <li>{@code POST /api/games/{id}/couple-messages}: the logged-in lover writes to the other one → 200</li>
  *   <li>{@code GET /api/games/{id}/marks}: the marks of the werewolves during the current night, asked to the
  *       core ({@link GameMarks}). Only for the werewolves (403 for the other players); 409 once the game is
  *       over.</li>
@@ -95,8 +96,23 @@ public class GameController {
      * @param playerId the player who acts: optional, the logged-in player (required without one)
      * @param ability  name of the ability (see {@code GET /api/roles}), e.g. {@code MARK}
      * @param target   targeted player, if the ability needs one
+     * @param secondTarget second targeted player: the second lover for {@code PAIR}
+     * @param role     role named: for {@code GUESS}
      */
-    public record AbilityRequest(String playerId, @NotBlank String ability, String target) {
+    public record AbilityRequest(String playerId, @NotBlank String ability, String target, String secondTarget,
+                                 String role) {
+
+        /** With one target at most. */
+        public AbilityRequest(String playerId, String ability, String target) {
+            this(playerId, ability, target, null, null);
+        }
+    }
+
+    /**
+     * @param playerId the lover who writes: optional, the logged-in player (required without one)
+     * @param text     the message, at most 500 characters
+     */
+    public record CoupleMessageRequest(String playerId, @NotBlank String text) {
     }
 
     private final GameService games;
@@ -182,7 +198,19 @@ public class GameController {
     public GameView useAbility(@PathVariable String gameId, @Valid @RequestBody AbilityRequest request,
                                @CurrentUser(required = false) DiscordUser user) {
         String player = actingPlayer(request.playerId(), user, "you can only use your own abilities");
-        return games.useAbility(gameId, player, request.ability(), request.target()).visibleTo(idOf(user));
+        GameView game = request.secondTarget() == null && request.role() == null
+                ? games.useAbility(gameId, player, request.ability(), request.target())
+                : games.useAbility(gameId, player, request.ability(), request.target(), request.secondTarget(),
+                        request.role());
+        return game.visibleTo(idOf(user));
+    }
+
+    /** A living lover writes to the other one, on the chat of their couple. */
+    @PostMapping("/{gameId}/couple-messages")
+    public GameView sendCoupleMessage(@PathVariable String gameId, @Valid @RequestBody CoupleMessageRequest request,
+                                      @CurrentUser(required = false) DiscordUser user) {
+        String player = actingPlayer(request.playerId(), user, "you can only write as yourself");
+        return games.sendCoupleMessage(gameId, player, request.text()).visibleTo(idOf(user));
     }
 
     /** Reports a corpse of the player's place: the death is announced to everybody. */

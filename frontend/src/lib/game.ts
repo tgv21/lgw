@@ -40,10 +40,15 @@ export const TEAMS: Record<string, TeamInfo> = {
   WEREWOLF: { label: 'Loup-Garou', plural: 'Loups-Garous', color: 'text-blood-400' },
   /** Not a real team: every solo player plays alone, and wins alone. */
   SOLO: { label: 'Solitaire', plural: 'Solitaires', color: 'text-violet-300' },
+  /** Not a single team either: each couple (two lovers, and its cupid) is a side of its own. */
+  COUPLE: { label: 'Couple', plural: 'Amoureux', color: 'text-pink-300' },
 }
 
 /** The solo team: each of its players is a side of their own. */
 export const SOLO = 'SOLO'
+
+/** The team of the members of a couple: each couple is a side of its own. */
+export const COUPLE = 'COUPLE'
 
 /** Tailwind text color class of a team; empty when unknown. */
 export function teamColor(team: string | null | undefined): string {
@@ -77,6 +82,12 @@ export const ROLES: Record<string, RoleInfo> = {
   warwick: { label: 'Warwick', plural: 'Warwicks', team: 'WEREWOLF' },
   assassin: { label: 'Assassin', plural: 'Assassins', team: 'SOLO' },
   witch: { label: 'Sorcière', plural: 'Sorcières', team: 'VILLAGER' },
+  bear_tamer: { label: "Montreur d'ours", plural: "Montreurs d'ours", team: 'VILLAGER' },
+  hunter: { label: 'Chasseur', plural: 'Chasseurs', team: 'VILLAGER' },
+  cupid: { label: 'Cupidon', plural: 'Cupidons', team: 'VILLAGER' },
+  kira: { label: 'Kira', plural: 'Kiras', team: 'SOLO' },
+  infect_father: { label: 'Infect Père des Loups', plural: 'Infects Pères des Loups', team: 'WEREWOLF' },
+  white_werewolf: { label: 'Loup-Garou Blanc', plural: 'Loups-Garous Blancs', team: 'SOLO' },
 }
 
 /**
@@ -138,6 +149,30 @@ export const GOSSIP = 'GOSSIP'
 /** Passive ability of the idiot: survives the first elimination by the village, but loses the vote. */
 export const VILLAGE_IDIOT = 'VILLAGE_IDIOT'
 
+/** The hunter's ability: once dead, during the phase of the death and the next one, shoot a living player, anywhere. */
+export const SHOOT = 'SHOOT'
+
+/** Passive ability of the hunter: at dawn, how many werewolves marked them during the night. */
+export const SENSE_MARKS = 'SENSE_MARKS'
+
+/** Passive ability of the bear tamer: at daybreak, the village hears how many werewolves stand by the tamer. */
+export const GROWL = 'GROWL'
+
+/** The cupid's ability: the first night, pair two living players (themselves allowed), who die together. */
+export const PAIR = 'PAIR'
+
+/** Kira's ability: once a night, name the role of a living player; if right, they die at dawn. */
+export const GUESS = 'GUESS'
+
+/** The infect father's ability: once a game, at night, the victim of the werewolves is infected instead of killed. */
+export const INFECT = 'INFECT'
+
+/** The white werewolf's ability: a night out of two, a living player of their place dies at dawn. */
+export const DEVOUR = 'DEVOUR'
+
+/** Longest message of the chat of a couple. */
+export const MAX_COUPLE_MESSAGE_LENGTH = 500
+
 /** Who has each ability, when the roles of the core are not known (not loaded yet, or unknown role). */
 const KNOWN_ABILITIES: Record<string, string[]> = {
   villager: [VOTE],
@@ -149,6 +184,12 @@ const KNOWN_ABILITIES: Record<string, string[]> = {
   idiot: [VOTE, VILLAGE_IDIOT],
   assassin: [ASSASSINATE, VOTE],
   witch: [RESURRECT, VOTE],
+  bear_tamer: [VOTE, GROWL],
+  hunter: [SHOOT, VOTE, SENSE_MARKS],
+  cupid: [PAIR, VOTE],
+  kira: [GUESS, VOTE],
+  infect_father: [MARK, INFECT, VOTE, NIGHT_SPEED],
+  white_werewolf: [MARK, DEVOUR, VOTE, NIGHT_SPEED],
 }
 
 /**
@@ -162,9 +203,21 @@ export function roleHasAbility(roles: GameRole[] | null | undefined, role: strin
   return KNOWN_ABILITIES[role]?.includes(ability) ?? false
 }
 
-/** Whether `player` may still use `ability`: their role has it and they did not lose it (the revealed idiot's vote). */
+/**
+ * Whether `player` may still use `ability`: their role has it, or they gained it (an infected player marks), and they
+ * did not lose it (the revealed idiot's vote).
+ */
 export function hasAbility(player: Player | null | undefined, ability: string, roles?: GameRole[] | null): boolean {
-  return Boolean(player && roleHasAbility(roles, player.role, ability) && !player.lostAbilities?.includes(ability))
+  return Boolean(
+    player &&
+      (roleHasAbility(roles, player.role, ability) || player.gainedAbilities?.includes(ability)) &&
+      !player.lostAbilities?.includes(ability),
+  )
+}
+
+/** Whether `player` marks with the werewolves (a werewolf, the white werewolf, an infected player…): the pack. */
+export function inPack(player: Player | null | undefined, roles?: GameRole[] | null): boolean {
+  return hasAbility(player, MARK, roles)
 }
 
 /** What the viewer learnt with their abilities (sent to them only). */
@@ -176,6 +229,15 @@ export function mySecrets(game: Game | null | undefined, viewerId: string | null
     loners: found?.loners ?? null,
     kills: found?.kills ?? [],
     revivals: found?.revivals ?? [],
+    sensedMarks: found?.sensedMarks ?? [],
+    deathAbility: found?.deathAbility ?? null,
+    shots: found?.shots ?? [],
+    guesses: found?.guesses ?? [],
+    preys: found?.preys ?? [],
+    infection: found?.infection ?? null,
+    infected: found?.infected ?? null,
+    pairing: found?.pairing ?? null,
+    couple: found?.couple ?? null,
   }
 }
 
@@ -323,6 +385,121 @@ export function canSpotLoners(game: Game | null | undefined, playerId: string | 
   return Boolean(game?.status === 'RUNNING' && game.phase === 'NIGHT' && player?.alive && hasAbility(player, SPOT_LONERS, roles))
 }
 
+// --- Roles of the couples ---
+
+/**
+ * The shot the viewer (a dead hunter) may still take, if any: `until` is the end of the phase after their death (ISO
+ * date, approximate). `null` once taken, too late, or for anybody else.
+ */
+export function pendingShot(game: Game | null | undefined, viewerId: string | null | undefined, now = Date.now()) {
+  const shot = mySecrets(game, viewerId).deathAbility
+  const me = findPlayer(game, viewerId)
+  if (game?.status !== 'RUNNING' || !me || me.alive || shot?.ability !== SHOOT) return null
+  if (shot.until && Date.parse(shot.until) <= now) return null
+  return shot
+}
+
+/** Whether `hunterId` can shoot `target` now (`SHOOT`): a dead hunter who still has their shot, a living player. */
+export function canShoot(
+  game: Game | null | undefined,
+  hunterId: string | null | undefined,
+  target: Player | null | undefined,
+  now = Date.now(),
+): boolean {
+  return Boolean(pendingShot(game, hunterId, now) && target?.alive && target.id !== hunterId)
+}
+
+/** Whether `cupidId` can pair two lovers now (`PAIR`): a living cupid, during the first night, who did not yet. */
+export function canPair(game: Game | null | undefined, cupidId: string | null | undefined, roles?: GameRole[] | null): boolean {
+  const cupid = findPlayer(game, cupidId)
+  return Boolean(
+    game?.status === 'RUNNING' &&
+      game.phase === 'NIGHT' &&
+      game.day === 1 &&
+      cupid?.alive &&
+      hasAbility(cupid, PAIR, roles) &&
+      !mySecrets(game, cupidId).pairing,
+  )
+}
+
+/** The role Kira named tonight, if any. */
+export function tonightsGuess(game: Game | null | undefined, kiraId: string | null | undefined): RoleSight | null {
+  if (game?.phase !== 'NIGHT') return null
+  return (mySecrets(game, kiraId).guesses ?? []).find((guess) => guess.day === game.day) ?? null
+}
+
+/**
+ * Whether `kiraId` can name the role of `target` now (`GUESS`): at night, a living Kira who did not name anybody
+ * tonight, another living player, wherever they are.
+ */
+export function canGuess(
+  game: Game | null | undefined,
+  kiraId: string | null | undefined,
+  target: Player | null | undefined,
+  roles?: GameRole[] | null,
+): boolean {
+  const kira = findPlayer(game, kiraId)
+  return Boolean(
+    game?.status === 'RUNNING' &&
+      game.phase === 'NIGHT' &&
+      kira?.alive &&
+      hasAbility(kira, GUESS, roles) &&
+      !tonightsGuess(game, kiraId) &&
+      target?.alive &&
+      target.id !== kiraId,
+  )
+}
+
+/**
+ * Whether `whiteId` can devour `target` now (`DEVOUR`): at night, a living white werewolf who chose nobody tonight nor
+ * last night, another living player on the same place.
+ */
+export function canDevour(
+  game: Game | null | undefined,
+  whiteId: string | null | undefined,
+  target: Player | null | undefined,
+  roles?: GameRole[] | null,
+): boolean {
+  const white = findPlayer(game, whiteId)
+  if (!game) return false
+  const preys = mySecrets(game, whiteId).preys ?? []
+  return Boolean(
+    game.status === 'RUNNING' &&
+      game.phase === 'NIGHT' &&
+      white?.alive &&
+      hasAbility(white, DEVOUR, roles) &&
+      !preys.some((prey) => prey.day === game.day || prey.day === game.day - 1) &&
+      target?.alive &&
+      target.id !== whiteId &&
+      target.position &&
+      target.position === white.position,
+  )
+}
+
+/** Whether `fatherId` can arm his infection now (`INFECT`): at night, a living infect father who never did. */
+export function canInfect(game: Game | null | undefined, fatherId: string | null | undefined, roles?: GameRole[] | null): boolean {
+  const father = findPlayer(game, fatherId)
+  return Boolean(
+    game?.status === 'RUNNING' &&
+      game.phase === 'NIGHT' &&
+      father?.alive &&
+      hasAbility(father, INFECT, roles) &&
+      mySecrets(game, fatherId).infection == null,
+  )
+}
+
+/** Whether `playerId` can write to the other lover now: a living lover of a couple that is not broken. */
+export function canWriteToPartner(game: Game | null | undefined, playerId: string | null | undefined): boolean {
+  const couple = mySecrets(game, playerId).couple
+  return Boolean(game?.status === 'RUNNING' && findPlayer(game, playerId)?.alive && couple?.partnerId && !couple.broken)
+}
+
+/** The lovers the viewer knows (their partner, or those the cupid paired), the viewer included. */
+export function knownLovers(game: Game | null | undefined, viewerId: string | null | undefined): string[] {
+  const secrets = mySecrets(game, viewerId)
+  return secrets.couple?.lovers ?? secrets.pairing?.lovers ?? []
+}
+
 /**
  * Whether `voterId` can vote against `target` now: by day from day 2, a living player whose role votes (and who did
  * not lose the vote), against another living player (wherever they are). Voting again replaces the vote; voting for
@@ -376,7 +553,12 @@ export function deathLabel(game: Game | null | undefined, player: Player): strin
   // The last death: a player brought back to life by the witch may die again.
   const death = [...(game?.log ?? [])].reverse().find((entry) => entry.type === 'PLAYER_DIED' && entry.playerId === player.id)
   const moment = death ? phaseLabel(death.phase, death.day) : null
-  const cause = player.deathCause === 'VOTE' ? 'éliminé par le village' : player.deathCause === 'ASSASSIN' ? 'assassiné' : null
+  const cause =
+    player.deathCause === 'VOTE' ? 'éliminé par le village'
+    : player.deathCause === 'ASSASSIN' ? 'assassiné'
+    : player.deathCause === 'HUNTER' ? 'abattu par le chasseur'
+    : player.deathCause === 'LOVE' ? 'mort de chagrin'
+    : null
   return [moment, cause].filter(Boolean).join(', ') || null
 }
 
@@ -428,9 +610,25 @@ export function findPlayer(game: Game | null | undefined, playerId: string | nul
  * The dead and the spectators see every place.
  */
 export function seesPlace(game: Game | null | undefined, viewerId: string | null | undefined, place: string): boolean {
+  if (seesEverything(game, viewerId)) return true
+  const me = findPlayer(game, viewerId)
+  return Boolean(me?.alive && me.position === place)
+}
+
+/**
+ * Whether the viewer watches the whole map: once the game is over, a spectator, or a dead player whose corpse is gone
+ * (while it lies on the map, they may yet be brought back to life: they see nothing, see `awaitsBurial`).
+ */
+export function seesEverything(game: Game | null | undefined, viewerId: string | null | undefined): boolean {
   if (!game || game.status !== 'RUNNING') return true
   const me = findPlayer(game, viewerId)
-  return !me?.alive || me.position === place
+  return !me || (!me.alive && !corpseOf(game, me.id))
+}
+
+/** Whether the viewer is dead and their corpse still lies on the map: until it is gone, they see nothing. */
+export function awaitsBurial(game: Game | null | undefined, viewerId: string | null | undefined): boolean {
+  const me = findPlayer(game, viewerId)
+  return Boolean(game?.status === 'RUNNING' && me && !me.alive && corpseOf(game, me.id))
 }
 
 /** Whether a living player is hidden from the viewer (not on the same place). */

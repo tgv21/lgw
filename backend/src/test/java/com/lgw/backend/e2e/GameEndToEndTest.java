@@ -118,26 +118,27 @@ class GameEndToEndTest {
     void theRolesOfTheCoreAreServed() throws Exception {
         mvc.perform(get("/api/roles"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].name", Matchers.contains("assassin", "bodyguard", "chatty_seer", "idiot",
-                        "seer", "villager", "warwick", "werewolf", "witch")))
+                .andExpect(jsonPath("$[*].name", Matchers.contains("assassin", "bear_tamer", "bodyguard", "chatty_seer", "cupid", "hunter",
+                        "idiot", "infect_father", "kira", "seer", "villager", "warwick", "werewolf", "white_werewolf",
+                        "witch")))
                 .andExpect(jsonPath("$[0].baseTeam").value("SOLO"))
                 .andExpect(jsonPath("$[0].abilities[0].name").value("ASSASSINATE"))
-                .andExpect(jsonPath("$[3].abilities[*].name", Matchers.contains("VOTE", "VILLAGE_IDIOT")))
-                .andExpect(jsonPath("$[4].abilities[0].name").value("SEE"))
-                .andExpect(jsonPath("$[4].abilities[0].limit").value("1 per phase"))
-                .andExpect(jsonPath("$[5].abilities[0].name").value("VOTE"))
-                .andExpect(jsonPath("$[6].abilities[*].name", Matchers.contains("MARK", "SPOT_LONERS", "VOTE",
+                .andExpect(jsonPath("$[6].abilities[*].name", Matchers.contains("VOTE", "VILLAGE_IDIOT")))
+                .andExpect(jsonPath("$[9].abilities[0].name").value("SEE"))
+                .andExpect(jsonPath("$[9].abilities[0].limit").value("1 per phase"))
+                .andExpect(jsonPath("$[10].abilities[0].name").value("VOTE"))
+                .andExpect(jsonPath("$[11].abilities[*].name", Matchers.contains("MARK", "SPOT_LONERS", "VOTE",
                         "NIGHT_SPEED")))
-                .andExpect(jsonPath("$[7].baseTeam").value("WEREWOLF"))
-                .andExpect(jsonPath("$[7].abilities[0].name").value("MARK"))
-                .andExpect(jsonPath("$[7].abilities[0].limit").value("unlimited"))
-                .andExpect(jsonPath("$[7].abilities[0].passive").value(false))
-                .andExpect(jsonPath("$[8].abilities[0].name").value("RESURRECT"))
-                .andExpect(jsonPath("$[8].abilities[0].limit").value("1 per game"))
-                // Every role moves twice per phase but Warwick and the assassin (3); the werewolves once more at night.
-                .andExpect(jsonPath("$[*].defaultSpeed", Matchers.contains(3, 2, 2, 2, 2, 2, 3, 2, 2)))
-                .andExpect(jsonPath("$[7].abilities[2].name").value("NIGHT_SPEED"))
-                .andExpect(jsonPath("$[7].abilities[2].passive").value(true));
+                .andExpect(jsonPath("$[12].baseTeam").value("WEREWOLF"))
+                .andExpect(jsonPath("$[12].abilities[0].name").value("MARK"))
+                .andExpect(jsonPath("$[12].abilities[0].limit").value("unlimited"))
+                .andExpect(jsonPath("$[12].abilities[0].passive").value(false))
+                .andExpect(jsonPath("$[14].abilities[0].name").value("RESURRECT"))
+                .andExpect(jsonPath("$[14].abilities[0].limit").value("1 per game"))
+                // Every role moves twice per phase but Warwick, the assassin and Kira (3); the werewolves once more at night.
+                .andExpect(jsonPath("$[*].defaultSpeed", Matchers.contains(3, 2, 2, 2, 2, 2, 2, 2, 3, 2, 2, 3, 2, 2, 2)))
+                .andExpect(jsonPath("$[12].abilities[2].name").value("NIGHT_SPEED"))
+                .andExpect(jsonPath("$[12].abilities[2].passive").value(true));
     }
 
     @Test
@@ -418,6 +419,41 @@ class GameEndToEndTest {
 
         kill(gameId, werewolf).andExpect(status().isOk());
         waitForStatus(gameId, "ENDED");
+    }
+
+    @Test
+    @Order(6)
+    void aDeadHunterShootsAndTheShotIsAnnounced() throws Exception {
+        JsonNode game = createGame("""
+                {"map":"village","players":["hal","vik","wes","kim"],"roles":{"hunter":1,"villager":1,"werewolf":1,"kira":1},"phaseDurationSeconds":60}
+                """);
+        String gameId = game.get("id").asString();
+        String hunter = playerWithRole(game, "hunter");
+        String werewolf = playerWithRole(game, "werewolf");
+        String kira = playerWithRole(game, "kira");
+        // Kira only guesses at night: the core reads the role, and refuses by day.
+        JsonNode refused = asUser(post("/api/games/{id}/abilities", gameId), kira, null)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("ability", "GUESS", "target", werewolf, "role", "werewolf")))
+                .andReturnJson(status().isConflict());
+        assertThat(refused.get("detail").asString()).contains("night");
+
+        kill(gameId, hunter).andExpect(status().isOk());
+        // DEATH_ABILITY_AVAILABLE follows the kill.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (getGame(gameId).get("secrets").path(hunter).path("deathAbility").isMissingNode()
+                || getGame(gameId).get("secrets").path(hunter).path("deathAbility").isNull()) {
+            assertThat(System.nanoTime()).as("the hunter may shoot").isLessThan(deadline);
+            Thread.sleep(20);
+        }
+
+        JsonNode shot = abilityAs(gameId, hunter, "SHOOT", werewolf).andReturnJson(status().isOk());
+
+        assertThat(player(shot, werewolf).get("alive").asBoolean()).isFalse();
+        assertThat(player(shot, werewolf).get("deathCause").asString()).isEqualTo("HUNTER");
+        assertThat(shot.get("secrets").get(hunter).get("shots").get(0).get("playerId").asString()).isEqualTo(werewolf);
+        // One shot per game.
+        abilityAs(gameId, hunter, "SHOOT", kira).andReturnJson(status().isForbidden());
     }
 
     @Test

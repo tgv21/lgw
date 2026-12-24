@@ -98,15 +98,38 @@ public record GameView(
      * @param hiddenDeaths the dead players whose death was not announced (player → who knows it: the victim, their
      *                     killer or the pack, and whoever found the corpse)
      * @param fullAround   for each place, the full places next to it
+     * @param pack         the players who mark with the werewolves (their role marks, or they were infected), dead or
+     *                     alive: they see each other as werewolves, whatever their real team (the white werewolf, a
+     *                     werewolf or an infected player in a couple)
+     * @param coupleSight  for each member of a couple, the lovers of their couple: they see their team ({@code COUPLE})
      */
-    public record Secrecy(Map<String, Set<String>> hiddenDeaths, Map<String, List<String>> fullAround) {
+    public record Secrecy(Map<String, Set<String>> hiddenDeaths, Map<String, List<String>> fullAround, Set<String> pack,
+                          Map<String, Set<String>> coupleSight) {
 
         public static final Secrecy NONE = new Secrecy(Map.of(), Map.of());
 
         public Secrecy {
             hiddenDeaths = hiddenDeaths == null ? Map.of() : hiddenDeaths;
             fullAround = fullAround == null ? Map.of() : fullAround;
+            pack = pack == null ? Set.of() : Set.copyOf(pack);
+            coupleSight = coupleSight == null ? Map.of() : coupleSight;
         }
+
+        /** Without pack nor couples: the werewolves are the players of the werewolf team. */
+        public Secrecy(Map<String, Set<String>> hiddenDeaths, Map<String, List<String>> fullAround) {
+            this(hiddenDeaths, fullAround, null, null);
+        }
+    }
+
+    /**
+     * Whether {@code player} marks with the werewolves: in the pack of the secrecy, or (without one, e.g. a view built
+     * by hand) of the werewolf team.
+     */
+    private boolean inPack(PlayerView player) {
+        if (player == null) {
+            return false;
+        }
+        return secrecy.pack().isEmpty() ? WEREWOLF.equals(player.team()) : secrecy.pack().contains(player.id());
     }
 
     /** A game without corpses. */
@@ -170,12 +193,18 @@ public record GameView(
                 .filter(player -> player.id().equals(viewerId))
                 .findFirst()
                 .orElse(null);
-        String viewerTeam = viewer == null ? null : viewer.team();
         PlayerSecrets viewerSecrets = secrets.get(viewerId);
         Set<String> seenByViewer = viewerSecrets == null ? Set.of() : viewerSecrets.seenPlayers();
-        // The dead and the spectators watch the whole map; a living player only sees their own place.
-        boolean seesEveryPlace = viewer == null || !viewer.alive();
-        String viewerPlace = seesEveryPlace ? null : viewer.position();
+        boolean viewerInPack = inPack(viewer);
+        Set<String> viewerLovers = secrecy.coupleSight().getOrDefault(viewerId, Set.of());
+        // A dead player whose corpse still lies on the map may yet be brought back to life: until it is gone, they
+        // learn nothing more than a living player elsewhere (and nothing of any place).
+        boolean awaitingBurial = viewer != null && !viewer.alive()
+                && corpses.stream().anyMatch(corpse -> corpse.playerId().equals(viewerId));
+        // The dead (once their corpse is gone) and the spectators watch the whole map; a living player only sees their
+        // own place.
+        boolean seesEveryPlace = viewer == null || (!viewer.alive() && !awaitingBurial);
+        String viewerPlace = seesEveryPlace || !viewer.alive() ? null : viewer.position();
         Map<String, Set<String>> hiddenDeaths = secrecy.hiddenDeaths();
         List<PlayerView> visible = players.stream()
                 .map(player -> {
@@ -187,11 +216,18 @@ public record GameView(
                     boolean announcedDeath = !player.alive() && knowers == null;
                     boolean knowsDeath = knowers == null || seesEveryPlace || knowers.contains(viewerId);
                     boolean revealed = announcedDeath || player.roleRevealed() || seenByViewer.contains(player.id());
-                    boolean packMate = WEREWOLF.equals(viewerTeam) && WEREWOLF.equals(player.team());
-                    // The pack knows who is in it, not the exact role of each werewolf (Warwick or a simple one).
+                    boolean packMate = viewerInPack && inPack(player);
+                    // The pack knows who is in it, not the exact role of each werewolf (Warwick or a simple one), nor
+                    // that one of them plays alone (the white werewolf) or is in love: they all look like werewolves.
+                    // The members of a couple know its lovers.
                     PlayerView seen = revealed ? player
-                            : packMate ? player.withRoleAndTeam(null, player.team())
+                            : packMate ? player.withRoleAndTeam(null, WEREWOLF)
+                            : viewerLovers.contains(player.id()) ? player.withRoleAndTeam(null, player.team())
                             : player.withRoleAndTeam(null, null);
+                    if (!seen.gainedAbilities().isEmpty()) {
+                        // An infection is a secret of the infected player (and of the pack, who sees a werewolf).
+                        seen = seen.withoutGainedAbilities();
+                    }
                     if (seen.killedBy() != null && !seen.killedBy().equals(viewerId)) {
                         seen = seen.withKiller(null);
                     }
@@ -212,9 +248,11 @@ public record GameView(
                 .filter(entry -> seesEveryPlace || entry.audience() == null || entry.audience().contains(viewerId))
                 .toList();
         List<Corpse> found = corpses.stream()
-                .filter(corpse -> seesEveryPlace || corpse.place().equals(viewerPlace))
+                .filter(corpse -> seesEveryPlace || corpse.place().equals(viewerPlace)
+                        || corpse.playerId().equals(viewerId))
                 .toList();
-        List<String> full = seesEveryPlace ? fullPlaces : secrecy.fullAround().getOrDefault(viewerPlace, List.of());
+        List<String> full = seesEveryPlace ? fullPlaces
+                : viewerPlace == null ? List.of() : secrecy.fullAround().getOrDefault(viewerPlace, List.of());
         return new GameView(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, visible, voteResults,
                 compositionVisible, compositionVisible ? rolesInPlay : null,
                 winningTeam, winners, interruptionReason, createdBy, createdAt, heard,
@@ -243,15 +281,39 @@ public record GameView(
      * @param kills       the players they killed ({@code ASSASSINATE}: assassin), oldest first; {@code day} is the
      *                    number of the night
      * @param revivals    the players they brought back to life ({@code RESURRECT}: witch), oldest first
+     * @param sensedMarks how many werewolves marked them at the end of each night ({@code SENSE_MARKS}: hunter), oldest
+     *                    first
+     * @param deathAbility the ability they may still use although dead ({@code SHOOT}: hunter), and until when;
+     *                    {@code null} if none
+     * @param shots       the players they shot once dead ({@code SHOOT}: hunter)
+     * @param guesses     the roles they named ({@code GUESS}: Kira), oldest first; {@code day} is the night
+     * @param preys       the players they chose to devour at dawn ({@code DEVOUR}: white werewolf), oldest first
+     * @param infection   the night they armed their infection ({@code INFECT}: infect father), {@code null} if not yet
+     * @param infected    the night the werewolves infected them, {@code null} if never
+     * @param pairing     the lovers they paired ({@code PAIR}: cupid), {@code null} if not yet
+     * @param couple      the couple they are in (or were in, once broken), {@code null} if none
      */
     public record PlayerSecrets(List<RoleSight> seenRoles, List<Protection> protections, Loners loners,
-                                List<AbilityUse> kills, List<AbilityUse> revivals) {
+                                List<AbilityUse> kills, List<AbilityUse> revivals, List<MarkSense> sensedMarks,
+                                DeathAbility deathAbility, List<AbilityUse> shots, List<RoleSight> guesses,
+                                List<AbilityUse> preys, Integer infection, Integer infected, Pairing pairing,
+                                CoupleSecrets couple) {
 
         public PlayerSecrets {
             seenRoles = seenRoles == null ? List.of() : List.copyOf(seenRoles);
             protections = protections == null ? List.of() : List.copyOf(protections);
             kills = kills == null ? List.of() : List.copyOf(kills);
             revivals = revivals == null ? List.of() : List.copyOf(revivals);
+            sensedMarks = sensedMarks == null ? List.of() : List.copyOf(sensedMarks);
+            shots = shots == null ? List.of() : List.copyOf(shots);
+            guesses = guesses == null ? List.of() : List.copyOf(guesses);
+            preys = preys == null ? List.of() : List.copyOf(preys);
+        }
+
+        /** Without the abilities of the roles added with the couples. */
+        public PlayerSecrets(List<RoleSight> seenRoles, List<Protection> protections, Loners loners,
+                             List<AbilityUse> kills, List<AbilityUse> revivals) {
+            this(seenRoles, protections, loners, kills, revivals, null, null, null, null, null, null, null, null, null);
         }
 
         /** Without kills nor revivals. */
@@ -275,6 +337,65 @@ public record GameView(
      * @param role     their role
      */
     public record RoleSight(int day, String playerId, String role) {
+    }
+
+    /**
+     * How many werewolves marked the hunter during a night.
+     *
+     * @param day   the number of the night
+     * @param marks how many living werewolves marked them
+     */
+    public record MarkSense(int day, int marks) {
+    }
+
+    /**
+     * An ability a dead player may still use ({@code SHOOT}).
+     *
+     * @param ability the ability
+     * @param until   until when (approximate: the end of the phase after the death, as the backend counts it)
+     */
+    public record DeathAbility(String ability, Instant until) {
+    }
+
+    /**
+     * The couple a cupid formed.
+     *
+     * @param day    the night of the pairing
+     * @param lovers the two lovers
+     */
+    public record Pairing(int day, List<String> lovers) {
+
+        public Pairing {
+            lovers = lovers == null ? List.of() : List.copyOf(lovers);
+        }
+    }
+
+    /**
+     * The couple of a player, as they know it.
+     *
+     * @param number    number of the couple in the game, from 1
+     * @param lovers    its two lovers (who die together)
+     * @param partnerId the other lover, for a lover; {@code null} for a member who is not a lover (the cupid)
+     * @param broken    whether a lover died (the couple no longer wins: its members are back in their own team)
+     * @param messages  what the lovers wrote to each other, oldest first; only for the lovers
+     */
+    public record CoupleSecrets(int number, List<String> lovers, String partnerId, boolean broken,
+                                List<CoupleChatMessage> messages) {
+
+        public CoupleSecrets {
+            lovers = lovers == null ? List.of() : List.copyOf(lovers);
+            messages = messages == null ? List.of() : List.copyOf(messages);
+        }
+    }
+
+    /**
+     * A message of the chat of a couple.
+     *
+     * @param at       when the backend learnt it
+     * @param playerId the lover who wrote it
+     * @param text     what they wrote
+     */
+    public record CoupleChatMessage(Instant at, String playerId, String text) {
     }
 
     /**
@@ -329,7 +450,7 @@ public record GameView(
      */
     public boolean showsMarksTo(String viewerId) {
         return viewerId == null || players.stream()
-                .anyMatch(player -> player.id().equals(viewerId) && WEREWOLF.equals(player.team()));
+                .anyMatch(player -> player.id().equals(viewerId) && inPack(player));
     }
 
     /**
@@ -371,13 +492,17 @@ public record GameView(
      * @param phase      phase of the game at that moment
      * @param day        day of the game at that moment
      * @param reporterId {@code PLAYER_DIED}: who reported the corpse, which announced the death
+     * @param place      {@code BEAR_GROWLED}: the place of the bear tamer
+     * @param count      {@code BEAR_GROWLED}: the werewolves next to the tamer; {@code MARKS_SENSED}: the marks
+     * @param ability    {@code DEATH_ABILITY}: the ability the dead player may still use
      * @param secret     {@code true} for a secret entry, {@code null} for a public one
      * @param audience   who is told a secret entry ({@code null}: everybody); never sent
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record LogEntry(Instant at, String type, Phase phase, int day, String playerId, String cause,
                            String role, String team, Map<String, Integer> votes, List<String> players,
-                           String reason, String reporterId, Boolean secret, @JsonIgnore Set<String> audience) {
+                           String reason, String reporterId, String place, Integer count, String ability,
+                           Boolean secret, @JsonIgnore Set<String> audience) {
 
         public LogEntry {
             audience = audience == null ? null : Set.copyOf(audience);
@@ -387,7 +512,16 @@ public record GameView(
         /** A public entry. */
         public LogEntry(Instant at, String type, Phase phase, int day, String playerId, String cause, String role,
                         String team, Map<String, Integer> votes, List<String> players, String reason) {
-            this(at, type, phase, day, playerId, cause, role, team, votes, players, reason, null, null, null);
+            this(at, type, phase, day, playerId, cause, role, team, votes, players, reason, null, null, null, null,
+                    null, null);
+        }
+
+        /** An entry told to {@code audience} only ({@code null}: everybody). */
+        private static LogEntry told(Instant at, String type, Phase phase, int day, String playerId, String team,
+                                     List<String> players, String place, Integer count, String ability,
+                                     Set<String> audience) {
+            return new LogEntry(at, type, phase, day, playerId, null, null, team, null, players, null, null, place,
+                    count, ability, null, audience);
         }
 
         public static final String GAME_STARTED = "GAME_STARTED";
@@ -400,6 +534,55 @@ public record GameView(
         public static final String PLAYER_REVIVED = "PLAYER_REVIVED";
         public static final String GAME_ENDED = "GAME_ENDED";
         public static final String GAME_INTERRUPTED = "GAME_INTERRUPTED";
+        public static final String BEAR_GROWLED = "BEAR_GROWLED";
+        public static final String INFECTION_ANNOUNCED = "INFECTION_ANNOUNCED";
+        public static final String PLAYER_INFECTED = "PLAYER_INFECTED";
+        public static final String MARKS_SENSED = "MARKS_SENSED";
+        public static final String DEATH_ABILITY = "DEATH_ABILITY";
+        public static final String COUPLE_FORMED = "COUPLE_FORMED";
+        public static final String COUPLE_JOINED = "COUPLE_JOINED";
+        public static final String COUPLE_LEFT = "COUPLE_LEFT";
+
+        /** The bear of {@code tamer} growls (or not) at daybreak: {@code werewolves} on their place. Public. */
+        static LogEntry bearGrowled(Instant at, Phase phase, int day, String tamer, String place, int werewolves) {
+            return told(at, BEAR_GROWLED, phase, day, tamer, null, null, place, werewolves, null, null);
+        }
+
+        /** Somebody was infected instead of killed, nobody named. Public. */
+        static LogEntry infectionAnnounced(Instant at, Phase phase, int day) {
+            return told(at, INFECTION_ANNOUNCED, phase, day, null, null, null, null, null, null, null);
+        }
+
+        /** {@code playerId} was infected: told to them and to the pack. */
+        static LogEntry infected(Instant at, Phase phase, int day, String playerId, Set<String> audience) {
+            return told(at, PLAYER_INFECTED, phase, day, playerId, null, null, null, null, null, audience);
+        }
+
+        /** The hunter learns how many werewolves marked them tonight. */
+        static LogEntry marksSensed(Instant at, Phase phase, int day, String hunter, int marks) {
+            return told(at, MARKS_SENSED, phase, day, hunter, null, null, null, marks, null, Set.of(hunter));
+        }
+
+        /** The dead {@code playerId} may still use {@code ability} (the hunter's shot). */
+        static LogEntry deathAbility(Instant at, Phase phase, int day, String playerId, String ability) {
+            return told(at, DEATH_ABILITY, phase, day, playerId, null, null, null, null, ability, Set.of(playerId));
+        }
+
+        /** {@code lover} is told they are in love with {@code partner} ({@code players}: the lover, then the partner). */
+        static LogEntry coupleFormed(Instant at, Phase phase, int day, String lover, String partner) {
+            return told(at, COUPLE_FORMED, phase, day, lover, null, List.of(lover, partner), null, null, null,
+                    Set.of(lover));
+        }
+
+        /** The cupid {@code member} joined the couple of {@code lovers}, which they formed. */
+        static LogEntry coupleJoined(Instant at, Phase phase, int day, String member, List<String> lovers) {
+            return told(at, COUPLE_JOINED, phase, day, member, null, lovers, null, null, null, Set.of(member));
+        }
+
+        /** The couple of {@code member} broke: they are back in {@code team}. */
+        static LogEntry coupleLeft(Instant at, Phase phase, int day, String member, String team) {
+            return told(at, COUPLE_LEFT, phase, day, member, team, null, null, null, null, Set.of(member));
+        }
 
         static LogEntry of(Instant at, String type, Phase phase, int day) {
             return new LogEntry(at, type, phase, day, null, null, null, null, null, null, null);
@@ -426,20 +609,20 @@ public record GameView(
         static LogEntry secretDeath(Instant at, Phase phase, int day, String playerId, String cause,
                                     Set<String> audience) {
             return new LogEntry(at, PLAYER_DIED, phase, day, playerId, cause, null, null, null, null, null, null, null,
-                    audience);
+                    null, null, null, audience);
         }
 
         /** A death announced by the report of the corpse. */
         static LogEntry reported(Instant at, Phase phase, int day, String playerId, String cause, String role,
                                  String team, String reporterId) {
             return new LogEntry(at, PLAYER_DIED, phase, day, playerId, cause, role, team, null, null, null, reporterId,
-                    null, null);
+                    null, null, null, null, null);
         }
 
         /** A player brought back to life, only told to {@code audience} (them and the witch). */
         static LogEntry revived(Instant at, Phase phase, int day, String playerId, Set<String> audience) {
             return new LogEntry(at, PLAYER_REVIVED, phase, day, playerId, null, null, null, null, null, null, null,
-                    null, audience);
+                    null, null, null, null, audience);
         }
 
         static LogEntry end(Instant at, Phase phase, int day, String winningTeam, List<String> winners) {
@@ -478,14 +661,26 @@ public record GameView(
      *                      by the vote): everybody sees it
      * @param lostAbilities abilities of their role the player can no longer use (the revealed idiot loses
      *                      {@code VOTE}); public, like what made them lose it
+     * @param gainedAbilities abilities the player gained during the game, beyond their role (an infected player gains
+     *                      {@code MARK} and {@code NIGHT_SPEED}); only shown to the player while the game runs
      */
     public record PlayerView(String id, String name, String avatarUrl, String role, String team, boolean alive,
                              String position, String killedBy, String deathCause, boolean voted, String votedFor,
                              Integer speed, Integer movesLeft, Instant nextMoveAt, boolean roleRevealed,
-                             List<String> lostAbilities) {
+                             List<String> lostAbilities, List<String> gainedAbilities) {
 
         public PlayerView {
             lostAbilities = lostAbilities == null ? List.of() : List.copyOf(lostAbilities);
+            gainedAbilities = gainedAbilities == null ? List.of() : List.copyOf(gainedAbilities);
+        }
+
+        /** A player who gained no ability. */
+        public PlayerView(String id, String name, String avatarUrl, String role, String team, boolean alive,
+                          String position, String killedBy, String deathCause, boolean voted, String votedFor,
+                          Integer speed, Integer movesLeft, Instant nextMoveAt, boolean roleRevealed,
+                          List<String> lostAbilities) {
+            this(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted, votedFor, speed,
+                    movesLeft, nextMoveAt, roleRevealed, lostAbilities, List.of());
         }
 
         /** A player whose role was not revealed and who lost no ability. */
@@ -511,33 +706,38 @@ public record GameView(
 
         PlayerView withRoleAndTeam(String role, String team) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities);
+                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities, gainedAbilities);
         }
 
         PlayerView withPosition(String position) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities);
+                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities, gainedAbilities);
         }
 
         PlayerView withKiller(String killedBy) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities);
+                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities, gainedAbilities);
         }
 
         PlayerView withVote(String votedFor) {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities);
+                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities, gainedAbilities);
         }
 
         /** Alive for a viewer who does not know they died: no death, no place. */
         PlayerView asAlive() {
             return new PlayerView(id, name, avatarUrl, role, team, true, null, null, null, voted, votedFor, speed,
-                    movesLeft, nextMoveAt, false, lostAbilities);
+                    movesLeft, nextMoveAt, false, lostAbilities, gainedAbilities);
         }
 
         PlayerView withoutMovement() {
             return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
-                    votedFor, null, null, null, roleRevealed, lostAbilities);
+                    votedFor, null, null, null, roleRevealed, lostAbilities, gainedAbilities);
+        }
+
+        PlayerView withoutGainedAbilities() {
+            return new PlayerView(id, name, avatarUrl, role, team, alive, position, killedBy, deathCause, voted,
+                    votedFor, speed, movesLeft, nextMoveAt, roleRevealed, lostAbilities, List.of());
         }
     }
 }

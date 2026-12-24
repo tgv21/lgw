@@ -10,6 +10,14 @@ import { useLive } from '../composables/useLive'
 import { toast, toastError } from '../composables/useToast'
 import {
   ASSASSINATE,
+  DEVOUR,
+  GUESS,
+  INFECT,
+  inPack,
+  mySecrets,
+  PAIR,
+  pendingShot,
+  SHOOT,
   findPlayer,
   formatCountdown,
   isNewer,
@@ -28,6 +36,7 @@ import {
   VOTE,
 } from '../lib/game'
 import { describeLogEntry, isAnnouncement } from '../lib/log'
+import CoupleChat from '../components/CoupleChat.vue'
 import GameLog from '../components/GameLog.vue'
 import MapBoard from '../components/MapBoard.vue'
 import PlayerList from '../components/PlayerList.vue'
@@ -91,8 +100,14 @@ const night = computed(() => game.value?.phase === 'NIGHT')
 /** Moves the player has left this phase; `null` when the backend does not say. */
 const movesLeft = computed(() => me.value?.movesLeft ?? null)
 const phaseLeft = computed(() => phaseLeftMs(game.value?.phaseEndsAt, now.value))
-/** A werewolf (dead or alive) follows the marks of the pack, at night. */
-const seesMarks = computed(() => running.value && night.value && me.value?.team === 'WEREWOLF')
+/** A player of the pack (dead or alive: a werewolf, the white werewolf, an infected player) follows its marks, at night. */
+const seesMarks = computed(() => running.value && night.value && inPack(me.value, roles.value))
+/** The dead hunter's last shot, while they may still take it. */
+const shot = computed(() => pendingShot(game.value, meId.value, now.value))
+const shotLeft = computed(() => (shot.value?.until ? formatCountdown(phaseLeftMs(shot.value.until, now.value)) : null))
+/** The couple of the viewer, for a lover (who has a chat with the other one). */
+const couple = computed(() => mySecrets(game.value, meId.value).couple)
+const lover = computed(() => Boolean(couple.value?.partnerId))
 const iWon = computed(() => Boolean(meId.value && game.value?.winners?.includes(meId.value)))
 const alive = computed(() => game.value?.players.filter((p) => p.alive).length ?? 0)
 const winnerNames = computed(() =>
@@ -120,7 +135,7 @@ watch(game, async () => {
 
 // --- Tabs of the side panel ---
 
-type Tab = 'role' | 'players' | 'log'
+type Tab = 'role' | 'players' | 'log' | 'couple'
 const tab = ref<Tab | null>(null)
 /** The role first for a player, the players for a spectator. */
 const currentTab = computed<Tab>(() => tab.value ?? (me.value ? 'role' : 'players'))
@@ -138,11 +153,47 @@ watch(
 )
 const unread = computed(() => Math.max(0, logLength.value - (logSeen.value ?? logLength.value)))
 
+// The messages of the couple: those of the other lover not read yet (the chat tab not open since).
+const coupleMessages = computed(() => couple.value?.messages ?? [])
+const coupleSeen = ref<number | null>(null)
+watch(
+  [() => coupleMessages.value.length, currentTab, () => game.value !== null],
+  ([length, current, loaded]) => {
+    if (!loaded) return
+    if (coupleSeen.value === null || current === 'couple') coupleSeen.value = length
+  },
+  { immediate: true },
+)
+const coupleUnread = computed(() =>
+  coupleMessages.value.slice(coupleSeen.value ?? coupleMessages.value.length).filter((m) => m.playerId !== meId.value).length,
+)
+
 const tabs = computed(() => [
-  { id: 'role' as const, label: me.value ? 'Rôle' : 'Spectateur', badge: null as string | null },
+  { id: 'role' as const, label: me.value ? 'Rôle' : 'Spectateur', badge: shot.value ? '🏹' : (null as string | null) },
   { id: 'players' as const, label: 'Joueurs', badge: game.value ? `${alive.value}/${game.value.players.length}` : null },
+  ...(lover.value ? [{ id: 'couple' as const, label: '💘 Couple', badge: coupleUnread.value ? String(coupleUnread.value) : null }] : []),
   { id: 'log' as const, label: 'Journal', badge: unread.value ? String(unread.value) : null },
 ])
+
+// The dead hunter is taken to their role, where they shoot: the shot cannot wait.
+watch(
+  () => Boolean(shot.value),
+  (available) => {
+    if (available) tab.value = 'role'
+  },
+)
+
+// A new message of the other lover pops up, unless the chat is open.
+watch(
+  () => coupleMessages.value.length,
+  (length, previous) => {
+    if (previous === undefined || length <= previous || currentTab.value === 'couple') return
+    const last = coupleMessages.value[length - 1]
+    if (last && last.playerId !== meId.value) {
+      toast(`💘 ${findPlayer(game.value, last.playerId)?.name ?? 'Ton amour'} : ${last.text.length > 80 ? `${last.text.slice(0, 80)}…` : last.text}`)
+    }
+  },
+)
 
 // The log shows the latest announcements at the bottom: opening it scrolls down to them, and so does a new one,
 // unless the player scrolled up to read older ones.
@@ -224,6 +275,39 @@ async function resurrect(target: string) {
   await act(() => api.useAbility(props.id, RESURRECT, target))
 }
 
+async function shoot(target: string) {
+  await act(() => api.useAbility(props.id, SHOOT, target))
+}
+
+async function pair(first: string, second: string) {
+  if (await act(() => api.useAbility(props.id, PAIR, first, { secondTarget: second }))) {
+    const name = (id: string) => (id === meId.value ? 'toi' : (findPlayer(game.value, id)?.name ?? id))
+    toast(`💘 ${name(first)} et ${name(second)} sont désormais amoureux.`)
+  }
+}
+
+async function guess(target: string, role: string) {
+  if (await act(() => api.useAbility(props.id, GUESS, target, { role }))) {
+    toast(`📓 ${findPlayer(game.value, target)?.name ?? target} : ${roleLabel(role)}. Verdict à l'aube.`)
+  }
+}
+
+async function devour(target: string) {
+  if (await act(() => api.useAbility(props.id, DEVOUR, target))) {
+    toast(`🐺 ${findPlayer(game.value, target)?.name ?? target} mourra à l'aube.`)
+  }
+}
+
+async function infect() {
+  if (await act(() => api.useAbility(props.id, INFECT))) {
+    toast("🦠 La victime de la meute sera infectée à l'aube.")
+  }
+}
+
+async function sendCoupleMessage(text: string) {
+  await act(() => api.sendCoupleMessage(props.id, text))
+}
+
 async function report(corpse: string) {
   await act(() => api.report(props.id, corpse))
 }
@@ -249,18 +333,41 @@ async function vote(target: string) {
       data-test="game-over"
     >
       <p class="font-display text-3xl" :class="teamColor(game.winningTeam)">
-        <template v-if="game.winningTeam === 'SOLO'">{{ iWon ? 'Tu as' : winnerNames + ' a' }} gagné seul !</template>
+        <template v-if="!game.winningTeam">Égalité : personne ne gagne</template>
+        <template v-else-if="game.winningTeam === 'SOLO'">{{ iWon ? 'Tu as' : winnerNames + ' a' }} gagné seul !</template>
+        <template v-else-if="game.winningTeam === 'COUPLE'">Le couple a gagné !</template>
         <template v-else>Les {{ teamLabel(game.winningTeam, true) }} ont gagné !</template>
       </p>
       <p class="mt-2 text-slate-300">
-        {{ iWon ? 'Victoire ! 🌕' : me ? 'Défaite…' : '' }}
-        Gagnants : {{ winnerNames }}
+        <template v-if="!game.winningTeam">Les derniers joueurs sont morts en même temps.</template>
+        <template v-else>
+          {{ iWon ? 'Victoire ! 🌕' : me ? 'Défaite…' : '' }}
+          Gagnants : {{ winnerNames }}
+        </template>
       </p>
       <RouterLink :to="{ name: 'lobbies' }" class="btn-primary mt-4">Nouvelle partie</RouterLink>
     </div>
     <div v-else-if="game.status === 'INTERRUPTED'" class="card border-blood-500/60 text-center text-blood-400">
       Partie interrompue : {{ game.interruptionReason }}
     </div>
+
+    <!-- The dead hunter: hard to miss, it only lasts until the end of the next phase. -->
+    <button
+      v-if="shot"
+      type="button"
+      class="card flex w-full items-center gap-3 border-2 border-amber-400 bg-amber-400/10 text-left"
+      data-test="shoot-banner"
+      @click="tab = 'role'"
+    >
+      <span class="text-3xl" aria-hidden="true">🏹</span>
+      <span class="min-w-0 flex-1">
+        <span class="block font-display text-xl text-amber-300">Tu es mort, mais il te reste une balle</span>
+        <span class="block text-sm text-slate-300">
+          Choisis ta cible dans l'onglet Rôle (ou la liste des joueurs).
+          <span v-if="shotLeft" class="font-semibold text-amber-200 tabular-nums">Encore {{ shotLeft }}.</span>
+        </span>
+      </span>
+    </button>
 
     <div class="grid gap-6 lg:grid-cols-[1fr_24rem]">
       <!-- The map -->
@@ -293,7 +400,10 @@ async function vote(target: string) {
           :busy="busy"
           :marks="marks"
           :roles="roles"
+          :now="now"
           @move="move"
+          @shoot="shoot"
+          @devour="devour"
           @vote="vote"
           @mark="mark"
           @see="see"
@@ -334,14 +444,15 @@ async function vote(target: string) {
           </nav>
   
           <div ref="panel" class="min-h-0 flex-1 overflow-y-auto p-5" role="tabpanel">
-            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" @see="see" @protect="protect" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
+            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" :now="now" @shoot="shoot" @pair="pair" @guess="guess" @devour="devour" @infect="infect" @see="see" @protect="protect" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
             <div v-else-if="currentTab === 'players'" class="space-y-5">
               <RolesInPlay :game="game" :roles="roles" />
               <div>
                 <h2 class="label">Joueurs</h2>
-                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" @mark="mark" @vote="vote" @see="see" @protect="protect" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
+                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" :now="now" @shoot="shoot" @devour="devour" @mark="mark" @vote="vote" @see="see" @protect="protect" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
               </div>
             </div>
+            <CoupleChat v-else-if="currentTab === 'couple'" :game="game" :me-id="meId" :busy="busy" @send="sendCoupleMessage" />
             <GameLog v-else :game="game" :me-id="meId" />
           </div>
         </div>

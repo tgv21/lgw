@@ -11,6 +11,9 @@ import type { Game, GameRole, Player } from '../api/types'
 import PlayerToken from './PlayerToken.vue'
 import {
   canAssassinate,
+  canDevour,
+  canShoot,
+  knownLovers,
   canMark,
   canProtect,
   canReport,
@@ -29,15 +32,18 @@ import {
 } from '../lib/game'
 
 const props = withDefaults(
-  defineProps<{ game: Game; meId?: string | null; busy?: boolean; marks?: MarksByTarget | null; roles?: GameRole[] | null }>(),
+  defineProps<{ game: Game; meId?: string | null; busy?: boolean; marks?: MarksByTarget | null; roles?: GameRole[] | null; now?: number }>(),
   {
     meId: null,
     busy: false,
     marks: null,
     roles: null,
+    now: () => Date.now(),
   },
 )
 const emit = defineEmits<{
+  shoot: [playerId: string]
+  devour: [playerId: string]
   mark: [playerId: string]
   vote: [playerId: string]
   see: [playerId: string]
@@ -50,7 +56,10 @@ const emit = defineEmits<{
 /** The player the viewer (a bodyguard) protects tonight, or today for the coming night. */
 const protectedId = computed(() => protectionOf(props.game, props.meId, props.game.day)?.playerId ?? null)
 
-type Confirmed = 'mark' | 'assassinate' | 'resurrect' | 'report'
+type Confirmed = 'mark' | 'assassinate' | 'resurrect' | 'report' | 'shoot' | 'devour'
+
+/** The lovers the viewer knows (their partner, or those the cupid paired). */
+const lovers = computed(() => new Set(knownLovers(props.game, props.meId)))
 
 /** The action waiting for confirmation, e.g. `mark:bob` (a mark, a murder, a resurrection cannot be taken back). */
 const confirming = ref<string | null>(null)
@@ -61,6 +70,8 @@ function confirmThen(action: Confirmed, player: Player) {
     confirming.value = null
     if (action === 'mark') emit('mark', player.id)
     else if (action === 'assassinate') emit('assassinate', player.id)
+    else if (action === 'shoot') emit('shoot', player.id)
+    else if (action === 'devour') emit('devour', player.id)
     else if (action === 'report') emit('report', player.id)
     else emit('resurrect', player.id)
   } else {
@@ -123,6 +134,9 @@ function markedBy(player: Player): string | null {
           <template v-if="game.status === 'RUNNING' && player.alive && protectedId === player.id">
             · <span class="text-emerald-300" data-test="protected">🛡️ protégé {{ game.phase === 'NIGHT' ? 'cette nuit' : 'la nuit prochaine' }}</span>
           </template>
+          <template v-if="lovers.has(player.id)">
+            · <span class="text-pink-300" data-test="lover">💘 amoureux</span>
+          </template>
           <template v-if="game.status === 'RUNNING' && player.alive && markedBy(player)">
             · <span class="text-blood-400" data-test="marked">🐺 marqué par {{ markedBy(player) }}</span>
           </template>
@@ -166,6 +180,28 @@ function markedBy(player: Player): string | null {
         @blur="confirming = null"
       >
         {{ isConfirming('mark', player) ? 'Confirmer ?' : 'Marquer' }}
+      </button>
+      <button
+        v-if="canShoot(game, meId, player, now)"
+        class="px-3 py-1.5 text-xs"
+        :class="isConfirming('shoot', player) ? 'btn-danger' : 'btn-primary'"
+        :disabled="busy"
+        data-test="shoot"
+        @click="confirmThen('shoot', player)"
+        @blur="confirming = null"
+      >
+        {{ isConfirming('shoot', player) ? 'Confirmer ?' : '🏹 Tirer' }}
+      </button>
+      <button
+        v-if="canDevour(game, meId, player, roles)"
+        class="px-3 py-1.5 text-xs"
+        :class="isConfirming('devour', player) ? 'btn-danger' : 'btn-ghost'"
+        :disabled="busy"
+        data-test="devour"
+        @click="confirmThen('devour', player)"
+        @blur="confirming = null"
+      >
+        {{ isConfirming('devour', player) ? 'Confirmer ?' : '🐺 Dévorer' }}
       </button>
       <button
         v-if="canAssassinate(game, meId, player, roles)"
