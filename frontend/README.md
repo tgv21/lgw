@@ -40,7 +40,7 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
 ## How a game goes
 
 1. **Lobbies** (`/`): the open lobbies; create one on a map, or join one.
-2. **Lobby** (`/lobbies/:id`): the members; the host chooses the map, the roles (from `GET /api/roles`;
+2. **Lobby** (`/lobbies/:id`): the members; the host chooses the map, the roles (from `GET /api/roles`, grouped by team: Villageois, Loups-Garous, Solo;
    automatic: one werewolf per 4 players), the length of a day and of a night, and whether to hide the composition ("Cacher la composition", off by default: hidden, only the host sees the roles in the lobby, and the roles still in play are not shown during the game). What prevents the start is listed (e.g. not enough players for the map);
    the host starts once it is empty, and every member is taken to the game. Leaving the page (other than to the
    game) leaves the lobby; a closed tab is noticed by the backend, which removes the member after a short
@@ -63,13 +63,14 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    the line above the map counts the moves left this phase (`movesLeft`) and the wait (`nextMoveAt`). At
    night, a living werewolf marks players on the same place ("Marquer" in the player list, click twice to
    confirm; each player once, a mark cannot be taken back). The werewolves follow the marks of the pack
-   (`GET /api/games/{id}/marks`, asked again after each change of the game): "🐺 marqué par …" in the player
-   list and the "🐺 Marquer" block of the role panel. At dawn, the player marked by the most werewolves is devoured (drawn
-   at random on a tie): a toast announces it, and the list shows "dévoré pendant la nuit". By day from day 2
+   (`GET /api/games/{id}/marks`, asked again after each change of the game): how many marks each player has ("🐺 2
+   marques (dont la tienne)"), never who marked whom, in the player list, on the map and in the "🐺 Marquer" block of the
+   role panel. At dawn, the player marked by the most werewolves is devoured (drawn
+   at random on a tie): the log announces it, and the list shows "dévoré pendant la nuit". By day from day 2
    (day 1 has no vote; "Le vote est ouvert" is announced in the log at each daybreak from day 2), every living
    player who can still vote (not the revealed idiot) votes against a living player, wherever they are ("Voter" in the
    player list; voting again replaces the vote). Votes are secret: the list shows who voted ("a voté") and
-   your own vote. At dusk the result is announced (toast and log: the eliminated player, or nobody on a tie), and the eliminated player is shown "éliminé par
+   your own vote. At dusk the result is announced in the log (the eliminated player, or nobody on a tie), and the eliminated player is shown "éliminé par
    le village". The other roles act from the role panel (a player to choose), the player list, or the card of a
    player on the map:
    - **Voyante** / **Voyante bavarde**: by day (day 1 included), once per day, "🔮 Sonder" on a living player
@@ -97,21 +98,28 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
      left), a "🏹 Il te reste une balle" block at the top of the role panel (where they are taken at once), and "🏹 Tirer"
      in the list (two clicks). The victim's death is announced to everybody, with the role.
    - **Montreur d'ours**: from day 2, each daybreak the log tells everybody whether the bear growls and how many players
-     of the werewolf team stand by the tamer (neither the white werewolf nor a werewolf in a couple).
+     of the werewolf team stand by the tamer (neither the white werewolf nor a werewolf in a couple), not where.
    - **Cupidon**: the first night only, "💘 Unir" two players (themselves allowed, two clicks). The lovers (team
      `COUPLE`, "Couple") are told who the other one is, see each other with 💘 in the list and on the map, and get a
-     "💘 Couple" tab: a chat only they read (500 characters per message, Enter sends), whose new messages pop up. The
+     "Chat" tab: a chat only they read (500 characters per message, Enter sends), whose new messages pop up. The
      cupid joins the couple and wins with it without dying with it. If a lover dies, the other dies of grief; the couple
-     is broken and the cupid goes back to their side. Each couple is a side of its own.
-   - **Kira** (solo): at night, once per night, names the role of any player ("📓" block); if right, the player dies at
-     dawn, in secret (a corpse to report), if Kira is still alive.
+     is broken and every member, the dead lovers included, goes back to the side they would have had (told in the
+     log). Each couple is a side of its own.
+   - **Kira** (solo): at night, once per night, names the role of any player ("📓" block: the role is typed, with
+     suggestions, accents and case ignored, picked with a click or the arrows and Enter); if right, the player dies at
+     dawn, in secret (a corpse to report), if Kira is still alive: "mort d'une crise cardiaque".
    - **Infect Père des Loups**: a werewolf who, once per game at night, "🦠 Infecter": the pack's victim is infected
      instead of killed. Everybody learns that someone was infected; the infected player (told in secret) keeps their
-     role, marks with the pack and moves once more at night; a lover stays in their couple and wins with it only.
+     role, marks with the pack and moves once more at night; a lover stays in their couple and wins with it, and is a
+     werewolf once it breaks. The announcement of the death of an infected player says it ("Il avait été infecté").
    - **Loup-Garou Blanc** (solo): marks with the pack, which sees him as a werewolf; a night out of two, "🐺 Dévorer" a
      player of his place, who dies at dawn in secret. The salvateur protects from neither Kira nor him.
 
    A game may end in a **draw** ("Égalité : personne ne gagne"): the last players died at the same time.
+
+   **The log** ("Journal" tab, which counts the entries not read yet) tells every announcement. A death says how the
+   player died on one line, then their role on another (and whether they had been infected). Only the start of a day
+   or a night pops up at the bottom of the screen; the other announcements wait in the log.
 
    **Dead players and their corpse**: while the corpse of a dead player lies on the map (a secret death, not reported
    yet: the witch may still bring them back), they see nothing more than before their death: the map is veiled ("💀 Ton

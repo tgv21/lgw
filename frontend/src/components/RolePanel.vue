@@ -10,6 +10,7 @@
 // of the viewer (on the map). A spectator is told so.
 import { computed, ref, watch } from 'vue'
 import type { Game, GameRole } from '../api/types'
+import RoleAutocomplete from './RoleAutocomplete.vue'
 import {
   ASSASSINATE,
   awaitsBurial,
@@ -460,7 +461,8 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
       <ul v-if="markList.length" class="space-y-0.5 text-sm" data-test="marks">
         <li v-for="entry in markList" :key="entry.id">
           <span class="text-blood-400">{{ entry.name }}</span>
-          <span class="text-slate-400"> : {{ entry.by.length }} marque{{ entry.by.length > 1 ? 's' : '' }} ({{ entry.by.join(', ') }})</span>
+          <span class="text-slate-400"> : {{ entry.count }} marque{{ entry.count > 1 ? 's' : '' }}</span>
+          <span v-if="entry.mine" class="text-xs text-slate-500"> · dont la tienne</span>
         </li>
       </ul>
       <p v-else class="text-sm text-slate-400">{{ marks ? 'Personne n\'est marqué.' : 'Chargement des marques…' }}</p>
@@ -602,10 +604,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
             <option value="" disabled hidden>Joueur…</option>
             <option v-for="p in guessTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
-          <select v-model="guessRole" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Rôle">
-            <option value="" disabled hidden>Rôle…</option>
-            <option v-for="r in guessRoles" :key="r" :value="r">{{ roleLabel(r) }}</option>
-          </select>
+          <RoleAutocomplete v-model="guessRole" :roles="guessRoles" placeholder="Tape un rôle…" />
         </div>
         <button type="submit" class="btn-ghost w-full px-3 py-1.5 text-sm" :disabled="busy || !guessChoice || !guessRole">📓 Écrire ce nom</button>
       </form>

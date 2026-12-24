@@ -35,7 +35,7 @@ import {
   todaysSight,
   VOTE,
 } from '../lib/game'
-import { describeLogEntry, isAnnouncement } from '../lib/log'
+import { describeLogEntry, popsUp } from '../lib/log'
 import CoupleChat from '../components/CoupleChat.vue'
 import GameLog from '../components/GameLog.vue'
 import MapBoard from '../components/MapBoard.vue'
@@ -171,7 +171,7 @@ const coupleUnread = computed(() =>
 const tabs = computed(() => [
   { id: 'role' as const, label: me.value ? 'Rôle' : 'Spectateur', badge: shot.value ? '🏹' : (null as string | null) },
   { id: 'players' as const, label: 'Joueurs', badge: game.value ? `${alive.value}/${game.value.players.length}` : null },
-  ...(lover.value ? [{ id: 'couple' as const, label: '💘 Couple', badge: coupleUnread.value ? String(coupleUnread.value) : null }] : []),
+  ...(lover.value ? [{ id: 'couple' as const, label: 'Chat', badge: coupleUnread.value ? String(coupleUnread.value) : null }] : []),
   { id: 'log' as const, label: 'Journal', badge: unread.value ? String(unread.value) : null },
 ])
 
@@ -216,7 +216,7 @@ watch(
     if (!game.value || length < 0) return
     if (announced !== null && length > announced) {
       for (const entry of (game.value.log ?? []).slice(announced)) {
-        if (!isAnnouncement(entry)) continue
+        if (!popsUp(entry)) continue
         const line = describeLogEntry(game.value, entry, meId.value)
         toast(`${line.icon} ${line.text}`)
       }

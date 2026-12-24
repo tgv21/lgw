@@ -107,11 +107,42 @@ describe('Kira', () => {
     ]
     const panel = mount(RolePanel, { props: { game: withMe('kira')(game()), meId: 'me', roles } })
 
-    const selects = panel.findAll('[data-test="guess-form"] select')
-    await selects[0]!.setValue('bob')
-    await selects[1]!.setValue('seer')
+    await panel.find('[data-test="guess-form"] select').setValue('bob')
+    const input = panel.find('[data-test="role-input"]')
+    await input.trigger('focus')
+    await input.setValue('voy')
+    // The roles are suggested as Kira types, accents and case ignored.
+    const suggested = panel.findAll('[data-test="role-suggestions"] li').map((li) => li.attributes('data-role'))
+    expect(suggested).toEqual(['seer'])
+    await panel.find('[data-test="guess-form"]').trigger('submit')
+    expect(panel.emitted('guess')).toBeUndefined() // not a role yet
+    await panel.find('[data-role="seer"]').trigger('mousedown')
+    expect((input.element as HTMLInputElement).value).toBe('Voyante')
     await panel.find('[data-test="guess-form"]').trigger('submit')
     expect(panel.emitted('guess')).toEqual([['bob', 'seer']])
+  })
+
+  it('takes a role typed in full, and picks a suggestion with the keyboard', async () => {
+    const roles = [
+      { name: 'werewolf', baseTeam: 'WEREWOLF', abilities: [] },
+      { name: 'white_werewolf', baseTeam: 'SOLO', abilities: [] },
+      { name: 'kira', baseTeam: 'SOLO', abilities: [{ name: 'GUESS', description: '', limit: '1 per phase' }] },
+    ]
+    const panel = mount(RolePanel, { props: { game: withMe('kira')(game()), meId: 'me', roles } })
+    await panel.find('[data-test="guess-form"] select').setValue('bob')
+    const input = panel.find('[data-test="role-input"]')
+
+    await input.setValue('kira')
+    await panel.find('[data-test="guess-form"]').trigger('submit')
+    expect(panel.emitted('guess')).toEqual([['bob', 'kira']])
+
+    await input.trigger('focus')
+    await input.setValue('loup blanc')
+    expect(panel.findAll('[data-test="role-suggestions"] li').map((li) => li.attributes('data-role'))).toEqual(['white_werewolf'])
+    await input.trigger('keydown', { key: 'Enter' })
+    expect((input.element as HTMLInputElement).value).toBe('Loup-Garou Blanc')
+    await panel.find('[data-test="guess-form"]').trigger('submit')
+    expect(panel.emitted('guess')![1]).toEqual(['bob', 'white_werewolf'])
   })
 })
 

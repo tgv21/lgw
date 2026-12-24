@@ -303,6 +303,8 @@ export interface GameLogEntry {
   count?: number
   /** `DEATH_ABILITY`: the ability the dead player may still use (`SHOOT`). */
   ability?: string
+  /** `PLAYER_DIED` announced with the role: the dead player had been infected. */
+  infected?: boolean
   /**
    * A secret entry, only told to some players: a death by the werewolves (the victim and the pack) or the assassin
    * (the victim and the assassin), without the role; a resurrection (the witch and the revived player).

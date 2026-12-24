@@ -10,6 +10,7 @@ import { computed, ref } from 'vue'
 import type { Game, GameRole, Player } from '../api/types'
 import PlayerToken from './PlayerToken.vue'
 import {
+  describeMarks,
   canAssassinate,
   canDevour,
   canShoot,
@@ -98,11 +99,9 @@ const ordered = computed(() => {
   return [...living, ...dead]
 })
 
-/** "toi, Dave": the werewolves who marked the player tonight. */
+/** "2 marques (dont la tienne)": how many werewolves marked the player tonight, not who. */
 function markedBy(player: Player): string | null {
-  const by = props.marks?.[player.id] ?? []
-  if (!by.length) return null
-  return by.map((id) => (id === props.meId ? 'toi' : (findPlayer(props.game, id)?.name ?? id))).join(', ')
+  return describeMarks(props.marks, player.id, props.meId)
 }
 </script>
 
@@ -138,7 +137,7 @@ function markedBy(player: Player): string | null {
             · <span class="text-pink-300" data-test="lover">💘 amoureux</span>
           </template>
           <template v-if="game.status === 'RUNNING' && player.alive && markedBy(player)">
-            · <span class="text-blood-400" data-test="marked">🐺 marqué par {{ markedBy(player) }}</span>
+            · <span class="text-blood-400" data-test="marked">🐺 {{ markedBy(player) }}</span>
           </template>
         </p>
       </div>

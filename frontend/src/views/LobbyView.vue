@@ -6,7 +6,7 @@ import type { GameRole, Lobby, LobbySettings, LobbyStatus, MapSummary } from '..
 import { session } from '../auth/session'
 import { useLive } from '../composables/useLive'
 import { toast, toastError } from '../composables/useToast'
-import { describePlayerCounts, FIRST_VOTE_DAY, MIN_PHASE_DURATION_SECONDS, roleColor, roleLabel, ROLES } from '../lib/game'
+import { describePlayerCounts, FIRST_VOTE_DAY, groupRolesByTeam, MIN_PHASE_DURATION_SECONDS, roleColor, roleLabel, ROLES, teamColor } from '../lib/game'
 import PlayerToken from '../components/PlayerToken.vue'
 
 const props = defineProps<{ id: string }>()
@@ -221,6 +221,8 @@ const roleNames = computed(() => {
   return [...names]
 })
 const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.baseTeam ?? null
+/** The roles by team: villagers, werewolves, solo. */
+const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
 </script>
 
 <template>
@@ -272,13 +274,18 @@ const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.bas
         <p v-if="!lobby.roles" class="mt-3 text-sm italic text-slate-400" data-test="composition-hidden">
           La composition est cachée : seul l'hôte la connaît.
         </p>
-        <div v-else class="mt-3 flex flex-wrap gap-3">
-          <div v-for="role in roleNames" :key="role" class="flex items-center gap-3 rounded-xl bg-night-800/70 px-4 py-2">
-            <span :class="roleColor(role, baseTeam(role))" class="font-semibold">{{ roleLabel(role, true) }}</span>
-            <button v-if="isHost && waiting && lobby.customRoles" class="btn-ghost h-7 w-7 p-0" :disabled="busy" :aria-label="`Un ${roleLabel(role)} de moins`" @click="changeRole(role, -1)">−</button>
-            <span class="w-6 text-center text-lg font-bold" :data-role="role">{{ lobby.roles[role] ?? 0 }}</span>
-            <button v-if="isHost && waiting && lobby.customRoles" class="btn-ghost h-7 w-7 p-0" :disabled="busy" :aria-label="`Un ${roleLabel(role)} de plus`" @click="changeRole(role, 1)">+</button>
-          </div>
+        <div v-else class="mt-3 space-y-4">
+          <section v-for="group in roleGroups" :key="group.team" :data-team="group.team">
+            <h3 :class="teamColor(group.team)" class="mb-2 text-sm font-semibold uppercase tracking-wide">{{ group.label }}</h3>
+            <div class="flex flex-wrap gap-3">
+              <div v-for="role in group.roles" :key="role" class="flex items-center gap-3 rounded-xl bg-night-800/70 px-4 py-2">
+                <span :class="roleColor(role, baseTeam(role))" class="font-semibold">{{ roleLabel(role, true) }}</span>
+                <button v-if="isHost && waiting && lobby.customRoles" class="btn-ghost h-7 w-7 p-0" :disabled="busy" :aria-label="`Un ${roleLabel(role)} de moins`" @click="changeRole(role, -1)">−</button>
+                <span class="w-6 text-center text-lg font-bold" :data-role="role">{{ lobby.roles[role] ?? 0 }}</span>
+                <button v-if="isHost && waiting && lobby.customRoles" class="btn-ghost h-7 w-7 p-0" :disabled="busy" :aria-label="`Un ${roleLabel(role)} de plus`" @click="changeRole(role, 1)">+</button>
+              </div>
+            </div>
+          </section>
         </div>
         <p v-if="lobby.roles && !lobby.customRoles" class="mt-3 text-xs text-slate-400">
           Répartition automatique : un loup-garou pour 4 joueurs, au moins un.

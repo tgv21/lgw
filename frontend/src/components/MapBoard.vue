@@ -24,6 +24,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { Game, GameMap, GameRole, MapNode, Player } from '../api/types'
 import { layoutGraph } from '../lib/layout'
 import {
+  describeMarks,
   awaitsBurial,
   canAssassinate,
   canDevour,
@@ -442,11 +443,9 @@ const cardStyle = computed(() => {
   return { left: `${(token.x / WIDTH) * 100}%`, top: `${(y / HEIGHT) * 100}%` }
 })
 
-/** "toi, Dave": the werewolves who marked the player tonight. */
+/** "2 marques (dont la tienne)": how many werewolves marked the player tonight, not who. */
 function markedBy(player: Player): string | null {
-  const by = props.marks?.[player.id] ?? []
-  if (!by.length) return null
-  return by.map((id) => (id === props.meId ? 'toi' : (props.game.players.find((p) => p.id === id)?.name ?? id))).join(', ')
+  return describeMarks(props.marks, player.id, props.meId)
 }
 
 function onVote(token: Token) {
