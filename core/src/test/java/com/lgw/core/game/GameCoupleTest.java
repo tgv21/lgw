@@ -70,16 +70,20 @@ class GameCoupleTest {
     }
 
     @Test
-    void whenALoverDiesTheOtherDiesAtOnceAndTheOtherMembersGoBackToTheirTeam() {
+    void whenALoverDiesTheOtherDiesAtOnceAndEveryMemberGoesBackToTheirTeam() {
         Game game = pairedGame();
 
         assertEquals(List.of(new GameUpdate.PlayerKilled(V1, null, DeathCause.ADMIN), new GameUpdate.CorpseAppeared(V1, "a"),
                 new GameUpdate.PlayerKilled(W1, null, DeathCause.LOVE), new GameUpdate.CorpseAppeared(W1, "a"),
+                new GameUpdate.CoupleLeft(1, V1, Team.VILLAGER), new GameUpdate.CoupleLeft(1, W1, Team.WEREWOLF),
                 new GameUpdate.CoupleLeft(1, CUPID, Team.VILLAGER)), game.apply(new KillPlayerEvent(V1)).updates());
-        assertEquals(Team.VILLAGER, game.teams().get(CUPID));
         assertTrue(game.couples().getFirst().isBroken());
-        assertEquals(Team.COUPLE, game.teams().get(V1), "the dead lovers lost with their couple");
-        assertEquals(Team.COUPLE, game.teams().get(W1));
+        assertEquals(Team.VILLAGER, game.teams().get(CUPID));
+        assertEquals(Team.VILLAGER, game.teams().get(V1), "the dead lovers are back in their team too");
+        assertEquals(Team.WEREWOLF, game.teams().get(W1));
+        for (PlayerId member : List.of(V1, W1, CUPID)) {
+            assertEquals(Optional.empty(), game.player(member).orElseThrow().couple(), member.value());
+        }
     }
 
     @Test
@@ -102,7 +106,8 @@ class GameCoupleTest {
 
         assertEquals(List.of(new GameUpdate.PlayerKilled(V1, null, DeathCause.WEREWOLVES), new GameUpdate.CorpseAppeared(V1, "a"),
                 new GameUpdate.PlayerKilled(W1, null, DeathCause.LOVE), new GameUpdate.CorpseAppeared(W1, "a"),
-                new GameUpdate.CoupleLeft(1, CUPID, Team.VILLAGER)), updates.subList(0, 5));
+                new GameUpdate.CoupleLeft(1, V1, Team.VILLAGER), new GameUpdate.CoupleLeft(1, W1, Team.WEREWOLF),
+                new GameUpdate.CoupleLeft(1, CUPID, Team.VILLAGER)), updates.subList(0, 7));
     }
 
     @Test
@@ -142,13 +147,13 @@ class GameCoupleTest {
     }
 
     @Test
-    void theOtherMembersOfABrokenCoupleWinWithTheirTeam() {
+    void theMembersOfABrokenCoupleWinWithTheirTeamDeadOrAlive() {
         Game game = pairedGame();
         game.apply(new KillPlayerEvent(V1));
         game.apply(new KillPlayerEvent(W2));
 
-        assertEquals(new GameResult(GAME_ID, Team.VILLAGER, List.of(CUPID, V2, V3)), game.result().orElseThrow(),
-                "the dead lovers do not win with the village");
+        assertEquals(new GameResult(GAME_ID, Team.VILLAGER, List.of(CUPID, V1, V2, V3)), game.result().orElseThrow(),
+                "the dead villager lover is a villager again, the dead werewolf lover a werewolf");
     }
 
     @Test
@@ -224,6 +229,22 @@ class GameCoupleTest {
     }
 
     @Test
+    void aRevivedLoverIsNotInTheCoupleAnyMoreAndANewCoupleMayBeFormedWithoutThem() {
+        Game game = game(CUPID, StandardRoles.CUPID, CUPID2, StandardRoles.CUPID, WITCH, StandardRoles.WITCH,
+                V1, StandardRoles.VILLAGER, V2, StandardRoles.VILLAGER, V3, StandardRoles.VILLAGER,
+                W1, StandardRoles.WEREWOLF);
+        game.advancePhase();
+        pair(game, CUPID, V1, V2);
+        game.apply(new KillPlayerEvent(V2));
+        game.apply(new UseAbilityEvent(WITCH, Ability.RESURRECT, V1));
+
+        assertEquals(Team.VILLAGER, game.teams().get(V1));
+        pair(game, CUPID2, V1, V3);
+        assertEquals(List.of(V1, V3, CUPID2), game.player(V1).orElseThrow().couple().orElseThrow().members(),
+                "the revived lover is free to be paired again");
+    }
+
+    @Test
     void aRevivedLoverIsBackInTheirOwnTeamAndOutOfTheCouple() {
         Game game = game(CUPID, StandardRoles.CUPID, WITCH, StandardRoles.WITCH, V1, StandardRoles.VILLAGER,
                 V2, StandardRoles.VILLAGER, W1, StandardRoles.WEREWOLF, W2, StandardRoles.WEREWOLF);
@@ -250,6 +271,7 @@ class GameCoupleTest {
 
         assertEquals(List.of(new GameUpdate.PlayerKilled(V1, assassin, DeathCause.ASSASSIN),
                 new GameUpdate.PlayerKilled(assassin, null, DeathCause.LOVE), new GameUpdate.CorpseAppeared(assassin, "a"),
+                new GameUpdate.CoupleLeft(1, assassin, Team.SOLO), new GameUpdate.CoupleLeft(1, V1, Team.VILLAGER),
                 new GameUpdate.CoupleLeft(1, CUPID, Team.VILLAGER)), updates);
     }
 }

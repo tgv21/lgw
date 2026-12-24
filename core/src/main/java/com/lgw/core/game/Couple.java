@@ -11,8 +11,8 @@ import java.util.Objects;
  *
  * <p>A couple is built on two <b>lovers</b>, who live and die together: when one dies, the other dies at
  * once, and the couple is <b>broken</b>. It may hold more members, who are not lovers (e.g. the cupid who
- * formed it): they win with the couple but do not die with it; when the couple breaks, they go back to
- * their own team. Each couple is a side of its own: two couples never win together.
+ * formed it): they win with the couple but do not die with it. When the couple breaks, every member goes
+ * back to their own team. Each couple is a side of its own: two couples never win together.
  */
 public final class Couple {
 

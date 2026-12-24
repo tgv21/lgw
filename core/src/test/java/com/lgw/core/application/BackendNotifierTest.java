@@ -351,6 +351,13 @@ class BackendNotifierTest {
     }
 
     @Test
+    void reportsTheDeathOfAnInfectedPlayer() {
+        notifier.onGameUpdated(GAME_ID, List.of(new GameUpdate.PlayerKilled(PlayerId.of("p1"), null, DeathCause.VOTE, true)));
+
+        assertEquals(List.of(new PlayerKilledMessage("g1", "p1", null, "VOTE", true)), sent);
+    }
+
+    @Test
     void reportsACoupleVictoryAndADraw() {
         notifier.onGameEnded(new GameResult(GAME_ID, Team.COUPLE, List.of(PlayerId.of("p1"), PlayerId.of("p2"))));
         notifier.onGameEnded(new GameResult(GameId.of("g2"), null, List.of()));

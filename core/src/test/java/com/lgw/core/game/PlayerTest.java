@@ -195,14 +195,22 @@ class PlayerTest {
         assertEquals(Team.COUPLE, player.team());
         assertEquals(Team.WEREWOLF, player.ownTeam());
         assertEquals(java.util.Optional.of(couple), player.couple());
-        assertThrows(IllegalStateException.class, () -> player.changeTeam(Team.VILLAGER),
-                "a member of a couple cannot change team");
-        assertEquals(Team.WEREWOLF, player.ownTeam());
-        player.leaveCouple();
-        assertEquals(Team.WEREWOLF, player.team());
         player.changeTeam(Team.VILLAGER);
-        assertEquals(Team.VILLAGER, player.team(), "out of the couple, the team may change again");
+        assertEquals(Team.COUPLE, player.team(), "the own team changes, not the couple");
+        assertEquals(Team.VILLAGER, player.ownTeam());
+        player.leaveCouple();
+        assertEquals(Team.VILLAGER, player.team());
         assertEquals(java.util.Optional.empty(), player.couple());
+    }
+
+    @Test
+    void remembersAnInfection() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.VILLAGER);
+
+        assertFalse(player.isInfected());
+        player.markInfected();
+        assertTrue(player.isInfected());
+        assertEquals(Team.VILLAGER, player.team(), "the team is changed apart");
     }
 
     @Test
