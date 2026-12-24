@@ -39,8 +39,11 @@ export const api = {
   gameEvents: (gameId: string) => `/api/games/${id(gameId)}/events`,
   gameMap: (gameId: string) => http.get<GameMap>(`/api/games/${id(gameId)}/map`),
   move: (gameId: string, destination: string) => http.post<Game>(`/api/games/${id(gameId)}/moves`, { destination }),
-  useAbility: (gameId: string, ability: string, target: string | null = null) =>
-    http.post<Game>(`/api/games/${id(gameId)}/abilities`, { ability, target }),
+  /** `extra`: the second lover for `PAIR`, the role named for `GUESS`. */
+  useAbility: (gameId: string, ability: string, target: string | null = null, extra: { secondTarget?: string; role?: string } = {}) =>
+    http.post<Game>(`/api/games/${id(gameId)}/abilities`, { ability, target, ...extra }),
+  /** A living lover writes to the other one (500 characters at most). */
+  sendCoupleMessage: (gameId: string, text: string) => http.post<Game>(`/api/games/${id(gameId)}/couple-messages`, { text }),
   /** Reports the corpse of `corpse`, lying on the player's place: the death is announced to everybody. */
   report: (gameId: string, corpse: string) => http.post<Game>(`/api/games/${id(gameId)}/reports`, { corpse }),
   /** The marks of the current night: werewolves only (403 for the others). */

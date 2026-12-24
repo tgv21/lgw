@@ -4,6 +4,12 @@
 import type { Game, GameLogEntry, Phase } from '../api/types'
 import { findPlayer, mySecrets, phaseLabel, roleLabel, teamLabel } from './game'
 
+/** "un loup-garou", "2 loups-garous", "aucun loup-garou". */
+function werewolves(count: number): string {
+  if (count === 0) return 'aucun loup-garou'
+  return count === 1 ? 'un loup-garou' : `${count} loups-garous`
+}
+
 /** Color of an announcement. */
 export type LogTone = 'day' | 'night' | 'death' | 'vote' | 'end' | 'info'
 
@@ -54,6 +60,14 @@ function howDied(cause: GameLogEntry['cause']): string | null {
       return 'dévoré par les loups-garous'
     case 'ASSASSIN':
       return 'assassiné'
+    case 'KIRA':
+      return 'tué par Kira'
+    case 'WHITE_WEREWOLF':
+      return 'dévoré par le loup-garou blanc'
+    case 'LOVE':
+      return 'mort de chagrin'
+    case 'HUNTER':
+      return 'abattu par le chasseur'
     default:
       return null
   }
@@ -95,6 +109,21 @@ function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: str
           }
           return line('🗡️', 'death', `${name} a été assassiné`, 'En secret.')
         }
+        const killedByMe = findPlayer(game, entry.playerId)?.killedBy === viewerId
+        const untilReported = 'Sa mort reste secrète tant que personne ne signale son corps.'
+        if (entry.cause === 'KIRA') {
+          if (mine) return line('📓', 'death', 'Kira a deviné ton rôle : tu meurs', 'Ta mort reste secrète tant que personne ne signale ton corps.')
+          return line('📓', 'death', killedByMe ? `Tu avais deviné juste : ${name} est mort` : `${name} a été tué par Kira`, untilReported)
+        }
+        if (entry.cause === 'WHITE_WEREWOLF') {
+          if (mine) return line('🐺', 'death', 'Tu as été dévoré par le loup-garou blanc', 'Ta mort reste secrète tant que personne ne signale ton corps.')
+          return line('🐺', 'death', killedByMe ? `Tu as dévoré ${name}` : `${name} a été dévoré par le loup-garou blanc`, untilReported)
+        }
+        if (entry.cause === 'LOVE') {
+          return mine
+            ? line('💔', 'death', 'Ton amour est mort : tu meurs de chagrin', 'Ta mort reste secrète tant que personne ne signale ton corps.')
+            : line('💔', 'death', `${name} est mort de chagrin`, untilReported)
+        }
         return mine
           ? line('🐺', 'death', 'Tu as été dévoré par les loups-garous', 'Ta mort reste secrète tant que personne ne signale ton corps.')
           : line('🐺', 'death', `${name} a été dévoré par la meute`, 'Seule la meute le sait, tant que personne ne signale son corps.')
@@ -108,6 +137,14 @@ function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: str
           return line('🗡️', 'death', `${who} été assassiné`, role)
         case 'ADMIN':
           return line('☠️', 'death', `${who} été tué par le meneur`, role)
+        case 'HUNTER':
+          return line('🏹', 'death', `${who} été abattu par le chasseur`, role)
+        case 'LOVE':
+          return line('💔', 'death', mine ? 'Ton amour est mort : tu meurs de chagrin' : `${name} est mort de chagrin`, role)
+        case 'KIRA':
+          return line('📓', 'death', `${who} été tué par Kira`, role)
+        case 'WHITE_WEREWOLF':
+          return line('🐺', 'death', `${who} été dévoré par le loup-garou blanc`, role)
         case 'LEFT':
           return line('🚪', 'death', `${who} quitté la partie et ${mine ? 'meurs' : 'meurt'}`, role)
         default:
@@ -149,8 +186,40 @@ function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: str
       }
       return line('✨', 'info', `${name} revient à la vie`, 'En secret.')
     }
+    case 'BEAR_GROWLED': {
+      const tamer = entry.playerId === viewerId ? 'ton ours' : `l'ours de ${nameOf(game, entry.playerId)}`
+      const count = entry.count ?? 0
+      return count > 0
+        ? line('🐻', 'info', `${tamer.charAt(0).toUpperCase() + tamer.slice(1)} grogne`, `Il sent ${werewolves(count)} à ${entry.place ?? '?'}.`)
+        : line('🐻', 'info', `${tamer.charAt(0).toUpperCase() + tamer.slice(1)} reste calme`, `Aucun loup-garou à ${entry.place ?? '?'}.`)
+    }
+    case 'INFECTION_ANNOUNCED':
+      return line('🦠', 'night', 'Quelqu\'un a été infecté cette nuit', 'La victime des loups-garous n\'est pas morte : elle joue désormais avec eux.')
+    case 'PLAYER_INFECTED':
+      return entry.playerId === viewerId
+        ? line('🦠', 'night', 'Tu as été infecté', 'Tu restes en vie et gardes ton rôle, mais tu joues désormais avec les loups-garous : la nuit, tu marques avec la meute et te déplaces une fois de plus.')
+        : line('🦠', 'night', `${nameOf(game, entry.playerId)} a été infecté`, 'Il rejoint la meute.')
+    case 'MARKS_SENSED': {
+      const count = entry.count ?? 0
+      return line('🐾', 'night', count ? `${werewolves(count).charAt(0).toUpperCase() + werewolves(count).slice(1)} t'${count > 1 ? 'ont' : 'a'} marqué cette nuit` : "Aucun loup-garou ne t'a marqué cette nuit", 'Ton flair de chasseur.')
+    }
+    case 'DEATH_ABILITY':
+      return line('🏹', 'death', 'Il te reste une balle !', 'Tu es mort, mais tu peux encore tirer sur un joueur, où qu\'il soit, jusqu\'à la fin de la phase suivante : choisis ta cible dans l\'onglet Rôle.')
+    case 'COUPLE_FORMED': {
+      const partner = entry.players?.[1]
+      return line('💘', 'info', `Tu es amoureux de ${partner === viewerId ? 'toi' : nameOf(game, partner)}`,
+        'Si l\'un de vous meurt, l\'autre meurt de chagrin. Vous gagnez ensemble, contre tous : parlez-vous dans l\'onglet Couple.')
+    }
+    case 'COUPLE_JOINED': {
+      const lovers = (entry.players ?? []).map((id) => (id === viewerId ? 'toi' : nameOf(game, id))).join(' et ')
+      return line('💘', 'info', `Tu as uni ${lovers}`, 'Tu rejoins leur couple : tu gagnes avec eux, sans mourir avec eux.')
+    }
+    case 'COUPLE_LEFT':
+      return line('💔', 'info', 'Ton couple est brisé', `Tu retournes dans ton camp : ${teamLabel(entry.team)}.`)
     case 'GAME_ENDED': {
       const winners = (entry.players ?? []).map((id) => nameOf(game, id)).join(', ')
+      if (!entry.team) return line('🤝', 'end', 'Égalité : personne ne gagne', 'Les derniers joueurs sont morts en même temps.')
+      if (entry.team === 'COUPLE') return line('💘', 'end', 'Le couple a gagné !', winners ? `Gagnants : ${winners}.` : null)
       if (entry.team === 'SOLO') {
         const alone = entry.players?.length === 1 && entry.players[0] === viewerId
         return line('🏆', 'end', alone ? 'Tu as gagné seul !' : `${winners || '?'} a gagné seul !`)
@@ -202,6 +271,14 @@ export function isAnnouncement(entry: GameLogEntry): boolean {
     case 'IDIOT_REVEALED':
     case 'PLAYER_REVIVED':
     case 'VOTE_STARTED':
+    case 'BEAR_GROWLED':
+    case 'INFECTION_ANNOUNCED':
+    case 'PLAYER_INFECTED':
+    case 'MARKS_SENSED':
+    case 'DEATH_ABILITY':
+    case 'COUPLE_FORMED':
+    case 'COUPLE_JOINED':
+    case 'COUPLE_LEFT':
     case 'GAME_ENDED':
     case 'GAME_INTERRUPTED':
       return true

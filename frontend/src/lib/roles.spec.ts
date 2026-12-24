@@ -66,7 +66,22 @@ describe('seers', () => {
   })
 
   it('reads the secrets of the viewer only, empty when none', () => {
-    expect(mySecrets(game(), 'sam')).toEqual({ seenRoles: [], protections: [], loners: null, kills: [], revivals: [] })
+    expect(mySecrets(game(), 'sam')).toEqual({
+      seenRoles: [],
+      protections: [],
+      loners: null,
+      kills: [],
+      revivals: [],
+      sensedMarks: [],
+      deathAbility: null,
+      shots: [],
+      guesses: [],
+      preys: [],
+      infection: null,
+      infected: null,
+      pairing: null,
+      couple: null,
+    })
     expect(mySecrets(game(), null).seenRoles).toEqual([])
   })
 })
