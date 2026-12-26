@@ -24,8 +24,8 @@ import com.lgw.core.map.MapNode;
 import com.lgw.core.map.MapState;
 import com.lgw.core.role.Ability;
 import com.lgw.core.role.AbilityGrant;
+import com.lgw.core.role.AbilityPackage;
 import com.lgw.core.role.Role;
-import com.lgw.core.role.StandardRoles;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -382,14 +382,14 @@ public final class Game {
     }
 
     /**
-     * The player joins the werewolves (their own team, if they are in a couple: they still win with the
-     * couple, and are werewolves once it breaks), is known as infected, and gains what a werewolf does:
-     * mark, and move faster from the next night.
+     * The player joins the werewolf team (as their own team, if they are in a couple: they still win with the
+     * couple, and with the werewolf team once it breaks), is known as infected, and is a werewolf from now
+     * on ({@link AbilityPackage#WEREWOLF}): they mark, and move faster from the next night.
      */
     private List<GameUpdate> infect(Player player) {
         player.changeTeam(Team.WEREWOLF);
         player.markInfected();
-        StandardRoles.WEREWOLF_ABILITIES.forEach(player::gain);
+        player.gain(AbilityPackage.WEREWOLF);
         return List.of(new GameUpdate.PlayerInfected(player.id()), new GameUpdate.InfectionAnnounced());
     }
 

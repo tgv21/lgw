@@ -5,16 +5,14 @@ import com.lgw.core.domain.Team;
 import java.util.List;
 
 /**
- * The roles shipped with the core. Every role votes; the werewolves (werewolf, Warwick, infect father)
- * and the white werewolf also mark at night and move one more time during the night. The assassin, Kira
- * and the white werewolf play alone ({@link Team#SOLO}).
+ * The roles shipped with the core. Every role votes. The werewolf, Warwick, the infect father and the white
+ * werewolf are werewolves ({@link AbilityPackage#WEREWOLF}): they also mark at night and move one more time
+ * during the night. The assassin, Kira and the white werewolf play alone ({@link Team#SOLO}).
  */
 public final class StandardRoles {
 
     /** Every role votes this way: a new vote replaces the previous one of the day. */
     private static final AbilityGrant VOTE = AbilityGrant.unlimited(Ability.VOTE);
-    private static final AbilityGrant MARK = AbilityGrant.unlimited(Ability.MARK);
-    private static final AbilityGrant NIGHT_SPEED = AbilityGrant.passive(Ability.NIGHT_SPEED);
     /** The seers see one player each day. */
     private static final AbilityGrant SEE = new AbilityGrant(Ability.SEE, UsageLimit.perPhase(1));
 
@@ -29,7 +27,7 @@ public final class StandardRoles {
      * more time during the night.
      */
     public static final Role WEREWOLF = new Role("werewolf", Team.WEREWOLF, DEFAULT_SPEED,
-            List.of(MARK, VOTE, NIGHT_SPEED));
+            List.of(AbilityPackage.WEREWOLF), List.of(VOTE));
 
     /** A villager who survives the first elimination by the village, but then loses the vote. */
     public static final Role IDIOT = new Role("idiot", Team.VILLAGER, DEFAULT_SPEED,
@@ -48,7 +46,7 @@ public final class StandardRoles {
 
     /** A fast werewolf who, at night, can list the places where a single player stands. */
     public static final Role WARWICK = new Role("warwick", Team.WEREWOLF, 3,
-            List.of(MARK, AbilityGrant.unlimited(Ability.SPOT_LONERS), VOTE, NIGHT_SPEED));
+            List.of(AbilityPackage.WEREWOLF), List.of(AbilityGrant.unlimited(Ability.SPOT_LONERS), VOTE));
 
     /**
      * Plays alone, and fast. Kills a player on their place during the night, but never two nights in a
@@ -86,20 +84,19 @@ public final class StandardRoles {
 
     /** A werewolf who, once a game, turns the victim of the werewolves into a werewolf. */
     public static final Role INFECT_FATHER = new Role("infect_father", Team.WEREWOLF, DEFAULT_SPEED,
-            List.of(MARK, new AbilityGrant(Ability.INFECT, UsageLimit.perGame(1)), VOTE, NIGHT_SPEED));
+            List.of(AbilityPackage.WEREWOLF),
+            List.of(new AbilityGrant(Ability.INFECT, UsageLimit.perGame(1)), VOTE));
 
     /**
-     * Plays alone, but as a werewolf: marks with them and moves one more time at night. Every other night,
+     * Plays alone, but is a werewolf: marks with them and moves one more time at night. Every other night,
      * also devours a player on their place, who dies at dawn.
      */
     public static final Role WHITE_WEREWOLF = new Role("white_werewolf", Team.SOLO, DEFAULT_SPEED,
-            List.of(MARK, new AbilityGrant(Ability.DEVOUR, UsageLimit.everyOtherPhase()), VOTE, NIGHT_SPEED));
+            List.of(AbilityPackage.WEREWOLF),
+            List.of(new AbilityGrant(Ability.DEVOUR, UsageLimit.everyOtherPhase()), VOTE));
 
     public static final List<Role> ALL = List.of(VILLAGER, WEREWOLF, IDIOT, SEER, CHATTY_SEER, BODYGUARD, WARWICK,
             ASSASSIN, WITCH, BEAR_TAMER, HUNTER, CUPID, KIRA, INFECT_FATHER, WHITE_WEREWOLF);
-
-    /** What a player who joins the werewolves during the game (infected) gains: they mark and are faster at night. */
-    public static final List<AbilityGrant> WEREWOLF_ABILITIES = List.of(MARK, NIGHT_SPEED);
 
     private StandardRoles() {
     }

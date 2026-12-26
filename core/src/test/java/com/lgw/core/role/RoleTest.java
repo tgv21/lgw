@@ -31,6 +31,43 @@ class RoleTest {
     }
 
     @Test
+    void grantsTheAbilitiesOfItsPackagesThenItsOwn() {
+        Role role = new Role("x", Team.SOLO, 1, List.of(AbilityPackage.WEREWOLF),
+                List.of(AbilityGrant.unlimited(Ability.VOTE)));
+
+        assertEquals(List.of(AbilityPackage.WEREWOLF), role.packages());
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.VOTE)), role.ownAbilities());
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK), AbilityGrant.passive(Ability.NIGHT_SPEED),
+                AbilityGrant.unlimited(Ability.VOTE)), role.abilities());
+        assertTrue(role.has(Ability.MARK));
+        assertEquals(Optional.of(AbilityGrant.passive(Ability.NIGHT_SPEED)), role.grant(Ability.NIGHT_SPEED));
+    }
+
+    @Test
+    void hasNoPackageUnlessGiven() {
+        assertEquals(List.of(), new Role("x", Team.WEREWOLF, 1, List.of(KILL_ONCE)).packages());
+    }
+
+    @Test
+    void copiesItsPackages() {
+        List<AbilityPackage> packages = new ArrayList<>(List.of(AbilityPackage.WEREWOLF));
+        Role role = new Role("x", Team.WEREWOLF, 1, packages, List.of());
+        packages.clear();
+
+        assertEquals(List.of(AbilityPackage.WEREWOLF), role.packages());
+        assertThrows(UnsupportedOperationException.class, () -> role.packages().clear());
+        assertThrows(NullPointerException.class, () -> new Role("x", Team.WEREWOLF, 1, null, List.of()));
+    }
+
+    @Test
+    void rejectsAnAbilityAlreadyInAPackageAndTheSamePackageTwice() {
+        assertThrows(IllegalArgumentException.class, () -> new Role("x", Team.WEREWOLF, 1,
+                List.of(AbilityPackage.WEREWOLF), List.of(KILL_ONCE)));
+        assertThrows(IllegalArgumentException.class, () -> new Role("x", Team.WEREWOLF, 1,
+                List.of(AbilityPackage.WEREWOLF, AbilityPackage.WEREWOLF), List.of()));
+    }
+
+    @Test
     void mayHaveNoAbility() {
         Role role = new Role("peasant", Team.VILLAGER, 1, List.of());
 

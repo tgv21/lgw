@@ -30,9 +30,9 @@ class RoleViewsTest {
                 new RoleSummary("seer", "VILLAGER", 2,
                         List.of(new AbilitySummary("SEE", Ability.SEE.description(), "1 per phase", false), vote)),
                 new RoleSummary("werewolf", "WEREWOLF", 2,
-                        List.of(new AbilitySummary("MARK", Ability.MARK.description(), "unlimited", false), vote,
+                        List.of(new AbilitySummary("MARK", Ability.MARK.description(), "unlimited", false),
                                 new AbilitySummary("NIGHT_SPEED", Ability.NIGHT_SPEED.description(), "passive",
-                                        true))))), list);
+                                        true), vote)))), list);
     }
 
     @Test

@@ -5,8 +5,11 @@ import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.role.Ability;
+import com.lgw.core.role.AbilityGrant;
+import com.lgw.core.role.AbilityPackage;
 import com.lgw.core.role.Role;
 import com.lgw.core.role.StandardRoles;
+import com.lgw.core.role.UsageLimit;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -245,6 +248,44 @@ class PlayerTest {
         assertEquals(2, player.abilities().size());
         player.revoke(Ability.MARK);
         assertFalse(player.hasAbility(Ability.MARK));
+    }
+
+    @Test
+    void whatAPlayerIsDoesNotDependOnTheirTeam() {
+        Player white = new Player(PlayerId.of("p1"), StandardRoles.WHITE_WEREWOLF);
+        assertTrue(white.is(AbilityPackage.WEREWOLF));
+        assertEquals(Team.SOLO, white.team());
+
+        Player villager = new Player(PlayerId.of("p2"), StandardRoles.VILLAGER);
+        villager.changeTeam(Team.WEREWOLF);
+        villager.gain(AbilityGrant.unlimited(Ability.MARK));
+        assertFalse(villager.is(AbilityPackage.WEREWOLF), "neither the team nor a single ability makes a werewolf");
+    }
+
+    @Test
+    void mayGainAPackage() {
+        Player player = new Player(PlayerId.of("p1"), StandardRoles.VILLAGER);
+
+        assertTrue(player.gain(AbilityPackage.WEREWOLF));
+
+        assertTrue(player.is(AbilityPackage.WEREWOLF));
+        assertEquals(Team.VILLAGER, player.team(), "the team is changed apart");
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.VOTE), AbilityGrant.unlimited(Ability.MARK),
+                AbilityGrant.passive(Ability.NIGHT_SPEED)), player.abilities());
+        assertFalse(player.gain(AbilityPackage.WEREWOLF), "already gained");
+        assertEquals(3, player.abilities().size());
+        assertFalse(new Player(PlayerId.of("p2"), StandardRoles.WEREWOLF).gain(AbilityPackage.WEREWOLF),
+                "already through the role");
+    }
+
+    @Test
+    void gainingAPackageKeepsTheAbilitiesAlreadyHeld() {
+        AbilityGrant markOnce = new AbilityGrant(Ability.MARK, UsageLimit.perPhase(1));
+        Player player = new Player(PlayerId.of("p1"), new Role("x", Team.VILLAGER, 1, List.of(markOnce)));
+
+        assertTrue(player.gain(AbilityPackage.WEREWOLF));
+
+        assertEquals(List.of(markOnce, AbilityGrant.passive(Ability.NIGHT_SPEED)), player.abilities());
     }
 
     @Test
