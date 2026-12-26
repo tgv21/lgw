@@ -7,7 +7,6 @@ import { api } from '../api/lgw'
 import type { Game, GameMap, GameRole } from '../api/types'
 import { session } from '../auth/session'
 import { useLive } from '../composables/useLive'
-import { dimDay, toggleDimDay } from '../composables/useDimDay'
 import { toast, toastError } from '../composables/useToast'
 import {
   ASSASSINATE,
@@ -389,25 +388,12 @@ async function vote(target: string) {
         <PhaseSky :phase="game.phase" :ends-at="running ? game.phaseEndsAt : null" :duration-ms="game.phaseDurationSeconds * 1000" />
         <!-- Fixed height, never wrapping: the map below must not move when the texts change. -->
         <div class="px-4 py-2.5 sm:px-5">
-          <div class="flex h-9 items-center justify-between gap-3 whitespace-nowrap">
+          <div class="flex h-9 items-baseline justify-between gap-3 whitespace-nowrap">
             <p v-if="running" class="flex min-w-0 items-baseline gap-3" data-test="phase">
               <span class="font-display text-3xl leading-none font-medium">{{ phaseLabel(game.phase, game.day) }}</span>
               <span v-if="game.phaseEndsAt" class="truncate text-ink-soft">{{ night ? 'aube' : 'crépuscule' }} dans <span class="font-bold text-ink tabular-nums">{{ formatCountdown(phaseLeft) }}</span></span>
             </p>
-            <div class="flex min-w-0 items-center gap-3">
-              <h1 class="truncate text-sm text-ink-soft" :class="running && 'max-sm:sr-only'">Carte <span class="font-bold">{{ game.map }}</span>, {{ alive }} vivant{{ alive > 1 ? 's' : '' }}</h1>
-              <button
-                type="button"
-                class="px-2.5 py-1.5 text-xs"
-                :class="dimDay ? 'btn-primary' : 'btn-ghost'"
-                :aria-pressed="dimDay"
-                title="Rend les jours moins lumineux"
-                data-test="dim-day"
-                @click="toggleDimDay"
-              >
-                <Icon name="sun" /> Jour tamisé
-              </button>
-            </div>
+            <h1 class="truncate text-sm text-ink-soft" :class="running && 'max-sm:sr-only'">Carte <span class="font-bold">{{ game.map }}</span>, {{ alive }} vivant{{ alive > 1 ? 's' : '' }}</h1>
           </div>
           <p v-if="running && me?.alive" class="line-clamp-2 h-[2.8rem] text-sm sm:h-[1.4rem] sm:truncate" data-test="move-hint">
             <span v-if="movesLeft === 0" class="text-accent">Plus de déplacement avant {{ night ? "l'aube" : 'la nuit' }}. Choisis un joueur pour agir.</span>

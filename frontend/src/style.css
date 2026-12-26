@@ -104,35 +104,67 @@
   --print-window: #34566c;
 }
 
-/* The same day, for the players who find it too bright ("Jour tamisé", useDimDay): a covered sky, not the night. */
-:root[data-phase="day"][data-day="dim"] {
+/* Dimmed (`<html data-dim>`, useDim): the same two, for the players who find them too bright. A darker night… */
+:root[data-dim] {
   color-scheme: dark;
-  --color-ground: #24383a;
-  --color-panel: #2f484a;
-  --color-raised: #3a5759;
-  --color-line: #64888a;
-  --color-ink: #f3f6ee;
-  --color-ink-soft: #cddad4;
-  --color-accent: #f9da7c;
-  --color-village: #aee6b4;
-  --color-wolf: #ffb9b0;
-  --color-solo: #dccdff;
-  --color-couple: #ffc0d8;
-  --color-dusk: #bfd6ff;
-  --map-land: #5c7c55;
-  --map-clearing: #a9a878;
-  --map-road: #948f66;
-  --map-rim: #3d5a3c;
+  --color-ground: #060e18;
+  --color-panel: #0c1a29;
+  --color-raised: #15293c;
+  --color-line: #2b475c;
+  --color-ink: #dbe5e7;
+  --color-ink-soft: #a0b5c1;
+  --map-land: #0b1c28;
+  --map-clearing: #153142;
+  --map-road: #1f3e4d;
+  --map-rim: #3b6070;
+  --map-text: #dbe5e7;
+  --map-outline: #060e18;
+  --map-fir: #06131d;
+  --map-fir-cut: #13313f;
+  --sky-high: #03080f;
+  --sky-low: #12293c;
+  --print-dark: #050c14;
+  --print-roof: #7f3232;
+  --print-wall: #7f949b;
+  --print-straw: #9a7c3b;
+  --print-leaf: #2d5c4c;
+  --print-water: #5781a1;
+  --print-window: #e8c057;
+}
+/* …and a blue day. It sets every color of the bright day again, or that one would show through. */
+:root[data-dim][data-phase="day"] {
+  color-scheme: dark;
+  --color-ground: #24415e;
+  --color-panel: #2c4e70;
+  --color-raised: #355a7e;
+  --color-line: #6189ad;
+  --color-ink: #f1f6fa;
+  --color-ink-soft: #cbdae6;
+  --color-accent: #fadb7d;
+  --color-village: #aee9bd;
+  --color-wolf: #ffc0b8;
+  --color-solo: #dccfff;
+  --color-couple: #ffc4da;
+  --color-dusk: #c3d9ff;
+  --map-land: #4b7894;
+  --map-clearing: #a3bdca;
+  --map-road: #7f9fb1;
+  --map-rim: #2c516b;
   --map-go: #ffe28a;
-  --map-text: #f8faf0;
-  --map-outline: #24383a;
-  --map-fir: #2a5641;
-  --map-fir-cut: #44785a;
-  --sky-high: #41748c;
-  --sky-low: #93b3b3;
-  --print-roof: #a8382f;
-  --print-wall: #dcdccb;
-  --print-straw: #cfa53a;
+  --map-halo: transparent;
+  --map-text: #f5f9fb;
+  --map-outline: #24415e;
+  --map-fir: #264e69;
+  --map-fir-cut: #3b6986;
+  --sky-high: #3f7ba6;
+  --sky-low: #a3c6da;
+  --print-dark: #12283a;
+  --print-roof: #b03a33;
+  --print-wall: #e3ebee;
+  --print-straw: #d9ab3a;
+  --print-leaf: #3f8069;
+  --print-water: #3579b1;
+  --print-window: #34566c;
 }
 
 /*

@@ -189,7 +189,7 @@ frontend/
     ├── style.css         # Tailwind theme (colors named by their use, for the night and for the day) and small utilities (btn, card, input)
     ├── api/              # types of the REST answers (types.ts), fetch client (cookies, CSRF, dev login headers, problem+json errors), endpoints, event streams (events.ts)
     ├── auth/             # session (logged-in player), dev login of the tab
-    ├── composables/      # live updates (useLive), toasts, dimmed days (useDimDay)
+    ├── composables/      # live updates (useLive), toasts, dimmed colors (useDim)
     ├── lib/              # pure logic: graph layout (force-directed), firs of the map (scenery), icons, game rules shown by the UI
     ├── components/       # MapBoard (SVG map), PlaceGlyph (drawing of each place), PhaseSky, Icon, PlayerList, PlayerToken, AppHeader, ToastList
     └── views/            # LoginView, LobbiesView, LobbyView, GameView
@@ -203,8 +203,8 @@ out upright.
 
 The flat colors of a printed village ("image d'Épinal"). Every color is a variable of `style.css` named by its use
 (`ground`, `panel`, `ink`, `wolf`, `village`…), with a value for the night (the default) and one for the day
-(`<html data-phase="day">`, set by `GameView`), and one for the days of a player who chose "Jour tamisé" above the map
-(`data-day="dim"`, `useDimDay`, kept in the browser): use these, never a fixed shade, or the text gets unreadable in one of the
-printings. The colors fade from one to the other (`--fade`). The icons are ours (`lib/icons.ts`, `<Icon name="wolf" />`): no
+(`<html data-phase="day">`, set by `GameView`), and both again, dimmed (a blue day, a darker night), for a player who
+turned the switch of the header (`<html data-dim>`, `useDim`, kept in the browser): use these, never a fixed shade, or
+the text gets unreadable in one of the printings. The colors fade from one to the other (`--fade`). The icons are ours (`lib/icons.ts`, `<Icon name="wolf" />`): no
 emoji, whose look changes with the system. A new place of the core gets its drawing in `PlaceGlyph.vue` (a house otherwise). The fonts (Grenze Gotisch for the
 titles, Alegreya Sans for the text) are bundled, nothing is loaded from another site.

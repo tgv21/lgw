@@ -103,11 +103,14 @@ defineProps<{ place: string }>()
     </template>
 
     <template v-else-if="place === 'square'">
-      <path class="water" d="M23 12q-9-6-11 8M25 12q9-6 11 8M22 24q-10 0-11 9M26 24q10 0 11 9" fill="none" />
-      <path class="wall" d="M22 10h4v26h-4zM14 21h20l-4 5H18z" />
-      <circle class="straw" cx="24" cy="8" r="3.500" />
-      <path class="wall" d="M5 32h38l-3 10H8z" />
-      <path class="ink" d="M7 36.500h34" />
+      <!-- A fountain: the jet falls into the bowl, the bowl overflows into the basin. -->
+      <ellipse class="wall" cx="24" cy="33" rx="21" ry="5.500" />
+      <ellipse class="water" cx="24" cy="33.500" rx="17.500" ry="3.500" />
+      <path class="wall" d="M21 22h6l2 12.500H19z" />
+      <path class="water" d="M13.500 18.500Q9 21 9 33.500M34.500 18.500Q39 21 39 33.500" fill="none" />
+      <path class="water" d="M24 16V5M24 6q-7-3-7 10M24 6q7-3 7 10" fill="none" />
+      <path class="wall" d="M11 16h26q-1 8.500-13 8.500T11 16z" />
+      <path class="wall" d="M3 33a21 5.500 0 0 0 42 0l-2.500 8.500q-18.500 5-37 0z" />
     </template>
 
     <template v-else>
