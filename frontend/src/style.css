@@ -47,16 +47,16 @@
 :root {
   color-scheme: dark;
   /* The map and its sky. */
-  --map-land: #17394a;
-  --map-clearing: #28546a;
-  --map-road: #3b6a7c;
-  --map-rim: #5b8b9c;
+  --map-land: #1d4032;
+  --map-clearing: #3b5b47;
+  --map-road: #5d5c44;
+  --map-rim: #7a9a76;
   --map-go: #f6ce5b;
   --map-halo: rgb(246 206 91 / 0.55);
   --map-text: #eef4f4;
-  --map-outline: #0e2236;
-  --map-fir: #0f2b3b;
-  --map-fir-cut: #24505f;
+  --map-outline: #10261f;
+  --map-fir: #102b22;
+  --map-fir-cut: #285542;
   --sky-high: #0b1b2c;
   --sky-low: #28506f;
   /* The drawings of the places: contours and shadows, roofs, walls, straw, leaves, water, windows (lit at night). */
@@ -113,14 +113,14 @@
   --color-line: #2b475c;
   --color-ink: #dbe5e7;
   --color-ink-soft: #a0b5c1;
-  --map-land: #0b1c28;
-  --map-clearing: #153142;
-  --map-road: #1f3e4d;
-  --map-rim: #3b6070;
+  --map-land: #0e2119;
+  --map-clearing: #1f3529;
+  --map-road: #35362a;
+  --map-rim: #4c6652;
   --map-text: #dbe5e7;
-  --map-outline: #060e18;
-  --map-fir: #06131d;
-  --map-fir-cut: #13313f;
+  --map-outline: #07110d;
+  --map-fir: #07150f;
+  --map-fir-cut: #17352a;
   --sky-high: #03080f;
   --sky-low: #12293c;
   --print-dark: #050c14;
@@ -146,16 +146,16 @@
   --color-solo: #dccfff;
   --color-couple: #ffc4da;
   --color-dusk: #c3d9ff;
-  --map-land: #4b7894;
-  --map-clearing: #a3bdca;
-  --map-road: #7f9fb1;
-  --map-rim: #2c516b;
+  --map-land: #557a4e;
+  --map-clearing: #b3ad7a;
+  --map-road: #9c9468;
+  --map-rim: #36553a;
   --map-go: #ffe28a;
   --map-halo: transparent;
   --map-text: #f5f9fb;
-  --map-outline: #24415e;
-  --map-fir: #264e69;
-  --map-fir-cut: #3b6986;
+  --map-outline: #22402f;
+  --map-fir: #274f3a;
+  --map-fir-cut: #417456;
   --sky-high: #3f7ba6;
   --sky-low: #a3c6da;
   --print-dark: #12283a;
@@ -184,16 +184,16 @@
 @property --color-solo { syntax: "<color>"; inherits: true; initial-value: #cfbaff; }
 @property --color-couple { syntax: "<color>"; inherits: true; initial-value: #ffafcd; }
 @property --color-dusk { syntax: "<color>"; inherits: true; initial-value: #a9c7ff; }
-@property --map-land { syntax: "<color>"; inherits: true; initial-value: #17394a; }
-@property --map-clearing { syntax: "<color>"; inherits: true; initial-value: #28546a; }
-@property --map-road { syntax: "<color>"; inherits: true; initial-value: #3b6a7c; }
-@property --map-rim { syntax: "<color>"; inherits: true; initial-value: #5b8b9c; }
+@property --map-land { syntax: "<color>"; inherits: true; initial-value: #1d4032; }
+@property --map-clearing { syntax: "<color>"; inherits: true; initial-value: #3b5b47; }
+@property --map-road { syntax: "<color>"; inherits: true; initial-value: #5d5c44; }
+@property --map-rim { syntax: "<color>"; inherits: true; initial-value: #7a9a76; }
 @property --map-go { syntax: "<color>"; inherits: true; initial-value: #f6ce5b; }
 @property --map-halo { syntax: "<color>"; inherits: true; initial-value: rgb(246 206 91 / 0.55); }
 @property --map-text { syntax: "<color>"; inherits: true; initial-value: #eef4f4; }
-@property --map-outline { syntax: "<color>"; inherits: true; initial-value: #0e2236; }
-@property --map-fir { syntax: "<color>"; inherits: true; initial-value: #0f2b3b; }
-@property --map-fir-cut { syntax: "<color>"; inherits: true; initial-value: #24505f; }
+@property --map-outline { syntax: "<color>"; inherits: true; initial-value: #10261f; }
+@property --map-fir { syntax: "<color>"; inherits: true; initial-value: #102b22; }
+@property --map-fir-cut { syntax: "<color>"; inherits: true; initial-value: #285542; }
 @property --sky-high { syntax: "<color>"; inherits: true; initial-value: #0b1b2c; }
 @property --sky-low { syntax: "<color>"; inherits: true; initial-value: #28506f; }
 @property --print-dark { syntax: "<color>"; inherits: true; initial-value: #0c1d2e; }

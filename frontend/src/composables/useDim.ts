@@ -20,9 +20,17 @@ const systemDark = typeof window.matchMedia === 'function' ? window.matchMedia('
 
 export const dim = ref(chosen() ?? systemDark?.matches ?? false)
 
+/** Length of the fade of the switch: it answers a click, unlike the slow fade of the day and the night (`--fade`). */
+const FADE_MS = 200
+let fadeTimer: ReturnType<typeof setTimeout> | undefined
+
 function set(value: boolean): void {
+  const root = document.documentElement
   dim.value = value
-  document.documentElement.toggleAttribute('data-dim', value)
+  root.style.setProperty('--fade', `${FADE_MS}ms`)
+  root.toggleAttribute('data-dim', value)
+  clearTimeout(fadeTimer)
+  fadeTimer = setTimeout(() => root.style.removeProperty('--fade'), FADE_MS + 100)
 }
 set(dim.value)
 
