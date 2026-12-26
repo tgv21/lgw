@@ -16,7 +16,7 @@ import Icon from './Icon.vue'
   >
     <Icon name="sun" :class="dim ? 'text-ink-soft' : 'text-accent'" />
     <span class="flex h-5 w-9 items-center rounded-full bg-line p-0.5">
-      <span class="size-4 rounded-full bg-glow transition-transform duration-200" :class="dim && 'translate-x-4'" />
+      <span class="size-4 rounded-full bg-glow duration-200 motion-safe:transition-transform" :class="dim && 'translate-x-4'" />
     </span>
     <Icon name="moon" :class="dim ? 'text-accent' : 'text-ink-soft'" />
   </button>

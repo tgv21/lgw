@@ -37,8 +37,8 @@ const firs = Array.from({ length: 54 }, (_, i) => ({ x: i * 24 + ((i * 7) % 11),
     <!-- The one that sets fades while the other rises. -->
     <Transition name="body">
       <div :key="phase" class="absolute inset-0">
-        <div class="course across absolute inset-0" :style="course" data-test="sky-body">
-          <div class="course arc absolute top-0 left-0 h-full" :style="course">
+        <div class="across absolute inset-0" :style="course" data-test="sky-body">
+          <div class="arc absolute top-0 left-0 h-full" :style="course">
             <svg v-if="phase === 'DAY'" viewBox="-24 -24 48 48" class="size-10 -translate-1/2 overflow-visible">
               <path v-for="i in 12" :key="i" d="M-2.600 -16 0 -24 2.600 -16Z" fill="#d9362b" :transform="`rotate(${i * 30})`" />
               <circle r="14" fill="#f4c443" stroke="#12283a" stroke-width="1.500" />

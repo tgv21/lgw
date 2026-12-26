@@ -207,50 +207,46 @@
 :root {
   --fade: 2.4s;
 }
-@media (prefers-reduced-motion: no-preference) {
-  :root {
-    transition:
-      --color-ground var(--fade) ease-in-out,
-      --color-panel var(--fade) ease-in-out,
-      --color-raised var(--fade) ease-in-out,
-      --color-line var(--fade) ease-in-out,
-      --map-land var(--fade) ease-in-out,
-      --map-clearing var(--fade) ease-in-out,
-      --map-road var(--fade) ease-in-out,
-      --map-rim var(--fade) ease-in-out,
-      --map-go var(--fade) ease-in-out,
-      --map-halo var(--fade) ease-in-out,
-      --map-fir var(--fade) ease-in-out,
-      --map-fir-cut var(--fade) ease-in-out,
-      --sky-high var(--fade) ease-in-out,
-      --sky-low var(--fade) ease-in-out,
-      --print-dark var(--fade) ease-in-out,
-      --print-roof var(--fade) ease-in-out,
-      --print-wall var(--fade) ease-in-out,
-      --print-straw var(--fade) ease-in-out,
-      --print-leaf var(--fade) ease-in-out,
-      --print-water var(--fade) ease-in-out,
-      --print-window var(--fade) ease-in-out,
-      --color-ink calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
-      --color-ink-soft calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
-      --color-accent calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
-      --color-village calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
-      --color-wolf calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
-      --color-solo calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
-      --color-couple calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
-      --color-dusk calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
-      --map-text calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
-      --map-outline calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear;
-  }
+/* Also for those who asked their system for less motion: nothing moves, and an instant change would be a flash. */
+:root {
+  transition:
+    --color-ground var(--fade) ease-in-out,
+    --color-panel var(--fade) ease-in-out,
+    --color-raised var(--fade) ease-in-out,
+    --color-line var(--fade) ease-in-out,
+    --map-land var(--fade) ease-in-out,
+    --map-clearing var(--fade) ease-in-out,
+    --map-road var(--fade) ease-in-out,
+    --map-rim var(--fade) ease-in-out,
+    --map-go var(--fade) ease-in-out,
+    --map-halo var(--fade) ease-in-out,
+    --map-fir var(--fade) ease-in-out,
+    --map-fir-cut var(--fade) ease-in-out,
+    --sky-high var(--fade) ease-in-out,
+    --sky-low var(--fade) ease-in-out,
+    --print-dark var(--fade) ease-in-out,
+    --print-roof var(--fade) ease-in-out,
+    --print-wall var(--fade) ease-in-out,
+    --print-straw var(--fade) ease-in-out,
+    --print-leaf var(--fade) ease-in-out,
+    --print-water var(--fade) ease-in-out,
+    --print-window var(--fade) ease-in-out,
+    --color-ink calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+    --color-ink-soft calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+    --color-accent calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+    --color-village calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+    --color-wolf calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+    --color-solo calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+    --color-couple calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+    --color-dusk calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+    --map-text calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+    --map-outline calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear;
 }
 
+/* Less motion: what pulses stands still (the toasts and the switch see to it themselves). */
 @media (prefers-reduced-motion: reduce) {
-  /* But the course of the sun and the moon, too slow to be seen moving: it tells the time. */
-  *:not(.course),
-  ::before,
-  ::after {
-    animation: none !important;
-    transition: none !important;
+  .animate-pulse {
+    animation: none;
   }
 }
 

@@ -31,4 +31,10 @@ import { dismiss, toasts } from '../composables/useToast'
   opacity: 0;
   transform: translateY(8px);
 }
+@media (prefers-reduced-motion: reduce) {
+  .toast-enter-from,
+  .toast-leave-to {
+    transform: none;
+  }
+}
 </style>

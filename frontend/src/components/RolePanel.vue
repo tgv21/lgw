@@ -213,9 +213,9 @@ watch(seeTargets, (targets) => {
 watch(protectTargets, (targets) => {
   if (!targets.some((p) => p.id === protectChoice.value)) protectChoice.value = ''
 })
-/** Seer: the vision of today, and every vision, the latest first. */
+/** Seer: the vision of today, and every vision, the latest at the bottom. */
 const sightToday = computed(() => todaysSight(props.game, props.meId))
-const sights = computed(() => [...secrets.value.seenRoles].reverse())
+const sights = computed(() => secrets.value.seenRoles)
 /** Salvateur: the protection of today (it holds until dawn) and of yesterday (that player cannot be protected today). */
 const protectionToday = computed(() => protectionOf(props.game, props.meId, props.game.day))
 const protectionYesterday = computed(() => protectionOf(props.game, props.meId, props.game.day - 1))
@@ -233,8 +233,8 @@ watch(assassinateTargets, (targets) => {
   if (!targets.some((p) => p.id === assassinateChoice.value)) assassinateChoice.value = ''
 })
 watch(assassinateChoice, () => (confirming.value = null))
-/** The murders, the latest first, and whether tonight's (or the coming night's) one is still possible. */
-const kills = computed(() => [...(secrets.value.kills ?? [])].reverse())
+/** The murders, the latest at the bottom, and whether tonight's (or the coming night's) one is still possible. */
+const kills = computed(() => secrets.value.kills ?? [])
 const killedTonight = computed(() => night.value && (secrets.value.kills ?? []).some((k) => k.day === props.game.day))
 const killedLastNight = computed(() => (secrets.value.kills ?? []).some((k) => k.day === props.game.day - 1))
 
@@ -261,8 +261,8 @@ watch(shootTargets, (targets) => {
 })
 watch(shootChoice, () => (confirming.value = null))
 const shots = computed(() => secrets.value.shots ?? [])
-/** The marks of the last nights, the latest first. */
-const sensed = computed(() => [...(secrets.value.sensedMarks ?? [])].reverse())
+/** The marks of the last nights, the latest at the bottom. */
+const sensed = computed(() => secrets.value.sensedMarks ?? [])
 
 function confirmShot() {
   const target = shootChoice.value
@@ -277,9 +277,9 @@ function confirmShot() {
 
 // --- Bear tamer ---
 
-/** The growls of the viewer's bear, the latest first. */
+/** The growls of the viewer's bear, the latest at the bottom. */
 const growls = computed(() =>
-  (props.game.log ?? []).filter((entry) => entry.type === 'BEAR_GROWLED' && entry.playerId === props.meId).reverse(),
+  (props.game.log ?? []).filter((entry) => entry.type === 'BEAR_GROWLED' && entry.playerId === props.meId),
 )
 
 // --- Cupid ---
@@ -319,7 +319,7 @@ watch(guessTargets, (targets) => {
   if (!targets.some((p) => p.id === guessChoice.value)) guessChoice.value = ''
 })
 const guessTonight = computed(() => tonightsGuess(props.game, props.meId))
-const guesses = computed(() => [...(secrets.value.guesses ?? [])].reverse())
+const guesses = computed(() => secrets.value.guesses ?? [])
 
 // --- White werewolf ---
 
@@ -329,7 +329,7 @@ watch(devourTargets, (targets) => {
   if (!targets.some((p) => p.id === devourChoice.value)) devourChoice.value = ''
 })
 watch(devourChoice, () => (confirming.value = null))
-const preys = computed(() => [...(secrets.value.preys ?? [])].reverse())
+const preys = computed(() => secrets.value.preys ?? [])
 const preyTonight = computed(() => night.value && (secrets.value.preys ?? []).some((p) => p.day === props.game.day))
 const preyLastNight = computed(() => (secrets.value.preys ?? []).some((p) => p.day === props.game.day - 1))
 

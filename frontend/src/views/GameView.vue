@@ -184,8 +184,8 @@ const coupleUnread = computed(() =>
 const tabs = computed(() => [
   { id: 'role' as const, label: me.value ? 'Rôle' : 'Spectateur', badge: null as string | null, icon: shot.value ? ('bow' as const) : undefined },
   { id: 'players' as const, label: 'Joueurs', badge: game.value ? `${alive.value}/${game.value.players.length}` : null },
-  ...(lover.value ? [{ id: 'couple' as const, label: 'Chat', badge: coupleUnread.value ? String(coupleUnread.value) : null }] : []),
   { id: 'log' as const, label: 'Journal', badge: unread.value ? String(unread.value) : null },
+  ...(lover.value ? [{ id: 'couple' as const, label: 'Chat', badge: coupleUnread.value ? String(coupleUnread.value) : null }] : []),
 ])
 
 // The dead hunter is taken to their role, where they shoot: the shot cannot wait.

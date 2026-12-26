@@ -204,7 +204,7 @@ out upright.
 The flat colors of a printed village ("image d'Épinal"). Every color is a variable of `style.css` named by its use
 (`ground`, `panel`, `ink`, `wolf`, `village`…), with a value for the night (the default) and one for the day
 (`<html data-phase="day">`, set by `GameView`), and both again, dimmed (a blue day, a darker night), for a player who
-turned the switch of the header (`<html data-dim>`, `useDim`, kept in the browser): use these, never a fixed shade, or
+turned the switch of the header (`<html data-dim>`, `useDim`, kept in the browser; until then, the dark mode of their system decides): use these, never a fixed shade, or
 the text gets unreadable in one of the printings. The colors fade from one to the other (`--fade`). The icons are ours (`lib/icons.ts`, `<Icon name="wolf" />`): no
 emoji, whose look changes with the system. A new place of the core gets its drawing in `PlaceGlyph.vue` (a house otherwise). The fonts (Grenze Gotisch for the
 titles, Alegreya Sans for the text) are bundled, nothing is loaded from another site.
