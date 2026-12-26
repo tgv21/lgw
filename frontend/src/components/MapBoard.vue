@@ -20,6 +20,9 @@
 //
 // A place next to the viewer's that is full (the backend says it, without saying who is there) has a red border and
 // "plein": nobody can go there.
+//
+// A player who leaves the viewer's place is shown, faded, on the place where they went, with an arrow, until they may
+// move again (the backend only tells those who were there).
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { Game, GameMap, GameRole, MapNode, Player } from '../api/types'
 import { layoutGraph } from '../lib/layout'
@@ -48,6 +51,7 @@ import {
   roleColor,
   lonelyPlaces,
   protectionOf,
+  recentDepartures,
   seesPlace,
   type MoveCheck,
 } from '../lib/game'
@@ -63,7 +67,7 @@ const props = withDefaults(
     busy?: boolean
     marks?: MarksByTarget | null
     roles?: GameRole[] | null
-    /** Current time (epoch ms), for the hunter's shot. */
+    /** Current time (epoch ms), for the hunter's shot and the departures. */
     now?: number
   }>(),
   { meId: null, cooldownLeft: 0, movesLeft: null, busy: false, marks: null, roles: null, now: () => Date.now() },
@@ -111,6 +115,20 @@ interface CorpseMark {
   resurrectable: boolean
   /** Whether the viewer can report it now (alive, on its place). */
   reportable: boolean
+}
+
+/** A player who left the viewer's place, drawn where they went. */
+interface Ghost {
+  playerId: string
+  name: string
+  to: Place
+  x: number
+  y: number
+  hue: number
+  label: string
+  avatar: string | null
+  /** The arrow, from the rim of the place left to the rim of the other one. */
+  arrow: { x1: number; y1: number; x2: number; y2: number }
 }
 
 interface Token {
@@ -255,6 +273,43 @@ const tokens = computed<Token[]>(() =>
     })
   }),
 )
+
+/** The players who just left the viewer's place, on a small circle inside the place where they went. */
+const ghosts = computed<Ghost[]>(() => {
+  const departures = recentDepartures(props.game, props.now)
+  return departures.flatMap((departure) => {
+    const from = places.value.find((p) => p.name === departure.from)
+    const to = places.value.find((p) => p.name === departure.to)
+    const player = props.game.players.find((p) => p.id === departure.playerId)
+    if (!from || !to || !player) return []
+    // Beside the players the viewer sees there, if any.
+    const group = departures.filter((d) => d.to === departure.to)
+    const count = to.here.length + group.length
+    const ring = count <= 1 ? 0 : Math.min(to.r - TOKEN_R - 2, 12 + count * 5)
+    const angle = (2 * Math.PI * (to.here.length + group.indexOf(departure))) / count - Math.PI / 2
+    const length = Math.hypot(to.x - from.x, to.y - from.y) || 1
+    const ux = (to.x - from.x) / length
+    const uy = (to.y - from.y) / length
+    return [
+      {
+        playerId: player.id,
+        name: player.name || player.id,
+        to,
+        x: to.x + ring * Math.cos(angle),
+        y: to.y + ring * Math.sin(angle),
+        hue: playerHue(player.id),
+        label: initials(player.name || player.id),
+        avatar: player.avatarUrl && !brokenAvatars.has(player.id) ? player.avatarUrl : null,
+        arrow: {
+          x1: from.x + ux * (from.r + 6),
+          y1: from.y + uy * (from.r + 6),
+          x2: to.x - ux * (to.r + 8),
+          y2: to.y - uy * (to.r + 8),
+        },
+      },
+    ]
+  })
+})
 
 /** Radius of a corpse's mark. */
 const CORPSE_R = 11
@@ -517,6 +572,9 @@ function onPlaceClick(place: Place) {
         <clipPath id="avatar-clip" clipPathUnits="objectBoundingBox">
           <circle cx="0.5" cy="0.5" r="0.5" />
         </clipPath>
+        <marker id="departure-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto">
+          <path d="M0 0 L10 5 L0 10 Z" fill="#a5b4fc" />
+        </marker>
       </defs>
 
       <line
@@ -615,6 +673,38 @@ function onPlaceClick(place: Place) {
         />
         <circle :cx="corpse.x" :cy="corpse.y" :r="CORPSE_R" fill="#1b2342" stroke="#070a14" stroke-width="2" />
         <text :x="corpse.x" :y="corpse.y + 4.5" text-anchor="middle" class="pointer-events-none text-[13px]">💀</text>
+      </g>
+
+      <!-- Players who just left the viewer's place: an arrow, and their faded token where they went. -->
+      <g
+        v-for="ghost in ghosts"
+        :key="`departure-${ghost.playerId}`"
+        :data-departure="ghost.playerId"
+        :data-to="ghost.to.name"
+        :class="ghost.to.move.ok && !busy ? 'cursor-pointer' : 'cursor-default'"
+        @click="onPlaceClick(ghost.to)"
+      >
+        <title>{{ ghost.name }} est parti vers {{ ghost.to.name }}</title>
+        <path
+          :d="`M${ghost.arrow.x1} ${ghost.arrow.y1} L${ghost.arrow.x2} ${ghost.arrow.y2}`"
+          fill="none" stroke="#a5b4fc" stroke-width="5" stroke-dasharray="12 8"
+          marker-end="url(#departure-arrow)"
+          class="pointer-events-none"
+        />
+        <g opacity="0.6">
+          <circle :cx="ghost.x" :cy="ghost.y" :r="TOKEN_R" :fill="`hsl(${ghost.hue} 45% 38%)`" />
+          <image
+            v-if="ghost.avatar"
+            :href="ghost.avatar"
+            :x="ghost.x - TOKEN_R" :y="ghost.y - TOKEN_R"
+            :width="TOKEN_R * 2" :height="TOKEN_R * 2"
+            clip-path="url(#avatar-clip)"
+            preserveAspectRatio="xMidYMid slice"
+            @error="brokenAvatars.add(ghost.playerId)"
+          />
+          <text v-else :x="ghost.x" :y="ghost.y + 5" text-anchor="middle" class="fill-white text-[13px] font-bold">{{ ghost.label }}</text>
+        </g>
+        <circle :cx="ghost.x" :cy="ghost.y" :r="TOKEN_R" fill="none" stroke="#a5b4fc" stroke-width="2" stroke-dasharray="4 3" />
       </g>
 
       <!-- Tokens above the places, outside their group: hovering one opens the player's card only. -->
