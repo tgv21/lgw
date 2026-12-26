@@ -8,6 +8,7 @@
 // knows (the backend decides).
 import { computed, ref } from 'vue'
 import type { Game, GameRole, Player } from '../api/types'
+import Icon from './Icon.vue'
 import PlayerToken from './PlayerToken.vue'
 import {
   describeMarks,
@@ -121,7 +122,7 @@ function markedBy(player: Player): string | null {
           <span v-else-if="player.alive">{{ player.position }}</span>
           <span v-else class="text-wolf">mort<template v-if="deathLabel(game, player)"> ({{ deathLabel(game, player) }})</template></span>
           <template v-if="!player.alive && corpseOf(game, player.id)">
-            <span class="text-ink" data-test="corpse">💀 corps à {{ corpseOf(game, player.id)!.place }}, pas encore signalé</span>
+            <span class="text-ink" data-test="corpse"><Icon name="skull" /> corps à {{ corpseOf(game, player.id)!.place }}, pas encore signalé</span>
           </template>
           <template v-if="game.status === 'RUNNING' && game.phase === 'DAY' && player.alive && player.voted">
             <span class="text-accent" data-test="voted">a voté</span>
@@ -130,18 +131,18 @@ function markedBy(player: Player): string | null {
             <span class="text-accent" data-test="revealed">révélé<template v-if="player.lostAbilities?.includes(VOTE)">, ne vote plus</template></span>
           </template>
           <template v-if="game.status === 'RUNNING' && player.alive && protectedId === player.id">
-            <span class="text-village" data-test="protected">🛡️ protégé {{ game.phase === 'NIGHT' ? 'cette nuit' : 'la nuit prochaine' }}</span>
+            <span class="text-village" data-test="protected"><Icon name="shield" /> protégé {{ game.phase === 'NIGHT' ? 'cette nuit' : 'la nuit prochaine' }}</span>
           </template>
           <template v-if="lovers.has(player.id)">
-            <span class="text-couple" data-test="lover">💘 amoureux</span>
+            <span class="text-couple" data-test="lover"><Icon name="heart" /> amoureux</span>
           </template>
           <template v-if="game.status === 'RUNNING' && player.alive && markedBy(player)">
-            <span class="text-wolf" data-test="marked">🐺 {{ markedBy(player) }}</span>
+            <span class="text-wolf" data-test="marked"><Icon name="wolf" /> {{ markedBy(player) }}</span>
           </template>
         </p>
         <!-- What the viewer can do with them, under their name: there is room for two or three buttons. -->
         <div class="flex flex-wrap items-center gap-2 not-empty:mt-2">
-          <span v-if="myVote() === player.id && game.status === 'RUNNING'" class="text-xs font-bold text-accent" data-test="my-vote">🗳️ ton vote</span>
+          <span v-if="myVote() === player.id && game.status === 'RUNNING'" class="text-xs font-bold text-accent" data-test="my-vote"><Icon name="vote" /> ton vote</span>
           <button
             v-if="canVote(game, meId, player, roles)"
             class="btn-ghost px-3 py-1.5 text-xs"
@@ -158,7 +159,7 @@ function markedBy(player: Player): string | null {
             data-test="see"
             @click="emit('see', player.id)"
           >
-            🔮 Sonder
+            <Icon name="eye" /> Sonder
           </button>
           <button
             v-if="canProtect(game, meId, player, roles)"
@@ -167,7 +168,7 @@ function markedBy(player: Player): string | null {
             data-test="protect"
             @click="emit('protect', player.id)"
           >
-            🛡️ Protéger
+            <Icon name="shield" /> Protéger
           </button>
           <button
             v-if="canMark(game, meId, player, marks, roles)"
@@ -189,7 +190,7 @@ function markedBy(player: Player): string | null {
             @click="confirmThen('shoot', player)"
             @blur="confirming = null"
           >
-            {{ isConfirming('shoot', player) ? 'Confirmer ?' : '🏹 Tirer' }}
+            <template v-if="isConfirming('shoot', player)">Confirmer ?</template><template v-else><Icon name="bow" /> Tirer</template>
           </button>
           <button
             v-if="canDevour(game, meId, player, roles)"
@@ -200,7 +201,7 @@ function markedBy(player: Player): string | null {
             @click="confirmThen('devour', player)"
             @blur="confirming = null"
           >
-            {{ isConfirming('devour', player) ? 'Confirmer ?' : '🐺 Dévorer' }}
+            <template v-if="isConfirming('devour', player)">Confirmer ?</template><template v-else><Icon name="wolf" /> Dévorer</template>
           </button>
           <button
             v-if="canAssassinate(game, meId, player, roles)"
@@ -211,7 +212,7 @@ function markedBy(player: Player): string | null {
             @click="confirmThen('assassinate', player)"
             @blur="confirming = null"
           >
-            {{ isConfirming('assassinate', player) ? 'Confirmer ?' : '🗡️ Assassiner' }}
+            <template v-if="isConfirming('assassinate', player)">Confirmer ?</template><template v-else><Icon name="dagger" /> Assassiner</template>
           </button>
           <button
             v-if="canReport(game, meId, corpseOf(game, player.id))"
@@ -222,7 +223,7 @@ function markedBy(player: Player): string | null {
             @click="confirmThen('report', player)"
             @blur="confirming = null"
           >
-            {{ isConfirming('report', player) ? 'Confirmer ?' : '📢 Signaler' }}
+            <template v-if="isConfirming('report', player)">Confirmer ?</template><template v-else><Icon name="bell" /> Signaler</template>
           </button>
           <button
             v-if="canResurrect(game, meId, player, roles)"
@@ -233,7 +234,7 @@ function markedBy(player: Player): string | null {
             @click="confirmThen('resurrect', player)"
             @blur="confirming = null"
           >
-            {{ isConfirming('resurrect', player) ? 'Confirmer ?' : '✨ Ressusciter' }}
+            <template v-if="isConfirming('resurrect', player)">Confirmer ?</template><template v-else><Icon name="potion" /> Ressusciter</template>
           </button>
         </div>
       </div>

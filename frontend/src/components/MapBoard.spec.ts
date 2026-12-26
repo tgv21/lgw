@@ -62,13 +62,13 @@ describe('MapBoard', () => {
     const free = mountBoard({ movesLeft: 2 })
     expect(free.find('[data-place="well"] circle').attributes('stroke-dasharray')).toBe('6 6')
     expect(free.findAll('line').some((l) => l.attributes('stroke-dasharray'))).toBe(true)
-    expect(free.find('[data-test="move-badge"]').text()).toBe('👣 2')
+    expect(free.find('[data-test="move-badge"]').text()).toBe('2')
     expect(free.find('[data-test="move-badge"]').attributes('data-waiting')).toBe('false')
 
     const waiting = mountBoard({ cooldownLeft: 12500, movesLeft: 1 })
     expect(waiting.find('[data-place="well"] circle').attributes('stroke-dasharray')).toBeUndefined()
     expect(waiting.findAll('line').every((l) => !l.attributes('stroke-dasharray'))).toBe(true)
-    expect(waiting.find('[data-test="move-badge"]').text()).toBe('⏳ 13s')
+    expect(waiting.find('[data-test="move-badge"]').text()).toBe('13s')
     expect(waiting.find('[data-place="barn"] title').text()).toContain('Déplacement possible dans 13 s')
   })
 
@@ -79,7 +79,7 @@ describe('MapBoard', () => {
       expect(board.find('[data-place="well"] circle').attributes('stroke-dasharray')).toBeUndefined()
       await board.find('[data-place="well"]').trigger('click')
       expect(board.emitted('move')).toBeUndefined()
-      expect(board.find('[data-test="move-badge"]').text()).toBe('👣 0')
+      expect(board.find('[data-test="move-badge"]').text()).toBe('0')
     }
   })
 
@@ -359,7 +359,7 @@ describe('MapBoard', () => {
     const board = mountBoard({ game: night, movesLeft: 0 })
     await board.find('[data-token="bob"]').trigger('mouseenter')
     const kill = board.find('[data-test="token-assassinate"]')
-    expect(kill.text()).toBe('🗡️ Assassiner')
+    expect(kill.text()).toBe('Assassiner')
     await kill.trigger('click')
     expect(board.find('[data-test="token-assassinate"]').text()).toBe('Confirmer ?')
     await board.find('[data-test="token-assassinate"]').trigger('click')

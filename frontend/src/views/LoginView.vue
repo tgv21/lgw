@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import VillageScene from '../components/VillageScene.vue'
 import { loginAsDev, loginWithDiscord, session } from '../auth/session'
 
 const route = useRoute()
@@ -25,15 +24,11 @@ async function onDevLogin() {
 </script>
 
 <template>
-  <!-- The village at night fills the screen; what one reads and does is on the left, away from the moon. -->
-  <section class="relative isolate sm:pt-[6vh]">
-    <VillageScene class="fixed inset-x-0 bottom-0 -z-10 h-[62vh] w-full sm:h-full" />
-    <h1 class="font-display text-6xl leading-[0.85] font-medium text-ink sm:text-8xl">Loup<br />Garou<br />World</h1>
-    <p class="mt-5 max-w-sm text-base text-ink">
-      La nuit tombe sur le village. Rejoins une partie, déplace-toi sur la carte, et méfie-toi de tes voisins.
-    </p>
+  <section class="mx-auto max-w-sm pt-[12vh]">
+    <h1 class="font-display text-5xl leading-none font-medium">Loup Garou World</h1>
+    <p class="mt-3 text-base text-ink-soft">Connecte-toi pour rejoindre une partie.</p>
 
-    <div class="card mt-8 max-w-sm space-y-6">
+    <div class="card mt-8 space-y-6">
       <button v-if="session.options.discord" class="btn w-full bg-[#5865F2] py-3 text-white hover:bg-[#4752c4]" @click="loginWithDiscord">
         <svg viewBox="0 0 24 24" class="h-5 w-5 fill-current" aria-hidden="true">
           <path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.5C.6 9.1-.3 13.6.1 18a19.9 19.9 0 0 0 6 3l1.3-2a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.1-.8-9.6-3.6-13.6ZM8 15.3c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z" />

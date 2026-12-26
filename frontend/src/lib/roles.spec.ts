@@ -221,7 +221,7 @@ describe('corpses, resurrection and solo win in the log', () => {
   it('tells an assassination', () => {
     const line = describeLogEntry(g, { at: '', type: 'PLAYER_DIED', phase: 'NIGHT', day: 2, playerId: 'dan', cause: 'ASSASSIN', role: 'villager' })
     expect(line.title).toBe('Dan a été assassiné')
-    expect(line.icon).toBe('🗡️')
+    expect(line.icon).toBe('dagger')
   })
 
   it('tells a resurrection, secret, to the revived player and the witch', () => {

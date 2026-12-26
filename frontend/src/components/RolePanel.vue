@@ -10,6 +10,7 @@
 // of the viewer (on the map). A spectator is told so.
 import { computed, ref, watch } from 'vue'
 import type { Game, GameRole } from '../api/types'
+import Icon from './Icon.vue'
 import SideEmblem from './SideEmblem.vue'
 import RoleAutocomplete from './RoleAutocomplete.vue'
 import {
@@ -395,7 +396,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
   <div class="space-y-5">
     <!-- The dead hunter's last shot: first, it cannot wait. -->
     <section v-if="shot" class="space-y-2 rounded-md border-2 border-accent p-3" data-test="shoot-panel">
-      <h2 class="font-display text-2xl font-medium text-accent">🏹 Il te reste une balle !</h2>
+      <h2 class="font-display text-2xl font-medium text-accent"><Icon name="bow" /> Il te reste une balle !</h2>
       <p class="text-sm text-ink">
         Tu es mort, mais tu peux encore abattre un joueur, où qu'il soit.
         <span v-if="shotLeft" class="font-bold text-accent tabular-nums" data-test="shot-left">Encore {{ shotLeft }}.</span>
@@ -406,7 +407,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
           <option v-for="p in shootTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
         <button type="submit" class="px-3 py-1.5 text-sm" :class="confirming === 'shoot' ? 'btn-danger' : 'btn-primary'" :disabled="busy || !shootChoice">
-          {{ confirming === 'shoot' ? 'Confirmer ?' : '🏹 Tirer' }}
+          <template v-if="confirming === 'shoot'">Confirmer ?</template><template v-else><Icon name="bow" /> Tirer</template>
         </button>
       </form>
       <p class="text-xs text-ink-soft">Ton tir sera annoncé à tout le village, avec le rôle de ta cible.</p>
@@ -424,13 +425,13 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
           </p>
           <p v-if="pack.length" class="mt-1 text-sm text-wolf" data-test="pack">Camp des loups : {{ pack.join(', ') }}</p>
           <p v-if="couple?.partnerId" class="mt-1 text-sm text-couple" data-test="lover">
-            💘 Amoureux de {{ nameOf(couple.partnerId) }}<template v-if="couple.broken"> (couple brisé)</template>
+            <Icon name="heart" /> Amoureux de {{ nameOf(couple.partnerId) }}<template v-if="couple.broken"> (couple brisé)</template>
           </p>
           <p v-else-if="couple" class="mt-1 text-sm text-couple" data-test="couple-member">
-            💘 Couple de {{ lovers(couple.lovers) }}<template v-if="couple.broken"> (brisé)</template>
+            <Icon name="heart" /> Couple de {{ lovers(couple.lovers) }}<template v-if="couple.broken"> (brisé)</template>
           </p>
           <p v-if="secrets.infected != null" class="mt-1 text-sm text-wolf" data-test="infected">
-            🦠 Infecté nuit {{ secrets.infected }} : tu marques avec la meute<template v-if="me.team === 'COUPLE'">, mais tu ne gagnes qu'avec ton couple</template>.
+            <Icon name="drop" /> Infecté nuit {{ secrets.infected }} : tu marques avec la meute<template v-if="me.team === 'COUPLE'">, mais tu ne gagnes qu'avec ton couple</template>.
           </p>
         </div>
         <!-- Picture of the role: the emblem of its side for now. -->
@@ -461,7 +462,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 
     <!-- Marks of the pack -->
     <section v-if="seesMarks" class="action" data-test="marks-panel">
-      <h2 class="font-bold">🐺 Marquer, nuit {{ game.day }}</h2>
+      <h2 class="font-bold"><Icon name="wolf" /> Marquer, nuit {{ game.day }}</h2>
       <ul v-if="markList.length" class="space-y-0.5 text-sm" data-test="marks">
         <li v-for="entry in markList" :key="entry.id">
           <span class="text-wolf">{{ entry.name }}</span>
@@ -475,7 +476,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 
     <!-- Seers -->
     <section v-if="alive && has(SEE)" class="action" data-test="see-panel">
-      <h2 class="font-bold">🔮 Sonder, jour {{ game.day }}</h2>
+      <h2 class="font-bold"><Icon name="eye" /> Sonder, jour {{ game.day }}</h2>
       <p v-if="sightToday" class="text-sm text-dusk" data-test="sight-today">
         {{ nameOf(sightToday.playerId) }} : <span :class="roleColor(sightToday.role)">{{ roleLabel(sightToday.role) }}</span>
       </p>
@@ -485,7 +486,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
           <option value="" disabled hidden>Choisir un joueur…</option>
           <option v-for="p in seeTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
-        <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !seeChoice">🔮 Sonder</button>
+        <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !seeChoice"><Icon name="eye" /> Sonder</button>
       </form>
       <ul v-if="sights.length" class="space-y-0.5 text-sm" data-test="sights">
         <li v-for="sight in sights" :key="sight.day + sight.playerId" class="text-ink-soft">
@@ -497,7 +498,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 
     <!-- Salvateur -->
     <section v-if="alive && has(PROTECT)" class="action" data-test="protect-panel">
-      <h2 class="font-bold">🛡️ Protéger, {{ night ? 'nuit' : 'jour' }} {{ game.day }}</h2>
+      <h2 class="font-bold"><Icon name="shield" /> Protéger, {{ night ? 'nuit' : 'jour' }} {{ game.day }}</h2>
       <p v-if="protectionToday" class="text-sm text-village" data-test="protection-today">
         {{ protectionToday.playerId === meId ? 'Toi' : nameOf(protectionToday.playerId) }},
         {{ night ? "jusqu'à l'aube" : 'pour la nuit qui vient' }}
@@ -508,7 +509,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
           <option value="" disabled hidden>Choisir un joueur…</option>
           <option v-for="p in protectTargets" :key="p.id" :value="p.id">{{ p.id === meId ? `${p.name} (toi)` : p.name }}</option>
         </select>
-        <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !protectChoice">🛡️ Protéger</button>
+        <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !protectChoice"><Icon name="shield" /> Protéger</button>
       </form>
       <p v-if="!night && protectionYesterday && !protectionToday" class="text-xs text-ink-soft" data-test="protection-yesterday">
         Hier : {{ nameOf(protectionYesterday.playerId) }} (pas deux jours de suite)
@@ -517,7 +518,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 
     <!-- Assassin -->
     <section v-if="alive && has(ASSASSINATE)" class="action" data-test="assassin-panel">
-      <h2 class="font-bold">🗡️ Assassiner{{ night ? `, nuit ${game.day}` : '' }}</h2>
+      <h2 class="font-bold"><Icon name="dagger" /> Assassiner{{ night ? `, nuit ${game.day}` : '' }}</h2>
       <p v-if="killedTonight" class="text-sm text-solo" data-test="killed-tonight">Fait cette nuit. Prochaine fois dans deux nuits.</p>
       <p v-else-if="killedLastNight" class="text-sm text-ink-soft" data-test="killed-last-night">
         Repos {{ night ? 'cette nuit' : 'la nuit qui vient' }} (pas deux nuits de suite).
@@ -529,7 +530,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
           <option v-for="p in assassinateTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
         <button type="submit" class="px-3 py-1.5 text-sm" :class="confirming === 'assassinate' ? 'btn-danger' : 'btn-ghost'" :disabled="busy || !assassinateChoice">
-          {{ confirming === 'assassinate' ? 'Confirmer ?' : '🗡️ Assassiner' }}
+          <template v-if="confirming === 'assassinate'">Confirmer ?</template><template v-else><Icon name="dagger" /> Assassiner</template>
         </button>
       </form>
       <p v-else class="text-sm italic text-ink-soft">Personne d'autre sur ton lieu.</p>
@@ -540,7 +541,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 
     <!-- Witch -->
     <section v-if="alive && has(RESURRECT)" class="action" data-test="witch-panel">
-      <h2 class="font-bold">✨ Ressusciter</h2>
+      <h2 class="font-bold"><Icon name="potion" /> Ressusciter</h2>
       <p v-if="revival" class="text-sm text-solo" data-test="revival">
         Utilisé : {{ nameOf(revival.playerId) }}, jour {{ revival.day }}.
       </p>
@@ -549,22 +550,22 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 
     <!-- Hunter, alive: the marks sensed at dawn -->
     <section v-if="alive && has(SENSE_MARKS)" class="action" data-test="hunter-panel">
-      <h2 class="font-bold">🐾 Flair du chasseur</h2>
+      <h2 class="font-bold"><Icon name="paw" /> Flair du chasseur</h2>
       <ul v-if="sensed.length" class="space-y-0.5 text-sm" data-test="sensed-marks">
         <li v-for="sense in sensed" :key="sense.day" :class="sense.marks ? 'text-wolf' : 'text-ink-soft'">
           Nuit {{ sense.day }} : {{ sense.marks ? `${sense.marks} loup${sense.marks > 1 ? 's' : ''} t'${sense.marks > 1 ? 'ont' : 'a'} marqué` : 'personne ne t\'a marqué' }}
         </li>
       </ul>
       <p v-else class="text-sm text-ink-soft">Tu sauras à l'aube combien de loups t'ont marqué.</p>
-      <p class="text-xs text-ink-soft">🏹 À ta mort, tu pourras tirer une fois.</p>
+      <p class="text-xs text-ink-soft"><Icon name="bow" /> À ta mort, tu pourras tirer une fois.</p>
     </section>
     <section v-else-if="running && !me?.alive && shots.length" class="action text-sm text-ink" data-test="shot-done">
-      🏹 Tu as abattu {{ nameOf(shots[0]!.playerId) }}.
+      <Icon name="bow" /> Tu as abattu {{ nameOf(shots[0]!.playerId) }}.
     </section>
 
     <!-- Bear tamer -->
     <section v-if="alive && has(GROWL)" class="action" data-test="bear-panel">
-      <h2 class="font-bold">🐻 Ton ours</h2>
+      <h2 class="font-bold"><Icon name="bear" /> Ton ours</h2>
       <ul v-if="growls.length" class="space-y-0.5 text-sm" data-test="growls">
         <li v-for="growl in growls" :key="growl.at" :class="growl.count ? 'text-wolf' : 'text-ink-soft'">
           Jour {{ growl.day }}, {{ growl.place }} : {{ growl.count ? `il grogne ${growl.count} fois` : 'calme' }}
@@ -575,7 +576,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 
     <!-- Cupid -->
     <section v-if="running && has(PAIR) && (pairable || pairing)" class="action" data-test="cupid-panel">
-      <h2 class="font-bold">💘 Unir deux amoureux{{ pairable ? ', nuit 1' : '' }}</h2>
+      <h2 class="font-bold"><Icon name="heart" /> Unir deux amoureux{{ pairable ? ', nuit 1' : '' }}</h2>
       <p v-if="pairing" class="text-sm text-couple" data-test="pairing">Tu as uni {{ lovers(pairing.lovers) }}.</p>
       <form v-else class="space-y-2" data-test="pair-form" @submit.prevent="confirmPair">
         <div class="flex gap-2">
@@ -589,7 +590,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
           </select>
         </div>
         <button type="submit" class="w-full px-3 py-1.5 text-sm" :class="confirming === 'pair' ? 'btn-primary' : 'btn-ghost'" :disabled="busy || !pairFirst || !pairSecond">
-          {{ confirming === 'pair' ? 'Confirmer ? (définitif)' : '💘 Unir' }}
+          <template v-if="confirming === 'pair'">Confirmer ? (définitif)</template><template v-else><Icon name="heart" /> Unir</template>
         </button>
         <p class="text-xs text-ink-soft">Seulement cette nuit : passé l'aube, plus de couple possible.</p>
       </form>
@@ -597,7 +598,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 
     <!-- Kira -->
     <section v-if="alive && has(GUESS)" class="action" data-test="kira-panel">
-      <h2 class="font-bold">📓 Deviner un rôle{{ night ? `, nuit ${game.day}` : '' }}</h2>
+      <h2 class="font-bold"><Icon name="book" /> Deviner un rôle{{ night ? `, nuit ${game.day}` : '' }}</h2>
       <p v-if="guessTonight" class="text-sm text-solo" data-test="guess-tonight">
         Cette nuit : {{ nameOf(guessTonight.playerId) }}, {{ roleLabel(guessTonight.role) }}. Verdict à l'aube.
       </p>
@@ -610,7 +611,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
           </select>
           <RoleAutocomplete v-model="guessRole" :roles="guessRoles" placeholder="Tape un rôle…" />
         </div>
-        <button type="submit" class="btn-ghost w-full px-3 py-1.5 text-sm" :disabled="busy || !guessChoice || !guessRole">📓 Écrire ce nom</button>
+        <button type="submit" class="btn-ghost w-full px-3 py-1.5 text-sm" :disabled="busy || !guessChoice || !guessRole"><Icon name="book" /> Écrire ce nom</button>
       </form>
       <ul v-if="guesses.length" class="space-y-0.5 text-sm" data-test="guesses">
         <li v-for="guess in guesses" :key="guess.day + guess.playerId" class="text-ink-soft">
@@ -621,7 +622,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 
     <!-- White werewolf -->
     <section v-if="alive && has(DEVOUR)" class="action" data-test="white-panel">
-      <h2 class="font-bold">🐺 Dévorer seul{{ night ? `, nuit ${game.day}` : '' }}</h2>
+      <h2 class="font-bold"><Icon name="wolf" /> Dévorer seul{{ night ? `, nuit ${game.day}` : '' }}</h2>
       <p v-if="preyTonight" class="text-sm text-ink" data-test="prey-tonight">Proie choisie : elle meurt à l'aube. Prochaine fois dans deux nuits.</p>
       <p v-else-if="preyLastNight" class="text-sm text-ink-soft">Repos {{ night ? 'cette nuit' : 'la nuit qui vient' }} (une nuit sur deux).</p>
       <p v-else-if="!night" class="text-sm text-ink-soft">Possible la nuit venue, sur un joueur de ton lieu.</p>
@@ -631,7 +632,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
           <option v-for="p in devourTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
         <button type="submit" class="px-3 py-1.5 text-sm" :class="confirming === 'devour' ? 'btn-danger' : 'btn-ghost'" :disabled="busy || !devourChoice">
-          {{ confirming === 'devour' ? 'Confirmer ?' : '🐺 Dévorer' }}
+          <template v-if="confirming === 'devour'">Confirmer ?</template><template v-else><Icon name="wolf" /> Dévorer</template>
         </button>
       </form>
       <p v-else class="text-sm italic text-ink-soft">Personne d'autre sur ton lieu.</p>
@@ -642,13 +643,13 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 
     <!-- Infect father -->
     <section v-if="alive && has(INFECT)" class="action" data-test="infect-panel">
-      <h2 class="font-bold">🦠 Infecter</h2>
+      <h2 class="font-bold"><Icon name="drop" /> Infecter</h2>
       <p v-if="secrets.infection != null" class="text-sm text-wolf" data-test="infection-armed">
         {{ night && secrets.infection === game.day ? "Prête : la victime de la meute sera infectée à l'aube." : `Utilisée (nuit ${secrets.infection}).` }}
       </p>
       <template v-else-if="infectable">
         <button class="w-full px-3 py-1.5 text-sm" :class="confirming === 'infect' ? 'btn-danger' : 'btn-ghost'" :disabled="busy" data-test="infect" @click="confirmInfect">
-          {{ confirming === 'infect' ? 'Confirmer ? (une seule fois)' : '🦠 Infecter la victime de cette nuit' }}
+          <template v-if="confirming === 'infect'">Confirmer ? (une seule fois)</template><template v-else><Icon name="drop" /> Infecter la victime de cette nuit</template>
         </button>
         <p class="text-xs text-ink-soft">Au lieu de mourir, elle rejoindra la meute.</p>
       </template>
@@ -657,7 +658,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 
     <!-- Corpses found here -->
     <section v-if="corpsesHere.length" class="action" data-test="corpses-panel">
-      <h2 class="font-bold">💀 Corps sur ton lieu</h2>
+      <h2 class="font-bold"><Icon name="skull" /> Corps sur ton lieu</h2>
       <ul class="space-y-1.5">
         <li v-for="corpse in corpsesHere" :key="corpse.id" class="flex items-center gap-2 text-sm" :data-corpse="corpse.id">
           <span class="min-w-0 flex-1 truncate">{{ corpse.name }}</span>
@@ -669,7 +670,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
             data-test="corpse-report"
             @click="confirmCorpse('report', corpse.id)"
           >
-            {{ confirming === `report:${corpse.id}` ? 'Confirmer ?' : '📢 Signaler' }}
+            <template v-if="confirming === `report:${corpse.id}`">Confirmer ?</template><template v-else><Icon name="bell" /> Signaler</template>
           </button>
           <button
             v-if="corpse.resurrectable"
@@ -679,7 +680,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
             data-test="corpse-resurrect"
             @click="confirmCorpse('resurrect', corpse.id)"
           >
-            {{ confirming === `resurrect:${corpse.id}` ? 'Confirmer ?' : '✨ Ressusciter' }}
+            <template v-if="confirming === `resurrect:${corpse.id}`">Confirmer ?</template><template v-else><Icon name="potion" /> Ressusciter</template>
           </button>
         </li>
       </ul>

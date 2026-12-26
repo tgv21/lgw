@@ -104,29 +104,117 @@
   --print-window: #34566c;
 }
 
-/* Daybreak and nightfall: the colors of the whole page slide together, once per phase. */
+/* The same day, for the players who find it too bright ("Jour tamisé", useDimDay): a covered sky, not the night. */
+:root[data-phase="day"][data-day="dim"] {
+  color-scheme: dark;
+  --color-ground: #24383a;
+  --color-panel: #2f484a;
+  --color-raised: #3a5759;
+  --color-line: #64888a;
+  --color-ink: #f3f6ee;
+  --color-ink-soft: #cddad4;
+  --color-accent: #f9da7c;
+  --color-village: #aee6b4;
+  --color-wolf: #ffb9b0;
+  --color-solo: #dccdff;
+  --color-couple: #ffc0d8;
+  --color-dusk: #bfd6ff;
+  --map-land: #5c7c55;
+  --map-clearing: #a9a878;
+  --map-road: #948f66;
+  --map-rim: #3d5a3c;
+  --map-go: #ffe28a;
+  --map-text: #f8faf0;
+  --map-outline: #24383a;
+  --map-fir: #2a5641;
+  --map-fir-cut: #44785a;
+  --sky-high: #41748c;
+  --sky-low: #93b3b3;
+  --print-roof: #a8382f;
+  --print-wall: #dcdccb;
+  --print-straw: #cfa53a;
+}
+
+/*
+ * Daybreak and nightfall: every color of the page fades together, over `--fade`. The texts turn faster, halfway: going
+ * from light to dark along with what they are written on, they would be unreadable on the way. An unregistered variable
+ * cannot fade (it would jump): a new color of the two printings goes here too.
+ */
 @property --color-ground { syntax: "<color>"; inherits: true; initial-value: #0e2236; }
 @property --color-panel { syntax: "<color>"; inherits: true; initial-value: #15304a; }
 @property --color-raised { syntax: "<color>"; inherits: true; initial-value: #1f4160; }
+@property --color-line { syntax: "<color>"; inherits: true; initial-value: #38607f; }
 @property --color-ink { syntax: "<color>"; inherits: true; initial-value: #eef4f4; }
+@property --color-ink-soft { syntax: "<color>"; inherits: true; initial-value: #b4c8d4; }
+@property --color-accent { syntax: "<color>"; inherits: true; initial-value: #f6ce5b; }
+@property --color-village { syntax: "<color>"; inherits: true; initial-value: #93d6a4; }
+@property --color-wolf { syntax: "<color>"; inherits: true; initial-value: #ff9d92; }
+@property --color-solo { syntax: "<color>"; inherits: true; initial-value: #cfbaff; }
+@property --color-couple { syntax: "<color>"; inherits: true; initial-value: #ffafcd; }
+@property --color-dusk { syntax: "<color>"; inherits: true; initial-value: #a9c7ff; }
 @property --map-land { syntax: "<color>"; inherits: true; initial-value: #17394a; }
 @property --map-clearing { syntax: "<color>"; inherits: true; initial-value: #28546a; }
 @property --map-road { syntax: "<color>"; inherits: true; initial-value: #3b6a7c; }
+@property --map-rim { syntax: "<color>"; inherits: true; initial-value: #5b8b9c; }
+@property --map-go { syntax: "<color>"; inherits: true; initial-value: #f6ce5b; }
+@property --map-halo { syntax: "<color>"; inherits: true; initial-value: rgb(246 206 91 / 0.55); }
+@property --map-text { syntax: "<color>"; inherits: true; initial-value: #eef4f4; }
+@property --map-outline { syntax: "<color>"; inherits: true; initial-value: #0e2236; }
 @property --map-fir { syntax: "<color>"; inherits: true; initial-value: #0f2b3b; }
+@property --map-fir-cut { syntax: "<color>"; inherits: true; initial-value: #24505f; }
 @property --sky-high { syntax: "<color>"; inherits: true; initial-value: #0b1b2c; }
 @property --sky-low { syntax: "<color>"; inherits: true; initial-value: #28506f; }
+@property --print-dark { syntax: "<color>"; inherits: true; initial-value: #0c1d2e; }
+@property --print-roof { syntax: "<color>"; inherits: true; initial-value: #a63f3f; }
+@property --print-wall { syntax: "<color>"; inherits: true; initial-value: #a9bfc4; }
+@property --print-straw { syntax: "<color>"; inherits: true; initial-value: #c9a548; }
+@property --print-leaf { syntax: "<color>"; inherits: true; initial-value: #3f8069; }
+@property --print-water { syntax: "<color>"; inherits: true; initial-value: #7fb4dc; }
+@property --print-window { syntax: "<color>"; inherits: true; initial-value: #ffd968; }
 
+:root {
+  --fade: 2.4s;
+}
 @media (prefers-reduced-motion: no-preference) {
   :root {
-    transition-property: --color-ground, --color-panel, --color-raised, --color-ink, --map-land, --map-clearing, --map-road, --map-fir,
-      --sky-high, --sky-low;
-    transition-duration: 900ms;
-    transition-timing-function: ease-in-out;
+    transition:
+      --color-ground var(--fade) ease-in-out,
+      --color-panel var(--fade) ease-in-out,
+      --color-raised var(--fade) ease-in-out,
+      --color-line var(--fade) ease-in-out,
+      --map-land var(--fade) ease-in-out,
+      --map-clearing var(--fade) ease-in-out,
+      --map-road var(--fade) ease-in-out,
+      --map-rim var(--fade) ease-in-out,
+      --map-go var(--fade) ease-in-out,
+      --map-halo var(--fade) ease-in-out,
+      --map-fir var(--fade) ease-in-out,
+      --map-fir-cut var(--fade) ease-in-out,
+      --sky-high var(--fade) ease-in-out,
+      --sky-low var(--fade) ease-in-out,
+      --print-dark var(--fade) ease-in-out,
+      --print-roof var(--fade) ease-in-out,
+      --print-wall var(--fade) ease-in-out,
+      --print-straw var(--fade) ease-in-out,
+      --print-leaf var(--fade) ease-in-out,
+      --print-water var(--fade) ease-in-out,
+      --print-window var(--fade) ease-in-out,
+      --color-ink calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+      --color-ink-soft calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+      --color-accent calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+      --color-village calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+      --color-wolf calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+      --color-solo calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+      --color-couple calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+      --color-dusk calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+      --map-text calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear,
+      --map-outline calc(var(--fade) * 0.2) calc(var(--fade) * 0.4) linear;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
+  /* But the course of the sun and the moon, too slow to be seen moving: it tells the time. */
+  *:not(.course),
   ::before,
   ::after {
     animation: none !important;
@@ -173,6 +261,11 @@
 @utility btn {
   @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-bold whitespace-nowrap
     disabled:cursor-not-allowed disabled:opacity-45;
+  /* A button disabled while a request goes only fades if it lasts: most answers come before, and it would blink. */
+  transition: opacity 150ms;
+  &:disabled {
+    transition-delay: 250ms;
+  }
 }
 @utility btn-primary {
   @apply btn bg-glow text-on-glow not-disabled:hover:brightness-110;

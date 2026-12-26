@@ -143,6 +143,49 @@ describe('LobbyView', () => {
     expect(view.find('[data-role="villager"]').text()).toBe('2')
   })
 
+  it('shows the choices at once, and saves one at a time, the last one at the end', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby({ customRoles: true }))
+    const answers: ((value: Lobby) => void)[] = []
+    vi.mocked(api.updateLobby).mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+    const { view } = await mountAs('alice')
+    const more = view.find('button[aria-label="Un Simple Villageois de plus"]')
+    const count = () => view.find('[data-role="villager"]').text()
+
+    await more.trigger('click')
+    expect(count()).toBe('2') // before any answer
+    expect(more.attributes('disabled')).toBeUndefined()
+    await more.trigger('click')
+    await more.trigger('click')
+    expect(count()).toBe('4')
+    expect(api.updateLobby).toHaveBeenCalledTimes(1)
+
+    answers[0]!(lobby({ customRoles: true, roles: { villager: 2, werewolf: 1 } }))
+    await flushPromises()
+    expect(count()).toBe('4') // the older answer does not show
+    expect(api.updateLobby).toHaveBeenCalledTimes(2)
+    expect(api.updateLobby).toHaveBeenLastCalledWith('l1', expect.objectContaining({ roles: { villager: 4, werewolf: 1 } }))
+
+    answers[1]!(lobby({ customRoles: true, roles: { villager: 4, werewolf: 1 } }))
+    await flushPromises()
+    expect(count()).toBe('4')
+    expect(api.updateLobby).toHaveBeenCalledTimes(2)
+  })
+
+  it('goes back to the saved settings when the backend refuses, and does not start with others', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby({ customRoles: true }))
+    let refuse: (error: Error) => void = () => {}
+    vi.mocked(api.updateLobby).mockImplementation(() => new Promise((_, reject) => (refuse = reject)))
+    const { view } = await mountAs('alice')
+
+    await view.find('button[aria-label="Un Simple Villageois de plus"]').trigger('click')
+    await view.findAll('button').find((b) => b.text() === 'Lancer la partie')!.trigger('click')
+    refuse(new ApiError(409, 'Conflict', 'no'))
+    await flushPromises()
+
+    expect(view.find('[data-role="villager"]').text()).toBe('1')
+    expect(api.startLobby).not.toHaveBeenCalled()
+  })
+
   it('lets the host choose the length of a day and of a night', async () => {
     vi.mocked(api.lobby).mockResolvedValue(lobby())
     vi.mocked(api.updateLobby).mockResolvedValue(lobby({ phaseDurationSeconds: 90 }))

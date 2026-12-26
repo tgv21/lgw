@@ -7,6 +7,7 @@ import { api } from '../api/lgw'
 import type { Game, GameMap, GameRole } from '../api/types'
 import { session } from '../auth/session'
 import { useLive } from '../composables/useLive'
+import { dimDay, toggleDimDay } from '../composables/useDimDay'
 import { toast, toastError } from '../composables/useToast'
 import {
   ASSASSINATE,
@@ -36,6 +37,7 @@ import {
   VOTE,
 } from '../lib/game'
 import { describeLogEntry, popsUp } from '../lib/log'
+import Icon from '../components/Icon.vue'
 import CoupleChat from '../components/CoupleChat.vue'
 import GameLog from '../components/GameLog.vue'
 import PhaseSky from '../components/PhaseSky.vue'
@@ -101,11 +103,6 @@ const night = computed(() => game.value?.phase === 'NIGHT')
 /** Moves the player has left this phase; `null` when the backend does not say. */
 const movesLeft = computed(() => me.value?.movesLeft ?? null)
 const phaseLeft = computed(() => phaseLeftMs(game.value?.phaseEndsAt, now.value))
-/** How much of the phase went by, from 0 to 1 (its middle when nothing says it). */
-const phaseProgress = computed(() => {
-  const length = (game.value?.phaseDurationSeconds ?? 0) * 1000
-  return game.value?.phaseEndsAt && length ? 1 - phaseLeft.value / length : 0.5
-})
 
 // The day breaks on the whole page, not only on the map: see `data-phase` in style.css. Every other page is at night.
 watch(
@@ -186,7 +183,7 @@ const coupleUnread = computed(() =>
 )
 
 const tabs = computed(() => [
-  { id: 'role' as const, label: me.value ? 'Rôle' : 'Spectateur', badge: shot.value ? '🏹' : (null as string | null) },
+  { id: 'role' as const, label: me.value ? 'Rôle' : 'Spectateur', badge: null as string | null, icon: shot.value ? ('bow' as const) : undefined },
   { id: 'players' as const, label: 'Joueurs', badge: game.value ? `${alive.value}/${game.value.players.length}` : null },
   ...(lover.value ? [{ id: 'couple' as const, label: 'Chat', badge: coupleUnread.value ? String(coupleUnread.value) : null }] : []),
   { id: 'log' as const, label: 'Journal', badge: unread.value ? String(unread.value) : null },
@@ -207,7 +204,7 @@ watch(
     if (previous === undefined || length <= previous || currentTab.value === 'couple') return
     const last = coupleMessages.value[length - 1]
     if (last && last.playerId !== meId.value) {
-      toast(`💘 ${findPlayer(game.value, last.playerId)?.name ?? 'Ton amour'} : ${last.text.length > 80 ? `${last.text.slice(0, 80)}…` : last.text}`)
+      toast(`${findPlayer(game.value, last.playerId)?.name ?? 'Ton amour'} : ${last.text.length > 80 ? `${last.text.slice(0, 80)}…` : last.text}`, 'heart')
     }
   },
 )
@@ -235,7 +232,7 @@ watch(
       for (const entry of (game.value.log ?? []).slice(announced)) {
         if (!popsUp(entry)) continue
         const line = describeLogEntry(game.value, entry, meId.value)
-        toast(`${line.icon} ${line.text}`)
+        toast(line.text, line.icon)
       }
     }
     announced = length
@@ -273,13 +270,13 @@ async function see(target: string) {
   if (await act(() => api.useAbility(props.id, SEE, target))) {
     const sight = todaysSight(game.value, meId.value)
     const name = findPlayer(game.value, target)?.name ?? target
-    toast(sight ? `🔮 ${name} est ${roleLabel(sight.role)}.` : `🔮 Tu as sondé ${name}.`)
+    toast(sight ? `${name} est ${roleLabel(sight.role)}.` : `Tu as sondé ${name}.`, 'eye')
   }
 }
 
 async function protect(target: string) {
   if (await act(() => api.useAbility(props.id, PROTECT, target))) {
-    toast(target === meId.value ? '🛡️ Tu te protèges cette nuit.' : `🛡️ Tu protèges ${findPlayer(game.value, target)?.name ?? target} cette nuit.`)
+    toast(target === meId.value ? 'Tu te protèges cette nuit.' : `Tu protèges ${findPlayer(game.value, target)?.name ?? target} cette nuit.`, 'shield')
   }
 }
 
@@ -299,25 +296,25 @@ async function shoot(target: string) {
 async function pair(first: string, second: string) {
   if (await act(() => api.useAbility(props.id, PAIR, first, { secondTarget: second }))) {
     const name = (id: string) => (id === meId.value ? 'toi' : (findPlayer(game.value, id)?.name ?? id))
-    toast(`💘 ${name(first)} et ${name(second)} sont désormais amoureux.`)
+    toast(`${name(first)} et ${name(second)} sont désormais amoureux.`, 'heart')
   }
 }
 
 async function guess(target: string, role: string) {
   if (await act(() => api.useAbility(props.id, GUESS, target, { role }))) {
-    toast(`📓 ${findPlayer(game.value, target)?.name ?? target} : ${roleLabel(role)}. Verdict à l'aube.`)
+    toast(`${findPlayer(game.value, target)?.name ?? target} : ${roleLabel(role)}. Verdict à l'aube.`, 'book')
   }
 }
 
 async function devour(target: string) {
   if (await act(() => api.useAbility(props.id, DEVOUR, target))) {
-    toast(`🐺 ${findPlayer(game.value, target)?.name ?? target} mourra à l'aube.`)
+    toast(`${findPlayer(game.value, target)?.name ?? target} mourra à l'aube.`, 'wolf')
   }
 }
 
 async function infect() {
   if (await act(() => api.useAbility(props.id, INFECT))) {
-    toast("🦠 La victime de la meute sera infectée à l'aube.")
+    toast("La victime de la meute sera infectée à l'aube.", 'drop')
   }
 }
 
@@ -358,7 +355,7 @@ async function vote(target: string) {
       <p class="mt-2 text-ink">
         <template v-if="!game.winningTeam">Les derniers joueurs sont morts en même temps.</template>
         <template v-else>
-          {{ iWon ? 'Victoire ! 🌕' : me ? 'Défaite…' : '' }}
+          {{ iWon ? 'Victoire !' : me ? 'Défaite…' : '' }}
           Gagnants : {{ winnerNames }}
         </template>
       </p>
@@ -376,7 +373,7 @@ async function vote(target: string) {
       data-test="shoot-banner"
       @click="tab = 'role'"
     >
-      <span class="text-3xl" aria-hidden="true">🏹</span>
+      <Icon name="bow" class="text-4xl text-accent" />
       <span class="min-w-0 flex-1">
         <span class="block font-display text-2xl font-medium text-accent">Tu es mort, mais il te reste une balle</span>
         <span class="block text-sm text-ink">
@@ -389,15 +386,28 @@ async function vote(target: string) {
     <div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-6">
       <!-- The map -->
       <section class="card h-fit overflow-clip p-0" :data-phase="game.phase">
-        <PhaseSky :phase="game.phase" :progress="phaseProgress" />
+        <PhaseSky :phase="game.phase" :ends-at="running ? game.phaseEndsAt : null" :duration-ms="game.phaseDurationSeconds * 1000" />
         <!-- Fixed height, never wrapping: the map below must not move when the texts change. -->
         <div class="px-4 py-2.5 sm:px-5">
-          <div class="flex h-9 items-baseline justify-between gap-3 whitespace-nowrap">
+          <div class="flex h-9 items-center justify-between gap-3 whitespace-nowrap">
             <p v-if="running" class="flex min-w-0 items-baseline gap-3" data-test="phase">
               <span class="font-display text-3xl leading-none font-medium">{{ phaseLabel(game.phase, game.day) }}</span>
               <span v-if="game.phaseEndsAt" class="truncate text-ink-soft">{{ night ? 'aube' : 'crépuscule' }} dans <span class="font-bold text-ink tabular-nums">{{ formatCountdown(phaseLeft) }}</span></span>
             </p>
-            <h1 class="truncate text-sm text-ink-soft" :class="running && 'max-sm:sr-only'">Carte <span class="font-bold">{{ game.map }}</span>, {{ alive }} vivant{{ alive > 1 ? 's' : '' }}</h1>
+            <div class="flex min-w-0 items-center gap-3">
+              <h1 class="truncate text-sm text-ink-soft" :class="running && 'max-sm:sr-only'">Carte <span class="font-bold">{{ game.map }}</span>, {{ alive }} vivant{{ alive > 1 ? 's' : '' }}</h1>
+              <button
+                type="button"
+                class="px-2.5 py-1.5 text-xs"
+                :class="dimDay ? 'btn-primary' : 'btn-ghost'"
+                :aria-pressed="dimDay"
+                title="Rend les jours moins lumineux"
+                data-test="dim-day"
+                @click="toggleDimDay"
+              >
+                <Icon name="sun" /> Jour tamisé
+              </button>
+            </div>
           </div>
           <p v-if="running && me?.alive" class="line-clamp-2 h-[2.8rem] text-sm sm:h-[1.4rem] sm:truncate" data-test="move-hint">
             <span v-if="movesLeft === 0" class="text-accent">Plus de déplacement avant {{ night ? "l'aube" : 'la nuit' }}. Choisis un joueur pour agir.</span>
@@ -448,6 +458,7 @@ async function vote(target: string) {
               @click="tab = t.id"
             >
               {{ t.label }}
+              <Icon v-if="'icon' in t && t.icon" :name="t.icon" class="text-accent" data-test="tab-icon" />
               <span
                 v-if="t.badge"
                 class="rounded-full px-1.5 text-xs"

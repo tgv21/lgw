@@ -7,12 +7,33 @@ import { session } from '../auth/session'
 import { useLive } from '../composables/useLive'
 import { toast, toastError } from '../composables/useToast'
 import { describePlayerCounts, FIRST_VOTE_DAY, groupRolesByTeam, MIN_PHASE_DURATION_SECONDS, roleLabel, ROLES, teamColor } from '../lib/game'
+import Icon from '../components/Icon.vue'
 import PlayerToken from '../components/PlayerToken.vue'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
 
-const lobby = ref<Lobby | null>(null)
+/** The lobby as the backend last sent it. */
+const saved = ref<Lobby | null>(null)
+/** The settings the host just chose, until the backend has saved them. */
+const pending = ref<LobbySettings | null>(null)
+/**
+ * The lobby shown: the choices of the host at once, over the last state of the backend. Nothing waits for the answer
+ * nor is disabled meanwhile, so nothing blinks.
+ */
+const lobby = computed<Lobby | null>(() => {
+  const base = saved.value
+  const chosen = pending.value
+  if (!base || !chosen) return base
+  return {
+    ...base,
+    map: chosen.map,
+    roles: chosen.roles ?? base.roles,
+    customRoles: chosen.roles !== null,
+    phaseDurationSeconds: chosen.phaseDurationSeconds ?? base.phaseDurationSeconds,
+    compositionVisible: chosen.compositionVisible ?? base.compositionVisible,
+  }
+})
 const maps = ref<MapSummary[]>([])
 const roles = ref<GameRole[]>([])
 const busy = ref(false)
@@ -20,7 +41,7 @@ const busy = ref(false)
 const { error } = useLive<Lobby>({
   path: () => api.lobbyEvents(props.id),
   load: () => api.lobby(props.id),
-  onData: (data) => (lobby.value = data),
+  onData: (data) => (saved.value = data),
 })
 
 onMounted(async () => {
@@ -52,7 +73,7 @@ async function run(action: () => Promise<Lobby | null>, message?: string): Promi
   busy.value = true
   try {
     const result = await action()
-    if (result) lobby.value = result
+    if (result) saved.value = result
     if (message) toast(message)
     return result
   } catch (e) {
@@ -63,7 +84,10 @@ async function run(action: () => Promise<Lobby | null>, message?: string): Promi
 }
 
 const join = () => run(() => api.joinLobby(props.id), 'Tu as rejoint le salon.')
-const start = () => run(() => api.startLobby(props.id))
+/** Starts with the settings shown: once they are saved, and not if the backend refused them. */
+async function start() {
+  if (await saving) await run(() => api.startLobby(props.id))
+}
 
 /** Set once the player left with the button: leaving the page then needs no second request. */
 let left = false
@@ -124,20 +148,36 @@ async function update(changes: Partial<LobbySettings>) {
     compositionVisible: current.compositionVisible,
     ...changes,
   }
-  busy.value = true
-  try {
-    lobby.value = await api.updateLobby(props.id, settings)
-  } catch (e) {
-    const fields = (e as { fields?: Record<string, string> } | null)?.fields
-    if (fields?.phaseDurationSeconds && 'phaseDurationSeconds' in changes) {
-      // Refused by the server all the same: the field goes back to the saved duration, said plainly.
-      refusePhaseDuration(changes.phaseDurationSeconds ?? null)
-    } else {
-      toastError(e)
+  // A save already on its way sends these too, once answered: one request at a time, and only the last choices.
+  const onItsWay = pending.value !== null
+  pending.value = settings
+  if (!onItsWay) saving = save()
+  await saving
+}
+
+/** The save on its way; whether the backend accepted the settings. */
+let saving: Promise<boolean> = Promise.resolve(true)
+
+async function save(): Promise<boolean> {
+  while (pending.value) {
+    const sent = pending.value
+    try {
+      saved.value = await api.updateLobby(props.id, sent)
+      if (pending.value === sent) pending.value = null
+    } catch (e) {
+      // Back to what the backend has.
+      pending.value = null
+      const fields = (e as { fields?: Record<string, string> } | null)?.fields
+      if (fields?.phaseDurationSeconds && sent.phaseDurationSeconds !== null) {
+        // Refused by the server all the same: the field goes back to the saved duration, said plainly.
+        refusePhaseDuration(sent.phaseDurationSeconds)
+      } else {
+        toastError(e)
+      }
+      return false
     }
-  } finally {
-    busy.value = false
   }
+  return true
 }
 
 const changeMap = (map: string) => update({ map })
@@ -251,7 +291,7 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
           <li v-for="m in lobby.members" :key="m.id" class="flex items-center gap-3 border-b border-line py-2.5">
             <PlayerToken :id="m.id" :name="m.name" :avatar-url="m.avatarUrl" />
             <span class="flex-1 truncate font-bold">{{ m.name }}</span>
-            <span v-if="m.id === lobby.hostId" class="text-xs text-accent" title="Hôte du salon">👑 hôte</span>
+            <span v-if="m.id === lobby.hostId" class="text-xs text-accent" title="Hôte du salon"><Icon name="crown" /> hôte</span>
             <span v-if="m.id === me" class="text-xs text-ink-soft">toi</span>
             <button
               v-if="isHost && waiting && m.id !== me"
@@ -263,7 +303,7 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
               @click="handOver(m.id)"
               @blur="handingOver = null"
             >
-              {{ handingOver === m.id ? 'Confirmer ?' : '👑 Donner' }}
+              <template v-if="handingOver === m.id">Confirmer ?</template><template v-else><Icon name="crown" /> Donner</template>
             </button>
           </li>
         </ul>
@@ -281,9 +321,9 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
             <div class="grid gap-x-8" :class="group.roles.length > 6 && 'sm:grid-cols-2'">
               <div v-for="role in group.roles" :key="role" class="flex items-center gap-1.5 border-b border-line py-1.5">
                 <span :class="lobby.roles[role] ? 'font-bold text-ink' : 'text-ink-soft'" class="min-w-0 flex-1 text-sm">{{ roleLabel(role, true) }}</span>
-                <button v-if="isHost && waiting && lobby.customRoles" class="btn-ghost size-8 p-0" :disabled="busy" :aria-label="`Un ${roleLabel(role)} de moins`" @click="changeRole(role, -1)">−</button>
+                <button v-if="isHost && waiting && lobby.customRoles" class="btn-ghost size-8 p-0" :aria-label="`Un ${roleLabel(role)} de moins`" @click="changeRole(role, -1)">−</button>
                 <span class="w-7 text-center text-lg font-bold tabular-nums" :class="!lobby.roles[role] && 'text-ink-soft'" :data-role="role">{{ lobby.roles[role] ?? 0 }}</span>
-                <button v-if="isHost && waiting && lobby.customRoles" class="btn-ghost size-8 p-0" :disabled="busy" :aria-label="`Un ${roleLabel(role)} de plus`" @click="changeRole(role, 1)">+</button>
+                <button v-if="isHost && waiting && lobby.customRoles" class="btn-ghost size-8 p-0" :aria-label="`Un ${roleLabel(role)} de plus`" @click="changeRole(role, 1)">+</button>
               </div>
             </div>
           </section>
@@ -308,21 +348,21 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
         <h2 class="heading">Réglages</h2>
         <div>
           <label class="label" for="lobby-map">Carte</label>
-          <select id="lobby-map" class="input" :value="lobby.map" :disabled="busy" @change="changeMap(($event.target as HTMLSelectElement).value)">
+          <select id="lobby-map" class="input" :value="lobby.map" @change="changeMap(($event.target as HTMLSelectElement).value)">
             <option v-for="m in maps" :key="m.name" :value="m.name">{{ m.name }} ({{ describePlayerCounts(m.playerCounts) }})</option>
           </select>
         </div>
         <label class="flex items-center gap-2 text-sm">
-          <input type="checkbox" class="h-4 w-4 accent-glow" :checked="lobby.customRoles" :disabled="busy" @change="setCustomRoles(($event.target as HTMLInputElement).checked)" />
+          <input type="checkbox" class="h-4 w-4 accent-glow" :checked="lobby.customRoles" @change="setCustomRoles(($event.target as HTMLInputElement).checked)" />
           Choisir les rôles moi-même
         </label>
         <label class="flex items-center gap-2 text-sm">
-          <input id="lobby-composition" type="checkbox" class="h-4 w-4 accent-glow" :checked="!lobby.compositionVisible" :disabled="busy" @change="update({ compositionVisible: !($event.target as HTMLInputElement).checked })" />
+          <input id="lobby-composition" type="checkbox" class="h-4 w-4 accent-glow" :checked="!lobby.compositionVisible" @change="update({ compositionVisible: !($event.target as HTMLInputElement).checked })" />
           Cacher la composition
         </label>
         <div>
           <label class="label" for="lobby-phase">Durée d'un jour et d'une nuit, en secondes</label>
-          <input id="lobby-phase" type="number" :min="MIN_PHASE_DURATION_SECONDS" step="1" class="input" v-model="phaseDraft" :disabled="busy" @focus="editingPhase = true" @input="editingPhase = true" @blur="editingPhase = false" @change="commitPhaseDuration" />
+          <input id="lobby-phase" type="number" :min="MIN_PHASE_DURATION_SECONDS" step="1" class="input" v-model="phaseDraft" @focus="editingPhase = true" @input="editingPhase = true" @blur="editingPhase = false" @change="commitPhaseDuration" />
           <p v-if="!phaseNotice" class="mt-1 text-xs text-ink-soft">Au moins {{ MIN_PHASE_DURATION_SECONDS }} secondes.</p>
           <p v-if="phaseNotice" class="mt-1 text-xs text-accent" role="status" data-test="phase-notice">{{ phaseNotice }}</p>
         </div>
