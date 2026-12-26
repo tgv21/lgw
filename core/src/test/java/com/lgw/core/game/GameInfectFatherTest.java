@@ -9,6 +9,7 @@ import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.UseAbilityEvent;
 import com.lgw.core.role.Ability;
+import com.lgw.core.role.AbilityPackage;
 import com.lgw.core.role.Role;
 import com.lgw.core.role.StandardRoles;
 import com.lgw.core.testsupport.MutableClock;
@@ -88,6 +89,7 @@ class GameInfectFatherTest {
         Player infected = game.player(V1).orElseThrow();
         assertTrue(infected.isAlive());
         assertEquals(Team.WEREWOLF, infected.team());
+        assertTrue(infected.is(AbilityPackage.WEREWOLF));
         assertEquals(StandardRoles.VILLAGER, infected.role(), "the role does not change");
     }
 

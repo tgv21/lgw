@@ -3,11 +3,13 @@ package com.lgw.core.game.ability;
 import com.lgw.core.domain.GameTime;
 import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
+import com.lgw.core.domain.Team;
 import com.lgw.core.game.Player;
 import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.role.Ability;
+import com.lgw.core.role.AbilityPackage;
 import com.lgw.core.role.StandardRoles;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -167,11 +169,17 @@ class NewRoleAbilitiesTest {
         context.add(new Player(P3, StandardRoles.WEREWOLF), "c");
         context.add(new Player(PlayerId.of("p4"), StandardRoles.WHITE_WEREWOLF), "a");
         Player turned = context.add(new Player(PlayerId.of("p5"), StandardRoles.VILLAGER), "a");
-        StandardRoles.WEREWOLF_ABILITIES.forEach(turned::gain);
+        turned.gain(AbilityPackage.WEREWOLF);
+        Player traitor = context.add(new Player(PlayerId.of("p6"), StandardRoles.VILLAGER), "a");
+        traitor.changeTeam(Team.WEREWOLF);
 
         assertEquals(List.of(new GameUpdate.BearGrowled(P1, "a", 3)),
                 passive(Ability.GROWL).afterPhaseStarted(tamer, Phase.DAY, context));
         assertEquals(List.of(), passive(Ability.GROWL).afterPhaseStarted(tamer, Phase.NIGHT, context));
+
+        tamer.gain(AbilityPackage.WEREWOLF);
+        assertEquals(List.of(new GameUpdate.BearGrowled(P1, "a", 4)),
+                passive(Ability.GROWL).afterPhaseStarted(tamer, Phase.DAY, context), "the tamer counts too");
     }
 
     @Test

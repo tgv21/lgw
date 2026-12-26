@@ -5,6 +5,7 @@ import com.lgw.core.domain.Team;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * A role a player is given at the start of a game.
@@ -17,9 +18,11 @@ import java.util.Optional;
  * @param baseTeam     team of the player at the start of the game
  * @param defaultSpeed speed of the player at the start of the game: number of moves allowed per phase
  *                     (zero or more)
- * @param abilities    capabilities the role grants, each with its usage limit
+ * @param packages     what a player of the role is (e.g. a werewolf), whatever their team
+ * @param ownAbilities capabilities the role grants on top of its packages, each with its usage limit
  */
-public record Role(String name, Team baseTeam, int defaultSpeed, List<AbilityGrant> abilities) {
+public record Role(String name, Team baseTeam, int defaultSpeed, List<AbilityPackage> packages,
+                   List<AbilityGrant> ownAbilities) {
 
     public Role {
         Objects.requireNonNull(name, "name");
@@ -30,10 +33,29 @@ public record Role(String name, Team baseTeam, int defaultSpeed, List<AbilityGra
         if (defaultSpeed < 0) {
             throw new IllegalArgumentException("role " + name + " has a negative default speed: " + defaultSpeed);
         }
-        abilities = List.copyOf(abilities);
-        if (abilities.stream().map(AbilityGrant::ability).distinct().count() != abilities.size()) {
+        packages = List.copyOf(packages);
+        ownAbilities = List.copyOf(ownAbilities);
+        List<AbilityGrant> all = allAbilities(packages, ownAbilities);
+        if (all.stream().map(AbilityGrant::ability).distinct().count() != all.size()) {
             throw new IllegalArgumentException("role " + name + " lists an ability twice");
         }
+    }
+
+    /** A role without package. */
+    public Role(String name, Team baseTeam, int defaultSpeed, List<AbilityGrant> abilities) {
+        this(name, baseTeam, defaultSpeed, List.of(), abilities);
+    }
+
+    private static List<AbilityGrant> allAbilities(List<AbilityPackage> packages, List<AbilityGrant> ownAbilities) {
+        return Stream.concat(packages.stream().flatMap(granted -> granted.abilities().stream()), ownAbilities.stream())
+                .toList();
+    }
+
+    /**
+     * @return every ability the role grants: those of its packages, then its own ones
+     */
+    public List<AbilityGrant> abilities() {
+        return allAbilities(packages, ownAbilities);
     }
 
     public boolean has(Ability ability) {
@@ -44,6 +66,6 @@ public record Role(String name, Team baseTeam, int defaultSpeed, List<AbilityGra
      * @return how the role grants the ability, empty if it does not
      */
     public Optional<AbilityGrant> grant(Ability ability) {
-        return abilities.stream().filter(grant -> grant.ability() == ability).findFirst();
+        return abilities().stream().filter(grant -> grant.ability() == ability).findFirst();
     }
 }

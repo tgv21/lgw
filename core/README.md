@@ -40,7 +40,8 @@ com.lgw.core
 ├── config/              # GameConfiguration + ConfigurationValidator (legality rules)
 ├── role/                # roles: pure data, no threads, no I/O
 │   ├── Ability          # names + descriptions of what a role may do (active or passive)
-│   ├── Role             # name + base team + default speed + abilities (AbilityGrant: ability + usage limit)
+│   ├── AbilityPackage   # what a player "is" (WEREWOLF): a set of abilities that go together
+│   ├── Role             # name + base team + default speed + packages + own abilities (AbilityGrant: ability + usage limit)
 │   ├── UsageLimit       # how often an ability may be used (polymorphic, see below)
 │   ├── StandardRoles    # villager, werewolf, idiot, seer, chatty_seer, bodyguard, warwick, assassin, witch,
 │   │                    #   bear_tamer, hunter, cupid, kira, infect_father, white_werewolf
@@ -61,6 +62,9 @@ com.lgw.core
 │   ├── RoleAssigner     # random role distribution following the composition
 │   ├── DayVote          # secret ballots of the current day, counted when the day ends
 │   ├── NightMarks       # marks of the werewolves during the current night (MarksReport for GET_MARKS)
+│   ├── NightState       # all that is recorded for the end of the night (marks, protections, infections, dawn kills)
+│   ├── DeathResolver    # a death and what follows (corpse, grief, couple, death abilities), revival
+│   ├── VictoryRules     # sides, end of the game and winners
 │   ├── MovementRules    # movement constants (20 s cooldown)
 │   ├── Corpse           # what a dead player leaves where they died, for one day
 │   ├── GameStart        # roles, teams, starting places, phase
@@ -141,8 +145,8 @@ reads the map files).
 | role          | base team  | speed | abilities                                                                 |
 |---------------|------------|-------|---------------------------------------------------------------------------|
 | `villager`    | `VILLAGER` | 2     | `VOTE`                                                                    |
-| `werewolf`    | `WEREWOLF` | 2     | `MARK`, `VOTE`, `NIGHT_SPEED` (passive)                                   |
-| `warwick`     | `WEREWOLF` | 3     | `MARK`, `SPOT_LONERS`, `VOTE`, `NIGHT_SPEED` (passive)                    |
+| `werewolf`    | `WEREWOLF` | 2     | `WEREWOLF` package, `VOTE`                                                |
+| `warwick`     | `WEREWOLF` | 3     | `WEREWOLF` package, `SPOT_LONERS`, `VOTE`                                 |
 | `seer`        | `VILLAGER` | 2     | `SEE` (1 per phase), `VOTE`                                               |
 | `chatty_seer` | `VILLAGER` | 2     | `SEE` (1 per phase), `VOTE`, `GOSSIP` (passive)                           |
 | `bodyguard`   | `VILLAGER` | 2     | `PROTECT` (1 per phase), `VOTE`                                           |
@@ -153,17 +157,28 @@ reads the map files).
 | `hunter`      | `VILLAGER` | 2     | `SHOOT` (1 per game, once dead), `VOTE`, `SENSE_MARKS` (passive)          |
 | `cupid`       | `VILLAGER` | 2     | `PAIR` (1 per game, first night), `VOTE`                                  |
 | `kira`        | `SOLO`     | 3     | `GUESS` (1 per phase), `VOTE`                                             |
-| `infect_father` | `WEREWOLF` | 2   | `MARK`, `INFECT` (1 per game), `VOTE`, `NIGHT_SPEED` (passive)            |
-| `white_werewolf` | `SOLO`  | 2     | `MARK`, `DEVOUR` (1 per phase, not two days in a row), `VOTE`, `NIGHT_SPEED` (passive) |
+| `infect_father` | `WEREWOLF` | 2   | `WEREWOLF` package, `INFECT` (1 per game), `VOTE`                         |
+| `white_werewolf` | `SOLO`  | 2     | `WEREWOLF` package, `DEVOUR` (1 per phase, not two days in a row), `VOTE` |
 
-Unless stated, an ability is unlimited. Every role votes; every werewolf (and the white werewolf, who
-plays alone but as a werewolf) marks and has `NIGHT_SPEED`.
+Unless stated, an ability is unlimited. Every role votes.
 Voting is an ability like any other, so each role decides whether (and how often) it votes.
 
 A player has a **role** (fixed for the whole game), a **team** (initially the base team of the
 role) and a **speed** (initially the default speed of the role). Team and speed are stored apart
 from the role so that they may change during a game; the winners are computed from the current
 teams.
+
+**Being vs. playing for a team**: these are two different questions, and the vocabulary matters.
+
+- A player **is** a werewolf when they hold the `WEREWOLF` **package** (`player.is(AbilityPackage.WEREWOLF)`),
+  from their role or gained during the game. A package (`AbilityPackage`) is a set of abilities that go
+  together: `WEREWOLF` = `MARK` + `NIGHT_SPEED` (passive).
+- A player is **in the werewolf team** when `player.team()` is `WEREWOLF`: it only says who they win with.
+
+The white werewolf is a werewolf in the `SOLO` team; a werewolf in a couple is a werewolf in the `COUPLE`
+team; an infected player becomes a werewolf **and** joins the werewolf team. A rule about what players are
+(the bear's `GROWL`) must look at the package; a rule about who wins must look at the team. Packages are
+internal to the core: `ROLE_LIST` lists the abilities of a role one by one, those of its packages first.
 
 **Solo team**: `SOLO` is not a real team. Every player of that team plays alone, against everyone
 else, other `SOLO` players included: two assassins are not together. A `SOLO` player wins only if
@@ -233,11 +248,11 @@ only removed if it was given, so a player infected during a night is not slowed 
 `afterUse`, `onVotedOut`, `onNightEnded` and `afterPhaseStarted` only apply to a living player whose
 ability was not revoked.
 
-A player may **gain** abilities their role does not grant: an infected player gains `MARK` and
-`NIGHT_SPEED` (`StandardRoles.WEREWOLF_ABILITIES`). When a player dies holding an ability usable when
+A player may **gain** abilities their role does not grant: an infected player gains the `WEREWOLF`
+package (`MARK` and `NIGHT_SPEED`). When a player dies holding an ability usable when
 dead that they may still use (the hunter's `SHOOT`), they are told (`DEATH_ABILITY_AVAILABLE`).
 
-To add a role, combine existing abilities in `StandardRoles`. To add an ability: a constant in
+To add a role, combine existing packages and abilities in `StandardRoles`. To add an ability: a constant in
 `Ability`, a rule extending the right base class, a line in `AbilityRules`, and a `GameUpdate`
 (+ its protocol message) if it reports something new.
 
@@ -351,7 +366,7 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
 - **Passive abilities**: `SENSE_MARKS` (hunter): when each night ends, before its deaths, the living
   hunter learns how many living werewolves marked them (`MARKS_COUNTED`, **for the hunter only**,
   0 included). `GROWL` (bear tamer): when each day starts (from day 2: day 1 starts with the game),
-  the number of living werewolves (whoever has `MARK`, whatever their team: the white werewolf, a werewolf
+  the number of living werewolves (whoever is a werewolf, whatever their team: the white werewolf, a werewolf
   in a couple, an infected player, even the tamer) on the place of the living bear tamer is announced
   (`BEAR_GROWLED`, **for every player**, with the tamer and the place).
 - **Couple chat** (`SEND_COUPLE_MESSAGE`): only a living lover of an unbroken couple (`player <id> is

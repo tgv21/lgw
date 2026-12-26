@@ -25,6 +25,6 @@ final class AssassinateAbility extends TargetedAbility {
         if (elsewhere.isPresent()) {
             return EventOutcome.rejected(elsewhere.get());
         }
-        return new EventOutcome(true, null, context.kill(assassin.id(), target.id(), DeathCause.ASSASSIN));
+        return EventOutcome.applied(context.kill(assassin.id(), target.id(), DeathCause.ASSASSIN));
     }
 }

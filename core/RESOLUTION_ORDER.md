@@ -4,8 +4,9 @@ This document lists, in order, everything the core resolves on its own: at each 
 a day, end of a night, start of the next phase) and when a player dies. The order of the messages sent
 to the backend is the order of this document.
 
-The order is enforced by `Game` (`advancePhase`, `closeVote`, `closeNight`, `startPhase`, `die`) and
-locked by `GameResolutionOrderTest`: update both with this file.
+The order is enforced by `Game` (`advancePhase`, `closeVote`, `closeNight`, `startPhase`),
+`NightState.close` (the choice of the victims of a night) and `DeathResolver` (`die`), and locked by
+`GameResolutionOrderTest`: update them with this file.
 
 ## How it works
 
@@ -72,8 +73,9 @@ dawn still kills, and two last players may kill each other (draw).
 2. **`onPhaseStarted` hooks** of every player: `NIGHT_SPEED` gives its bonus at nightfall and takes it
    back at daybreak (no message; the new speeds apply at once).
 3. **`afterPhaseStarted` hooks** of every living player (computed now, sent at step 5): at daybreak,
-   `GROWL` counts the werewolves (whoever has `MARK`) on the place of each bear tamer (after the deaths of
-   the night, so a dead werewolf is not counted).
+   `GROWL` counts the werewolves (whoever holds the `WEREWOLF` package, whatever their team; the tamer
+   included) on the place of each bear tamer (after the deaths of the night, so a dead werewolf is not
+   counted).
 4. `PHASE_CHANGED`, then a `CORPSE_REMOVED` for each corpse lying there for one day (the corpses of the
    deaths of the same phase the day before), in order of death.
 5. The announcements of step 3: `BEAR_GROWLED` for each living bear tamer (at daybreak only, from day

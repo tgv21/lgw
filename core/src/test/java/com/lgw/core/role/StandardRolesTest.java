@@ -67,8 +67,8 @@ class StandardRolesTest {
         assertEquals("warwick", StandardRoles.WARWICK.name());
         assertEquals(Team.WEREWOLF, StandardRoles.WARWICK.baseTeam());
         assertEquals(3, StandardRoles.WARWICK.defaultSpeed());
-        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK), AbilityGrant.unlimited(Ability.SPOT_LONERS),
-                AbilityGrant.unlimited(Ability.VOTE), AbilityGrant.passive(Ability.NIGHT_SPEED)),
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK), AbilityGrant.passive(Ability.NIGHT_SPEED),
+                AbilityGrant.unlimited(Ability.SPOT_LONERS), AbilityGrant.unlimited(Ability.VOTE)),
                 StandardRoles.WARWICK.abilities());
     }
 
@@ -141,8 +141,8 @@ class StandardRolesTest {
         assertEquals("infect_father", StandardRoles.INFECT_FATHER.name());
         assertEquals(Team.WEREWOLF, StandardRoles.INFECT_FATHER.baseTeam());
         assertEquals(2, StandardRoles.INFECT_FATHER.defaultSpeed());
-        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK), new AbilityGrant(Ability.INFECT, UsageLimit.perGame(1)),
-                AbilityGrant.unlimited(Ability.VOTE), AbilityGrant.passive(Ability.NIGHT_SPEED)),
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK), AbilityGrant.passive(Ability.NIGHT_SPEED),
+                new AbilityGrant(Ability.INFECT, UsageLimit.perGame(1)), AbilityGrant.unlimited(Ability.VOTE)),
                 StandardRoles.INFECT_FATHER.abilities());
     }
 
@@ -151,23 +151,24 @@ class StandardRolesTest {
         assertEquals("white_werewolf", StandardRoles.WHITE_WEREWOLF.name());
         assertEquals(Team.SOLO, StandardRoles.WHITE_WEREWOLF.baseTeam());
         assertEquals(2, StandardRoles.WHITE_WEREWOLF.defaultSpeed());
-        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK),
-                new AbilityGrant(Ability.DEVOUR, UsageLimit.everyOtherPhase()), AbilityGrant.unlimited(Ability.VOTE),
-                AbilityGrant.passive(Ability.NIGHT_SPEED)), StandardRoles.WHITE_WEREWOLF.abilities());
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK), AbilityGrant.passive(Ability.NIGHT_SPEED),
+                new AbilityGrant(Ability.DEVOUR, UsageLimit.everyOtherPhase()), AbilityGrant.unlimited(Ability.VOTE)), StandardRoles.WHITE_WEREWOLF.abilities());
     }
 
     @Test
-    void aWerewolfMadeDuringTheGameMarksAndIsFasterAtNight() {
-        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK), AbilityGrant.passive(Ability.NIGHT_SPEED)),
-                StandardRoles.WEREWOLF_ABILITIES);
+    void theWerewolvesAreTheWerewolfTeamAndTheWhiteWerewolf() {
+        assertEquals(Set.of(StandardRoles.WEREWOLF, StandardRoles.WARWICK, StandardRoles.INFECT_FATHER,
+                        StandardRoles.WHITE_WEREWOLF),
+                StandardRoles.ALL.stream().filter(role -> role.packages().contains(AbilityPackage.WEREWOLF))
+                        .collect(Collectors.toSet()));
     }
 
     @Test
     void theWerewolfMarksVotesAndIsFasterAtNight() {
         assertEquals("werewolf", StandardRoles.WEREWOLF.name());
         assertEquals(Team.WEREWOLF, StandardRoles.WEREWOLF.baseTeam());
-        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK),
-                        AbilityGrant.unlimited(Ability.VOTE), AbilityGrant.passive(Ability.NIGHT_SPEED)),
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK), AbilityGrant.passive(Ability.NIGHT_SPEED),
+                        AbilityGrant.unlimited(Ability.VOTE)),
                 StandardRoles.WEREWOLF.abilities());
     }
 

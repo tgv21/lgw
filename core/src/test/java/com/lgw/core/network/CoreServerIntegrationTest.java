@@ -507,8 +507,8 @@ class CoreServerIntegrationTest {
                     role.get("defaultSpeed").asInt(), name);
             assertTrue(abilityNames(role).contains("VOTE"), name + " votes");
         });
-        assertEquals(List.of("MARK", "VOTE", "NIGHT_SPEED"), abilityNames(byName.get("werewolf")));
-        assertEquals(List.of("MARK", "SPOT_LONERS", "VOTE", "NIGHT_SPEED"), abilityNames(byName.get("warwick")));
+        assertEquals(List.of("MARK", "NIGHT_SPEED", "VOTE"), abilityNames(byName.get("werewolf")));
+        assertEquals(List.of("MARK", "NIGHT_SPEED", "SPOT_LONERS", "VOTE"), abilityNames(byName.get("warwick")));
         assertEquals(List.of("SEE", "VOTE"), abilityNames(byName.get("seer")));
         assertEquals(List.of("SEE", "VOTE", "GOSSIP"), abilityNames(byName.get("chatty_seer")));
         assertEquals(List.of("PROTECT", "VOTE"), abilityNames(byName.get("bodyguard")));
@@ -520,8 +520,8 @@ class CoreServerIntegrationTest {
         assertEquals(List.of("SHOOT", "VOTE", "SENSE_MARKS"), abilityNames(byName.get("hunter")));
         assertEquals(List.of("PAIR", "VOTE"), abilityNames(byName.get("cupid")));
         assertEquals(List.of("GUESS", "VOTE"), abilityNames(byName.get("kira")));
-        assertEquals(List.of("MARK", "INFECT", "VOTE", "NIGHT_SPEED"), abilityNames(byName.get("infect_father")));
-        assertEquals(List.of("MARK", "DEVOUR", "VOTE", "NIGHT_SPEED"), abilityNames(byName.get("white_werewolf")));
+        assertEquals(List.of("MARK", "NIGHT_SPEED", "INFECT", "VOTE"), abilityNames(byName.get("infect_father")));
+        assertEquals(List.of("MARK", "NIGHT_SPEED", "DEVOUR", "VOTE"), abilityNames(byName.get("white_werewolf")));
         assertEquals("1 per phase, not two days in a row",
                 byName.get("assassin").get("abilities").get(0).get("limit").asText());
         assertEquals("1 per game", byName.get("witch").get("abilities").get(0).get("limit").asText());
@@ -530,7 +530,7 @@ class CoreServerIntegrationTest {
         assertEquals("1 per phase", see.get("limit").asText());
         assertFalse(see.get("passive").asBoolean());
         assertFalse(see.get("description").asText().isBlank());
-        JsonNode nightSpeed = byName.get("werewolf").get("abilities").get(2);
+        JsonNode nightSpeed = byName.get("werewolf").get("abilities").get(1);
         assertTrue(nightSpeed.get("passive").asBoolean());
         assertEquals("passive", nightSpeed.get("limit").asText());
     }

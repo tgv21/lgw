@@ -50,6 +50,6 @@ final class PairAbility extends PhaseAbility {
                 return EventOutcome.rejected("player " + lover + " is already in a couple");
             }
         }
-        return new EventOutcome(true, null, context.formCouple(user.id(), target.player(), target.secondPlayer()));
+        return EventOutcome.applied(context.formCouple(user.id(), target.player(), target.secondPlayer()));
     }
 }

@@ -5,6 +5,7 @@ import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.role.Ability;
 import com.lgw.core.role.AbilityGrant;
+import com.lgw.core.role.AbilityPackage;
 import com.lgw.core.role.Role;
 
 import java.util.ArrayList;
@@ -25,7 +26,10 @@ import java.util.Set;
  * is the number of moves the player may make during each phase. The player also remembers when they
  * used each ability and when they moved, so that the usage limits of their role and their speed can be
  * enforced. An ability of the role may be revoked during the game (e.g. the village idiot loses the vote),
- * and a player may gain abilities the role does not grant (e.g. an infected player marks with the werewolves).
+ * and a player may gain abilities the role does not grant, alone or as a whole {@link AbilityPackage}.
+ *
+ * <p>What a player <em>is</em> ({@link #is}) is not the team they play for ({@link #team()}): the white
+ * werewolf is a werewolf in the {@link Team#SOLO} team.
  *
  * <p>A member of a {@link Couple} is in the {@link Team#COUPLE} team: the team they are supposed to have
  * (their own team) is kept apart, may still change (e.g. infected), and is their team again once they
@@ -42,6 +46,7 @@ public final class Player {
     private final Map<GameTime, Integer> moves = new HashMap<>();
     private final Set<Ability> revoked = EnumSet.noneOf(Ability.class);
     private final List<AbilityGrant> gained = new ArrayList<>();
+    private final Set<AbilityPackage> gainedPackages = EnumSet.noneOf(AbilityPackage.class);
     private final Set<Ability> speedBonuses = EnumSet.noneOf(Ability.class);
     private Couple couple;
     private boolean infected;
@@ -233,6 +238,30 @@ public final class Player {
             return false;
         }
         gained.add(grant);
+        return true;
+    }
+
+    /**
+     * @return whether the player is what the package describes (e.g. a werewolf), through their role or
+     *         since they gained it, whatever their team
+     */
+    public boolean is(AbilityPackage kind) {
+        Objects.requireNonNull(kind, "kind");
+        return role.packages().contains(kind) || gainedPackages.contains(kind);
+    }
+
+    /**
+     * Makes the player what the package describes for the rest of the game: they gain each of its abilities
+     * they do not hold yet. Their team is changed apart ({@link #changeTeam}).
+     *
+     * @return {@code false} if the player already was (nothing changes)
+     */
+    public boolean gain(AbilityPackage kind) {
+        if (is(kind)) {
+            return false;
+        }
+        gainedPackages.add(kind);
+        kind.abilities().forEach(this::gain);
         return true;
     }
 
