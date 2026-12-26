@@ -18,19 +18,19 @@ const running = computed(() => props.game.status === 'RUNNING')
 
 <template>
   <div data-test="roles-in-play">
-    <h2 class="label">{{ running ? 'Rôles encore en jeu' : 'Rôles restants' }}</h2>
-    <p v-if="!game.rolesInPlay" class="mt-2 text-sm italic text-slate-400" data-test="composition-hidden">
+    <h2 class="heading">{{ running ? 'Rôles encore en jeu' : 'Rôles restants' }}</h2>
+    <p v-if="!game.rolesInPlay" class="mt-2 text-sm italic text-ink-soft" data-test="composition-hidden">
       La composition est cachée pour cette partie.
     </p>
-    <p v-else-if="!entries.length" class="mt-2 text-sm text-slate-400">Plus personne n'est en vie.</p>
-    <ul v-else class="mt-2 flex flex-wrap gap-2">
+    <p v-else-if="!entries.length" class="mt-2 text-sm text-ink-soft">Plus personne n'est en vie.</p>
+    <ul v-else class="mt-2 flex flex-wrap gap-x-4 gap-y-1">
       <li
         v-for="entry in entries"
         :key="entry.role"
-        class="rounded-xl bg-night-800/70 px-3 py-1.5 text-sm"
+        class="text-sm"
         :data-role="entry.role"
       >
-        <span class="font-bold">{{ entry.count }}</span> <span :class="roleColor(entry.role, baseTeam(entry.role))" class="font-semibold">{{ roleLabel(entry.role, entry.count > 1) }}</span>
+        <span class="font-bold">{{ entry.count }}</span> <span :class="roleColor(entry.role, baseTeam(entry.role))" class="font-bold">{{ roleLabel(entry.role, entry.count > 1) }}</span>
       </li>
     </ul>
   </div>

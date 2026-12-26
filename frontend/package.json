@@ -12,6 +12,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@fontsource-variable/grenze-gotisch": "^6.0.0",
+    "@fontsource/alegreya-sans": "^6.0.0",
     "vue": "^3.5.48",
     "vue-router": "^5.7.6"
   },

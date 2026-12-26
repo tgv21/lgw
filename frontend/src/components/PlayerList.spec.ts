@@ -62,7 +62,7 @@ describe('PlayerList', () => {
     }
     const list = mount(PlayerList, { props: { game: night, meId: 'alice', marks: { bob: ['alice', 'dave'] } } })
 
-    expect(list.find('[data-player="bob"] [data-test="marked"]').text()).toBe('🐺 2 marques (dont la tienne)')
+    expect(list.find('[data-player="bob"] [data-test="marked"]').text()).toBe('2 marques (dont la tienne)')
     expect(list.find('[data-player="dave"] [data-test="marked"]').exists()).toBe(false)
   })
 
@@ -151,7 +151,7 @@ describe('PlayerList', () => {
       log: [{ at, type: 'PLAYER_DIED', phase: 'DAY', day: 1, playerId: 'carol', cause: 'VOTE' }],
     }
     expect(mount(PlayerList, { props: { game: eliminated, meId: 'alice' } }).find('[data-player="carol"]').text())
-      .toContain('mort · Jour 1, éliminé par le village')
+      .toContain('mort (Jour 1, éliminé par le village)')
   })
 
   it('does not say how a player died other than by the vote', () => {
@@ -162,7 +162,7 @@ describe('PlayerList', () => {
       log: [{ at, type: 'PLAYER_DIED', phase: 'NIGHT', day: 1, playerId: 'carol', cause: 'WEREWOLVES', role: 'villager' }],
     }
     const carol = mount(PlayerList, { props: { game: devoured, meId: 'alice' } }).find('[data-player="carol"]').text()
-    expect(carol).toContain('mort · Nuit 1')
+    expect(carol).toContain('mort (Nuit 1)')
     expect(carol).not.toContain('dévoré')
     expect(carol).toContain('Villageois') // the role of the dead is announced
   })
@@ -198,7 +198,7 @@ describe('PlayerList', () => {
     }
     const list = mount(PlayerList, { props: { game: night, meId: 'alice' } })
     const kill = list.find('[data-player="bob"] [data-test="assassinate"]')
-    expect(kill.text()).toBe('🗡️ Assassiner')
+    expect(kill.text()).toBe('Assassiner')
     await kill.trigger('click')
     expect(kill.text()).toBe('Confirmer ?')
     expect(list.emitted('assassinate')).toBeUndefined()
@@ -216,7 +216,7 @@ describe('PlayerList', () => {
       corpses: [{ playerId: 'carol', place: 'well' }],
     }
     const list = mount(PlayerList, { props: { game: withCorpse, meId: 'alice' } })
-    expect(list.find('[data-player="carol"] [data-test="corpse"]').text()).toBe('💀 corps à well, pas encore signalé')
+    expect(list.find('[data-player="carol"] [data-test="corpse"]').text()).toBe('corps à well, pas encore signalé')
 
     const report = list.find('[data-player="carol"] [data-test="report"]')
     await report.trigger('click')

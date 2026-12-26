@@ -10,6 +10,8 @@
 // of the viewer (on the map). A spectator is told so.
 import { computed, ref, watch } from 'vue'
 import type { Game, GameRole } from '../api/types'
+import Icon from './Icon.vue'
+import SideEmblem from './SideEmblem.vue'
 import RoleAutocomplete from './RoleAutocomplete.vue'
 import {
   ASSASSINATE,
@@ -211,9 +213,9 @@ watch(seeTargets, (targets) => {
 watch(protectTargets, (targets) => {
   if (!targets.some((p) => p.id === protectChoice.value)) protectChoice.value = ''
 })
-/** Seer: the vision of today, and every vision, the latest first. */
+/** Seer: the vision of today, and every vision, the latest at the bottom. */
 const sightToday = computed(() => todaysSight(props.game, props.meId))
-const sights = computed(() => [...secrets.value.seenRoles].reverse())
+const sights = computed(() => secrets.value.seenRoles)
 /** Salvateur: the protection of today (it holds until dawn) and of yesterday (that player cannot be protected today). */
 const protectionToday = computed(() => protectionOf(props.game, props.meId, props.game.day))
 const protectionYesterday = computed(() => protectionOf(props.game, props.meId, props.game.day - 1))
@@ -231,8 +233,8 @@ watch(assassinateTargets, (targets) => {
   if (!targets.some((p) => p.id === assassinateChoice.value)) assassinateChoice.value = ''
 })
 watch(assassinateChoice, () => (confirming.value = null))
-/** The murders, the latest first, and whether tonight's (or the coming night's) one is still possible. */
-const kills = computed(() => [...(secrets.value.kills ?? [])].reverse())
+/** The murders, the latest at the bottom, and whether tonight's (or the coming night's) one is still possible. */
+const kills = computed(() => secrets.value.kills ?? [])
 const killedTonight = computed(() => night.value && (secrets.value.kills ?? []).some((k) => k.day === props.game.day))
 const killedLastNight = computed(() => (secrets.value.kills ?? []).some((k) => k.day === props.game.day - 1))
 
@@ -259,8 +261,8 @@ watch(shootTargets, (targets) => {
 })
 watch(shootChoice, () => (confirming.value = null))
 const shots = computed(() => secrets.value.shots ?? [])
-/** The marks of the last nights, the latest first. */
-const sensed = computed(() => [...(secrets.value.sensedMarks ?? [])].reverse())
+/** The marks of the last nights, the latest at the bottom. */
+const sensed = computed(() => secrets.value.sensedMarks ?? [])
 
 function confirmShot() {
   const target = shootChoice.value
@@ -275,9 +277,9 @@ function confirmShot() {
 
 // --- Bear tamer ---
 
-/** The growls of the viewer's bear, the latest first. */
+/** The growls of the viewer's bear, the latest at the bottom. */
 const growls = computed(() =>
-  (props.game.log ?? []).filter((entry) => entry.type === 'BEAR_GROWLED' && entry.playerId === props.meId).reverse(),
+  (props.game.log ?? []).filter((entry) => entry.type === 'BEAR_GROWLED' && entry.playerId === props.meId),
 )
 
 // --- Cupid ---
@@ -317,7 +319,7 @@ watch(guessTargets, (targets) => {
   if (!targets.some((p) => p.id === guessChoice.value)) guessChoice.value = ''
 })
 const guessTonight = computed(() => tonightsGuess(props.game, props.meId))
-const guesses = computed(() => [...(secrets.value.guesses ?? [])].reverse())
+const guesses = computed(() => secrets.value.guesses ?? [])
 
 // --- White werewolf ---
 
@@ -327,7 +329,7 @@ watch(devourTargets, (targets) => {
   if (!targets.some((p) => p.id === devourChoice.value)) devourChoice.value = ''
 })
 watch(devourChoice, () => (confirming.value = null))
-const preys = computed(() => [...(secrets.value.preys ?? [])].reverse())
+const preys = computed(() => secrets.value.preys ?? [])
 const preyTonight = computed(() => night.value && (secrets.value.preys ?? []).some((p) => p.day === props.game.day))
 const preyLastNight = computed(() => (secrets.value.preys ?? []).some((p) => p.day === props.game.day - 1))
 
@@ -393,11 +395,11 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 <template>
   <div class="space-y-5">
     <!-- The dead hunter's last shot: first, it cannot wait. -->
-    <section v-if="shot" class="space-y-2 rounded-xl border-2 border-amber-400 bg-amber-400/10 p-3 shadow-lg shadow-amber-500/10" data-test="shoot-panel">
-      <h2 class="font-display text-xl text-amber-300">🏹 Il te reste une balle !</h2>
-      <p class="text-sm text-slate-200">
+    <section v-if="shot" class="space-y-2 rounded-md border-2 border-accent p-3" data-test="shoot-panel">
+      <h2 class="font-display text-2xl font-medium text-accent"><Icon name="bow" /> Il te reste une balle !</h2>
+      <p class="text-sm text-ink">
         Tu es mort, mais tu peux encore abattre un joueur, où qu'il soit.
-        <span v-if="shotLeft" class="font-semibold text-amber-200 tabular-nums" data-test="shot-left">Encore {{ shotLeft }}.</span>
+        <span v-if="shotLeft" class="font-bold text-accent tabular-nums" data-test="shot-left">Encore {{ shotLeft }}.</span>
       </p>
       <form v-if="shootTargets.length" class="flex gap-2" data-test="shoot-form" @submit.prevent="confirmShot">
         <select v-model="shootChoice" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Joueur à abattre">
@@ -405,10 +407,10 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
           <option v-for="p in shootTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
         <button type="submit" class="px-3 py-1.5 text-sm" :class="confirming === 'shoot' ? 'btn-danger' : 'btn-primary'" :disabled="busy || !shootChoice">
-          {{ confirming === 'shoot' ? 'Confirmer ?' : '🏹 Tirer' }}
+          <template v-if="confirming === 'shoot'">Confirmer ?</template><template v-else><Icon name="bow" /> Tirer</template>
         </button>
       </form>
-      <p class="text-xs text-slate-400">Ton tir sera annoncé à tout le village, avec le rôle de ta cible.</p>
+      <p class="text-xs text-ink-soft">Ton tir sera annoncé à tout le village, avec le rôle de ta cible.</p>
     </section>
 
     <!-- The role -->
@@ -416,36 +418,39 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
       <!-- The name, the side and the pack on the left; the picture of the role in the top right corner. -->
       <div class="flex items-start gap-3">
         <div class="min-w-0 flex-1">
-          <p class="label">Ton rôle</p>
-          <p class="font-display text-2xl" :class="roleColor(me.role, me.team)" data-test="role-name">{{ roleLabel(me.role) }}</p>
-          <p v-if="me.team" class="mt-1 text-sm text-slate-300" data-test="role-team">
-            Camp : <span class="font-semibold" :class="teamColor(me.team)">{{ teamLabel(me.team) }}</span><template v-if="goal"> — {{ goal }}.</template>
+          <h2 class="sr-only">Ton rôle</h2>
+          <p class="font-display text-4xl leading-none font-medium" :class="roleColor(me.role, me.team)" data-test="role-name">{{ roleLabel(me.role) }}</p>
+          <p v-if="me.team" class="mt-2 text-sm text-ink" data-test="role-team">
+            Camp : <span class="font-bold" :class="teamColor(me.team)">{{ teamLabel(me.team) }}</span><template v-if="goal">, {{ goal }}.</template>
           </p>
-          <p v-if="pack.length" class="mt-1 text-sm text-blood-400" data-test="pack">Camp des loups : {{ pack.join(', ') }}</p>
-          <p v-if="couple?.partnerId" class="mt-1 text-sm text-pink-300" data-test="lover">
-            💘 Amoureux de {{ nameOf(couple.partnerId) }}<template v-if="couple.broken"> (couple brisé)</template>
+          <p v-if="pack.length" class="mt-1 text-sm text-wolf" data-test="pack">Camp des loups : {{ pack.join(', ') }}</p>
+          <p v-if="couple?.partnerId" class="mt-1 text-sm text-couple" data-test="lover">
+            <Icon name="heart" /> Amoureux de {{ nameOf(couple.partnerId) }}<template v-if="couple.broken"> (couple brisé)</template>
           </p>
-          <p v-else-if="couple" class="mt-1 text-sm text-pink-300" data-test="couple-member">
-            💘 Couple de {{ lovers(couple.lovers) }}<template v-if="couple.broken"> (brisé)</template>
+          <p v-else-if="couple" class="mt-1 text-sm text-couple" data-test="couple-member">
+            <Icon name="heart" /> Couple de {{ lovers(couple.lovers) }}<template v-if="couple.broken"> (brisé)</template>
           </p>
-          <p v-if="secrets.infected != null" class="mt-1 text-sm text-blood-400" data-test="infected">
-            🦠 Infecté nuit {{ secrets.infected }} : tu marques avec la meute<template v-if="me.team === 'COUPLE'">, mais tu ne gagnes qu'avec ton couple</template>.
+          <p v-if="secrets.infected != null" class="mt-1 text-sm text-wolf" data-test="infected">
+            <Icon name="drop" /> Infecté nuit {{ secrets.infected }} : tu marques avec la meute<template v-if="me.team === 'COUPLE'">, mais tu ne gagnes qu'avec ton couple</template>.
           </p>
         </div>
-        <!-- Picture of the role: an empty frame for now. -->
+        <!-- Picture of the role: the emblem of its side for now. -->
         <div
-          class="size-24 shrink-0 rounded-xl border-2 border-night-600"
+          class="flex size-24 shrink-0 items-center justify-center rounded-md bg-raised"
+          :class="teamColor(me.team)"
           :data-role="me.role"
           role="img"
           :aria-label="`Image du rôle ${roleLabel(me.role)}`"
           data-test="role-image"
-        />
+        >
+          <SideEmblem :team="me.team" class="size-14" />
+        </div>
       </div>
-      <p v-if="description.length" class="mt-4 text-sm text-slate-300" data-test="role-description">{{ description.join(' ') }}</p>
-      <p v-if="alive && speedText" class="mt-1 text-sm text-slate-400" data-test="my-speed">{{ speedText }}</p>
-      <p v-if="running && !me.alive" class="mt-2 text-sm text-blood-400" data-test="dead">
+      <p v-if="description.length" class="mt-4 text-sm text-ink" data-test="role-description">{{ description.join(' ') }}</p>
+      <p v-if="alive && speedText" class="mt-1 text-sm text-ink-soft" data-test="my-speed">{{ speedText }}</p>
+      <p v-if="running && !me.alive" class="mt-2 text-sm text-wolf" data-test="dead">
         <template v-if="me.deathCause === 'LEFT'">Tu as quitté la partie : tu es mort.</template>
-        <template v-else>Tu es mort.</template>
+        <template v-else>Tu es mort.</template>{{ ' ' }}
         <template v-if="myCorpse">
           Ton corps gît encore à {{ myCorpse.place }} : tant qu'il n'a pas été signalé ou n'a pas disparu, tu ne vois rien de
           plus (on pourrait encore te ramener à la vie).
@@ -453,38 +458,38 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
         <template v-else>Tu observes la suite en silence.</template>
       </p>
     </section>
-    <p v-else class="text-sm text-slate-400">Tu regardes cette partie en spectateur.</p>
+    <p v-else class="text-sm text-ink-soft">Tu regardes cette partie en spectateur.</p>
 
     <!-- Marks of the pack -->
-    <section v-if="seesMarks" class="space-y-2 rounded-xl border border-blood-500/40 bg-blood-500/5 p-3" data-test="marks-panel">
-      <h2 class="label">🐺 Marquer · nuit {{ game.day }}</h2>
+    <section v-if="seesMarks" class="action" data-test="marks-panel">
+      <h2 class="font-bold"><Icon name="wolf" /> Marquer, nuit {{ game.day }}</h2>
       <ul v-if="markList.length" class="space-y-0.5 text-sm" data-test="marks">
         <li v-for="entry in markList" :key="entry.id">
-          <span class="text-blood-400">{{ entry.name }}</span>
-          <span class="text-slate-400"> : {{ entry.count }} marque{{ entry.count > 1 ? 's' : '' }}</span>
-          <span v-if="entry.mine" class="text-xs text-slate-500"> · dont la tienne</span>
+          <span class="text-wolf">{{ entry.name }}</span>
+          <span class="text-ink-soft"> : {{ entry.count }} marque{{ entry.count > 1 ? 's' : '' }}</span>
+          <span v-if="entry.mine" class="text-xs text-ink-soft">, dont la tienne</span>
         </li>
       </ul>
-      <p v-else class="text-sm text-slate-400">{{ marks ? 'Personne n\'est marqué.' : 'Chargement des marques…' }}</p>
-      <p v-if="me?.alive && myMarks" class="text-xs text-slate-400">Tu as marqué {{ myMarks }} joueur{{ myMarks > 1 ? 's' : '' }}.</p>
+      <p v-else class="text-sm text-ink-soft">{{ marks ? 'Personne n\'est marqué.' : 'Chargement des marques…' }}</p>
+      <p v-if="me?.alive && myMarks" class="text-xs text-ink-soft">Tu as marqué {{ myMarks }} joueur{{ myMarks > 1 ? 's' : '' }}.</p>
     </section>
 
     <!-- Seers -->
-    <section v-if="alive && has(SEE)" class="space-y-2 rounded-xl border border-indigo-400/30 bg-indigo-400/5 p-3" data-test="see-panel">
-      <h2 class="label">🔮 Sonder · jour {{ game.day }}</h2>
-      <p v-if="sightToday" class="text-sm text-indigo-200" data-test="sight-today">
+    <section v-if="alive && has(SEE)" class="action" data-test="see-panel">
+      <h2 class="font-bold"><Icon name="eye" /> Sonder, jour {{ game.day }}</h2>
+      <p v-if="sightToday" class="text-sm text-dusk" data-test="sight-today">
         {{ nameOf(sightToday.playerId) }} : <span :class="roleColor(sightToday.role)">{{ roleLabel(sightToday.role) }}</span>
       </p>
-      <p v-else-if="night" class="text-sm text-slate-400">Possible demain.</p>
+      <p v-else-if="night" class="text-sm text-ink-soft">Possible demain.</p>
       <form v-else-if="seeTargets.length" class="flex gap-2" data-test="see-form" @submit.prevent="seeChoice && emit('see', seeChoice)">
         <select v-model="seeChoice" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Joueur à sonder">
           <option value="" disabled hidden>Choisir un joueur…</option>
           <option v-for="p in seeTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
-        <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !seeChoice">🔮 Sonder</button>
+        <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !seeChoice"><Icon name="eye" /> Sonder</button>
       </form>
       <ul v-if="sights.length" class="space-y-0.5 text-sm" data-test="sights">
-        <li v-for="sight in sights" :key="sight.day + sight.playerId" class="text-slate-400">
+        <li v-for="sight in sights" :key="sight.day + sight.playerId" class="text-ink-soft">
           Jour {{ sight.day }} : {{ nameOf(sight.playerId) }},
           <span :class="roleColor(sight.role)">{{ roleLabel(sight.role) }}</span>
         </li>
@@ -492,87 +497,87 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
     </section>
 
     <!-- Salvateur -->
-    <section v-if="alive && has(PROTECT)" class="space-y-2 rounded-xl border border-emerald-400/30 bg-emerald-400/5 p-3" data-test="protect-panel">
-      <h2 class="label">🛡️ Protéger · {{ night ? 'nuit' : 'jour' }} {{ game.day }}</h2>
-      <p v-if="protectionToday" class="text-sm text-emerald-200" data-test="protection-today">
+    <section v-if="alive && has(PROTECT)" class="action" data-test="protect-panel">
+      <h2 class="font-bold"><Icon name="shield" /> Protéger, {{ night ? 'nuit' : 'jour' }} {{ game.day }}</h2>
+      <p v-if="protectionToday" class="text-sm text-village" data-test="protection-today">
         {{ protectionToday.playerId === meId ? 'Toi' : nameOf(protectionToday.playerId) }},
         {{ night ? "jusqu'à l'aube" : 'pour la nuit qui vient' }}
       </p>
-      <p v-else-if="night" class="text-sm text-slate-400">Personne cette nuit.</p>
+      <p v-else-if="night" class="text-sm text-ink-soft">Personne cette nuit.</p>
       <form v-else-if="protectTargets.length" class="flex gap-2" data-test="protect-form" @submit.prevent="protectChoice && emit('protect', protectChoice)">
         <select v-model="protectChoice" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Joueur à protéger">
           <option value="" disabled hidden>Choisir un joueur…</option>
           <option v-for="p in protectTargets" :key="p.id" :value="p.id">{{ p.id === meId ? `${p.name} (toi)` : p.name }}</option>
         </select>
-        <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !protectChoice">🛡️ Protéger</button>
+        <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !protectChoice"><Icon name="shield" /> Protéger</button>
       </form>
-      <p v-if="!night && protectionYesterday && !protectionToday" class="text-xs text-slate-400" data-test="protection-yesterday">
+      <p v-if="!night && protectionYesterday && !protectionToday" class="text-xs text-ink-soft" data-test="protection-yesterday">
         Hier : {{ nameOf(protectionYesterday.playerId) }} (pas deux jours de suite)
       </p>
     </section>
 
     <!-- Assassin -->
-    <section v-if="alive && has(ASSASSINATE)" class="space-y-2 rounded-xl border border-violet-400/30 bg-violet-400/5 p-3" data-test="assassin-panel">
-      <h2 class="label">🗡️ Assassiner{{ night ? ` · nuit ${game.day}` : '' }}</h2>
-      <p v-if="killedTonight" class="text-sm text-violet-200" data-test="killed-tonight">Fait cette nuit. Prochaine fois dans deux nuits.</p>
-      <p v-else-if="killedLastNight" class="text-sm text-slate-400" data-test="killed-last-night">
+    <section v-if="alive && has(ASSASSINATE)" class="action" data-test="assassin-panel">
+      <h2 class="font-bold"><Icon name="dagger" /> Assassiner{{ night ? `, nuit ${game.day}` : '' }}</h2>
+      <p v-if="killedTonight" class="text-sm text-solo" data-test="killed-tonight">Fait cette nuit. Prochaine fois dans deux nuits.</p>
+      <p v-else-if="killedLastNight" class="text-sm text-ink-soft" data-test="killed-last-night">
         Repos {{ night ? 'cette nuit' : 'la nuit qui vient' }} (pas deux nuits de suite).
       </p>
-      <p v-else-if="!night" class="text-sm text-slate-400">Possible la nuit venue, sur un joueur de ton lieu.</p>
+      <p v-else-if="!night" class="text-sm text-ink-soft">Possible la nuit venue, sur un joueur de ton lieu.</p>
       <form v-else-if="assassinateTargets.length" class="flex gap-2" data-test="assassinate-form" @submit.prevent="confirmAssassination">
         <select v-model="assassinateChoice" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Joueur à assassiner">
           <option value="" disabled hidden>Choisir un joueur…</option>
           <option v-for="p in assassinateTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
         <button type="submit" class="px-3 py-1.5 text-sm" :class="confirming === 'assassinate' ? 'btn-danger' : 'btn-ghost'" :disabled="busy || !assassinateChoice">
-          {{ confirming === 'assassinate' ? 'Confirmer ?' : '🗡️ Assassiner' }}
+          <template v-if="confirming === 'assassinate'">Confirmer ?</template><template v-else><Icon name="dagger" /> Assassiner</template>
         </button>
       </form>
-      <p v-else class="text-sm italic text-slate-400">Personne d'autre sur ton lieu.</p>
+      <p v-else class="text-sm italic text-ink-soft">Personne d'autre sur ton lieu.</p>
       <ul v-if="kills.length" class="space-y-0.5 text-sm" data-test="kills">
-        <li v-for="kill in kills" :key="kill.day + kill.playerId" class="text-slate-400">Nuit {{ kill.day }} : {{ nameOf(kill.playerId) }}</li>
+        <li v-for="kill in kills" :key="kill.day + kill.playerId" class="text-ink-soft">Nuit {{ kill.day }} : {{ nameOf(kill.playerId) }}</li>
       </ul>
     </section>
 
     <!-- Witch -->
-    <section v-if="alive && has(RESURRECT)" class="space-y-2 rounded-xl border border-violet-400/30 bg-violet-400/5 p-3" data-test="witch-panel">
-      <h2 class="label">✨ Ressusciter</h2>
-      <p v-if="revival" class="text-sm text-violet-200" data-test="revival">
+    <section v-if="alive && has(RESURRECT)" class="action" data-test="witch-panel">
+      <h2 class="font-bold"><Icon name="potion" /> Ressusciter</h2>
+      <p v-if="revival" class="text-sm text-solo" data-test="revival">
         Utilisé : {{ nameOf(revival.playerId) }}, jour {{ revival.day }}.
       </p>
-      <p v-else class="text-sm text-slate-300">Disponible une fois, sur un corps de ton lieu.</p>
+      <p v-else class="text-sm text-ink">Disponible une fois, sur un corps de ton lieu.</p>
     </section>
 
     <!-- Hunter, alive: the marks sensed at dawn -->
-    <section v-if="alive && has(SENSE_MARKS)" class="space-y-2 rounded-xl border border-amber-400/30 bg-amber-400/5 p-3" data-test="hunter-panel">
-      <h2 class="label">🐾 Flair du chasseur</h2>
+    <section v-if="alive && has(SENSE_MARKS)" class="action" data-test="hunter-panel">
+      <h2 class="font-bold"><Icon name="paw" /> Flair du chasseur</h2>
       <ul v-if="sensed.length" class="space-y-0.5 text-sm" data-test="sensed-marks">
-        <li v-for="sense in sensed" :key="sense.day" :class="sense.marks ? 'text-blood-400' : 'text-slate-400'">
+        <li v-for="sense in sensed" :key="sense.day" :class="sense.marks ? 'text-wolf' : 'text-ink-soft'">
           Nuit {{ sense.day }} : {{ sense.marks ? `${sense.marks} loup${sense.marks > 1 ? 's' : ''} t'${sense.marks > 1 ? 'ont' : 'a'} marqué` : 'personne ne t\'a marqué' }}
         </li>
       </ul>
-      <p v-else class="text-sm text-slate-400">Tu sauras à l'aube combien de loups t'ont marqué.</p>
-      <p class="text-xs text-slate-400">🏹 À ta mort, tu pourras tirer une fois.</p>
+      <p v-else class="text-sm text-ink-soft">Tu sauras à l'aube combien de loups t'ont marqué.</p>
+      <p class="text-xs text-ink-soft"><Icon name="bow" /> À ta mort, tu pourras tirer une fois.</p>
     </section>
-    <section v-else-if="running && !me?.alive && shots.length" class="rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-sm text-slate-300" data-test="shot-done">
-      🏹 Tu as abattu {{ nameOf(shots[0]!.playerId) }}.
+    <section v-else-if="running && !me?.alive && shots.length" class="action text-sm text-ink" data-test="shot-done">
+      <Icon name="bow" /> Tu as abattu {{ nameOf(shots[0]!.playerId) }}.
     </section>
 
     <!-- Bear tamer -->
-    <section v-if="alive && has(GROWL)" class="space-y-2 rounded-xl border border-amber-700/40 bg-amber-700/5 p-3" data-test="bear-panel">
-      <h2 class="label">🐻 Ton ours</h2>
+    <section v-if="alive && has(GROWL)" class="action" data-test="bear-panel">
+      <h2 class="font-bold"><Icon name="bear" /> Ton ours</h2>
       <ul v-if="growls.length" class="space-y-0.5 text-sm" data-test="growls">
-        <li v-for="growl in growls" :key="growl.at" :class="growl.count ? 'text-blood-400' : 'text-slate-400'">
+        <li v-for="growl in growls" :key="growl.at" :class="growl.count ? 'text-wolf' : 'text-ink-soft'">
           Jour {{ growl.day }}, {{ growl.place }} : {{ growl.count ? `il grogne ${growl.count} fois` : 'calme' }}
         </li>
       </ul>
-      <p v-else class="text-sm text-slate-400">Dès le matin du jour 2, il grognera une fois par loup présent sur ton lieu (infectés compris, même toi).</p>
+      <p v-else class="text-sm text-ink-soft">Dès le matin du jour 2, il grognera une fois par loup présent sur ton lieu (infectés compris, même toi).</p>
     </section>
 
     <!-- Cupid -->
-    <section v-if="running && has(PAIR) && (pairable || pairing)" class="space-y-2 rounded-xl border border-pink-400/40 bg-pink-400/5 p-3" data-test="cupid-panel">
-      <h2 class="label">💘 Unir deux amoureux{{ pairable ? ' · nuit 1' : '' }}</h2>
-      <p v-if="pairing" class="text-sm text-pink-200" data-test="pairing">Tu as uni {{ lovers(pairing.lovers) }}.</p>
+    <section v-if="running && has(PAIR) && (pairable || pairing)" class="action" data-test="cupid-panel">
+      <h2 class="font-bold"><Icon name="heart" /> Unir deux amoureux{{ pairable ? ', nuit 1' : '' }}</h2>
+      <p v-if="pairing" class="text-sm text-couple" data-test="pairing">Tu as uni {{ lovers(pairing.lovers) }}.</p>
       <form v-else class="space-y-2" data-test="pair-form" @submit.prevent="confirmPair">
         <div class="flex gap-2">
           <select v-model="pairFirst" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Premier amoureux">
@@ -585,19 +590,19 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
           </select>
         </div>
         <button type="submit" class="w-full px-3 py-1.5 text-sm" :class="confirming === 'pair' ? 'btn-primary' : 'btn-ghost'" :disabled="busy || !pairFirst || !pairSecond">
-          {{ confirming === 'pair' ? 'Confirmer ? (définitif)' : '💘 Unir' }}
+          <template v-if="confirming === 'pair'">Confirmer ? (définitif)</template><template v-else><Icon name="heart" /> Unir</template>
         </button>
-        <p class="text-xs text-slate-400">Seulement cette nuit : passé l'aube, plus de couple possible.</p>
+        <p class="text-xs text-ink-soft">Seulement cette nuit : passé l'aube, plus de couple possible.</p>
       </form>
     </section>
 
     <!-- Kira -->
-    <section v-if="alive && has(GUESS)" class="space-y-2 rounded-xl border border-violet-400/30 bg-violet-400/5 p-3" data-test="kira-panel">
-      <h2 class="label">📓 Deviner un rôle{{ night ? ` · nuit ${game.day}` : '' }}</h2>
-      <p v-if="guessTonight" class="text-sm text-violet-200" data-test="guess-tonight">
+    <section v-if="alive && has(GUESS)" class="action" data-test="kira-panel">
+      <h2 class="font-bold"><Icon name="book" /> Deviner un rôle{{ night ? `, nuit ${game.day}` : '' }}</h2>
+      <p v-if="guessTonight" class="text-sm text-solo" data-test="guess-tonight">
         Cette nuit : {{ nameOf(guessTonight.playerId) }}, {{ roleLabel(guessTonight.role) }}. Verdict à l'aube.
       </p>
-      <p v-else-if="!night" class="text-sm text-slate-400">Possible la nuit venue, sur n'importe quel joueur.</p>
+      <p v-else-if="!night" class="text-sm text-ink-soft">Possible la nuit venue, sur n'importe quel joueur.</p>
       <form v-else-if="guessTargets.length" class="space-y-2" data-test="guess-form" @submit.prevent="guessChoice && guessRole && emit('guess', guessChoice, guessRole)">
         <div class="flex gap-2">
           <select v-model="guessChoice" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Joueur">
@@ -606,54 +611,54 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
           </select>
           <RoleAutocomplete v-model="guessRole" :roles="guessRoles" placeholder="Tape un rôle…" />
         </div>
-        <button type="submit" class="btn-ghost w-full px-3 py-1.5 text-sm" :disabled="busy || !guessChoice || !guessRole">📓 Écrire ce nom</button>
+        <button type="submit" class="btn-ghost w-full px-3 py-1.5 text-sm" :disabled="busy || !guessChoice || !guessRole"><Icon name="book" /> Écrire ce nom</button>
       </form>
       <ul v-if="guesses.length" class="space-y-0.5 text-sm" data-test="guesses">
-        <li v-for="guess in guesses" :key="guess.day + guess.playerId" class="text-slate-400">
+        <li v-for="guess in guesses" :key="guess.day + guess.playerId" class="text-ink-soft">
           Nuit {{ guess.day }} : {{ nameOf(guess.playerId) }}, {{ roleLabel(guess.role) }}
         </li>
       </ul>
     </section>
 
     <!-- White werewolf -->
-    <section v-if="alive && has(DEVOUR)" class="space-y-2 rounded-xl border border-slate-200/30 bg-slate-200/5 p-3" data-test="white-panel">
-      <h2 class="label">🐺 Dévorer seul{{ night ? ` · nuit ${game.day}` : '' }}</h2>
-      <p v-if="preyTonight" class="text-sm text-slate-200" data-test="prey-tonight">Proie choisie : elle meurt à l'aube. Prochaine fois dans deux nuits.</p>
-      <p v-else-if="preyLastNight" class="text-sm text-slate-400">Repos {{ night ? 'cette nuit' : 'la nuit qui vient' }} (une nuit sur deux).</p>
-      <p v-else-if="!night" class="text-sm text-slate-400">Possible la nuit venue, sur un joueur de ton lieu.</p>
+    <section v-if="alive && has(DEVOUR)" class="action" data-test="white-panel">
+      <h2 class="font-bold"><Icon name="wolf" /> Dévorer seul{{ night ? `, nuit ${game.day}` : '' }}</h2>
+      <p v-if="preyTonight" class="text-sm text-ink" data-test="prey-tonight">Proie choisie : elle meurt à l'aube. Prochaine fois dans deux nuits.</p>
+      <p v-else-if="preyLastNight" class="text-sm text-ink-soft">Repos {{ night ? 'cette nuit' : 'la nuit qui vient' }} (une nuit sur deux).</p>
+      <p v-else-if="!night" class="text-sm text-ink-soft">Possible la nuit venue, sur un joueur de ton lieu.</p>
       <form v-else-if="devourTargets.length" class="flex gap-2" data-test="devour-form" @submit.prevent="confirmDevour">
         <select v-model="devourChoice" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Joueur à dévorer">
           <option value="" disabled hidden>Choisir un joueur…</option>
           <option v-for="p in devourTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
         <button type="submit" class="px-3 py-1.5 text-sm" :class="confirming === 'devour' ? 'btn-danger' : 'btn-ghost'" :disabled="busy || !devourChoice">
-          {{ confirming === 'devour' ? 'Confirmer ?' : '🐺 Dévorer' }}
+          <template v-if="confirming === 'devour'">Confirmer ?</template><template v-else><Icon name="wolf" /> Dévorer</template>
         </button>
       </form>
-      <p v-else class="text-sm italic text-slate-400">Personne d'autre sur ton lieu.</p>
+      <p v-else class="text-sm italic text-ink-soft">Personne d'autre sur ton lieu.</p>
       <ul v-if="preys.length" class="space-y-0.5 text-sm" data-test="preys">
-        <li v-for="prey in preys" :key="prey.day + prey.playerId" class="text-slate-400">Nuit {{ prey.day }} : {{ nameOf(prey.playerId) }}</li>
+        <li v-for="prey in preys" :key="prey.day + prey.playerId" class="text-ink-soft">Nuit {{ prey.day }} : {{ nameOf(prey.playerId) }}</li>
       </ul>
     </section>
 
     <!-- Infect father -->
-    <section v-if="alive && has(INFECT)" class="space-y-2 rounded-xl border border-lime-400/30 bg-lime-400/5 p-3" data-test="infect-panel">
-      <h2 class="label">🦠 Infecter</h2>
-      <p v-if="secrets.infection != null" class="text-sm text-lime-200" data-test="infection-armed">
+    <section v-if="alive && has(INFECT)" class="action" data-test="infect-panel">
+      <h2 class="font-bold"><Icon name="drop" /> Infecter</h2>
+      <p v-if="secrets.infection != null" class="text-sm text-wolf" data-test="infection-armed">
         {{ night && secrets.infection === game.day ? "Prête : la victime de la meute sera infectée à l'aube." : `Utilisée (nuit ${secrets.infection}).` }}
       </p>
       <template v-else-if="infectable">
         <button class="w-full px-3 py-1.5 text-sm" :class="confirming === 'infect' ? 'btn-danger' : 'btn-ghost'" :disabled="busy" data-test="infect" @click="confirmInfect">
-          {{ confirming === 'infect' ? 'Confirmer ? (une seule fois)' : '🦠 Infecter la victime de cette nuit' }}
+          <template v-if="confirming === 'infect'">Confirmer ? (une seule fois)</template><template v-else><Icon name="drop" /> Infecter la victime de cette nuit</template>
         </button>
-        <p class="text-xs text-slate-400">Au lieu de mourir, elle rejoindra la meute.</p>
+        <p class="text-xs text-ink-soft">Au lieu de mourir, elle rejoindra la meute.</p>
       </template>
-      <p v-else class="text-sm text-slate-400">Disponible une fois, la nuit.</p>
+      <p v-else class="text-sm text-ink-soft">Disponible une fois, la nuit.</p>
     </section>
 
     <!-- Corpses found here -->
-    <section v-if="corpsesHere.length" class="space-y-2 rounded-xl border border-slate-400/30 bg-slate-400/5 p-3" data-test="corpses-panel">
-      <h2 class="label">💀 Corps sur ton lieu</h2>
+    <section v-if="corpsesHere.length" class="action" data-test="corpses-panel">
+      <h2 class="font-bold"><Icon name="skull" /> Corps sur ton lieu</h2>
       <ul class="space-y-1.5">
         <li v-for="corpse in corpsesHere" :key="corpse.id" class="flex items-center gap-2 text-sm" :data-corpse="corpse.id">
           <span class="min-w-0 flex-1 truncate">{{ corpse.name }}</span>
@@ -665,7 +670,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
             data-test="corpse-report"
             @click="confirmCorpse('report', corpse.id)"
           >
-            {{ confirming === `report:${corpse.id}` ? 'Confirmer ?' : '📢 Signaler' }}
+            <template v-if="confirming === `report:${corpse.id}`">Confirmer ?</template><template v-else><Icon name="bell" /> Signaler</template>
           </button>
           <button
             v-if="corpse.resurrectable"
@@ -675,7 +680,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
             data-test="corpse-resurrect"
             @click="confirmCorpse('resurrect', corpse.id)"
           >
-            {{ confirming === `resurrect:${corpse.id}` ? 'Confirmer ?' : '✨ Ressusciter' }}
+            <template v-if="confirming === `resurrect:${corpse.id}`">Confirmer ?</template><template v-else><Icon name="potion" /> Ressusciter</template>
           </button>
         </li>
       </ul>

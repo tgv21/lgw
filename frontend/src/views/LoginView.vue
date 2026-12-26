@@ -24,14 +24,11 @@ async function onDevLogin() {
 </script>
 
 <template>
-  <section class="mx-auto mt-16 max-w-md text-center">
-    <img src="/moon.svg" alt="" class="mx-auto h-20 w-20 drop-shadow-[0_0_25px_rgba(245,196,107,0.45)]" />
-    <h1 class="mt-6 font-display text-4xl text-moon-300">Loup Garou World</h1>
-    <p class="mt-3 text-slate-400">
-      La nuit tombe sur le village. Rejoins une partie, déplace-toi sur la carte… et méfie-toi de tes voisins.
-    </p>
+  <section class="mx-auto max-w-sm pt-[12vh]">
+    <h1 class="font-display text-5xl leading-none font-medium">Loup Garou World</h1>
+    <p class="mt-3 text-base text-ink-soft">Connecte-toi pour rejoindre une partie.</p>
 
-    <div class="card mt-10 space-y-6 text-left">
+    <div class="card mt-8 space-y-6">
       <button v-if="session.options.discord" class="btn w-full bg-[#5865F2] py-3 text-white hover:bg-[#4752c4]" @click="loginWithDiscord">
         <svg viewBox="0 0 24 24" class="h-5 w-5 fill-current" aria-hidden="true">
           <path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.5C.6 9.1-.3 13.6.1 18a19.9 19.9 0 0 0 6 3l1.3-2a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.1-.8-9.6-3.6-13.6ZM8 15.3c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z" />
@@ -40,8 +37,8 @@ async function onDevLogin() {
       </button>
 
       <form v-if="session.options.devLogin" class="space-y-3" @submit.prevent="onDevLogin">
-        <p class="text-xs text-slate-400">
-          <span class="rounded bg-moon-400/15 px-1.5 py-0.5 font-semibold text-moon-300">dev</span>
+        <p class="text-xs text-ink-soft">
+          <span class="rounded bg-raised px-1.5 py-0.5 font-bold text-accent">dev</span>
           Le backend tourne avec le profil <code>dev</code> : choisis un nom de joueur. Un onglet = un joueur.
         </p>
         <label class="label" for="dev-name">Nom du joueur</label>
@@ -49,7 +46,7 @@ async function onDevLogin() {
         <button class="btn-primary w-full" :disabled="!devName.trim()">Entrer dans le village</button>
       </form>
 
-      <p v-if="error" class="text-sm text-blood-400">{{ error }}</p>
+      <p v-if="error" class="text-sm text-wolf">{{ error }}</p>
     </div>
   </section>
 </template>

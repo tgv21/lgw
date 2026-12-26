@@ -86,7 +86,7 @@ function onKeydown(event: KeyboardEvent) {
       :value="query"
       type="text"
       class="input w-full py-1.5 text-sm"
-      :class="model ? 'text-violet-200' : ''"
+      :class="model ? 'text-solo' : ''"
       :placeholder="placeholder"
       :aria-label="label"
       autocomplete="off"
@@ -100,7 +100,7 @@ function onKeydown(event: KeyboardEvent) {
     />
     <ul
       v-if="open && matches.length"
-      class="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-night-600 bg-night-800 py-1 text-sm shadow-xl"
+      class="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-line bg-raised py-1 text-sm"
       role="listbox"
       data-test="role-suggestions"
     >
@@ -110,7 +110,7 @@ function onKeydown(event: KeyboardEvent) {
         role="option"
         :aria-selected="index === active"
         class="cursor-pointer px-3 py-1"
-        :class="index === active ? 'bg-violet-500/20 text-violet-100' : 'text-slate-300'"
+        :class="index === active ? 'bg-glow text-on-glow' : 'text-ink'"
         :data-role="entry.role"
         @mousedown.prevent="choose(entry.role)"
         @mouseenter="active = index"
@@ -118,7 +118,7 @@ function onKeydown(event: KeyboardEvent) {
         {{ entry.label }}
       </li>
     </ul>
-    <p v-else-if="open && query && !matches.length" class="absolute z-20 mt-1 w-full rounded-lg border border-night-600 bg-night-800 px-3 py-1 text-sm text-slate-400" data-test="role-none">
+    <p v-else-if="open && query && !matches.length" class="absolute z-20 mt-1 w-full rounded-lg border border-line bg-raised px-3 py-1 text-sm text-ink-soft" data-test="role-none">
       Aucun rôle ne correspond.
     </p>
   </div>

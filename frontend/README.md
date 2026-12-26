@@ -45,17 +45,17 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    the host starts once it is empty, and every member is taken to the game. Leaving the page (other than to the
    game) leaves the lobby; a closed tab is noticed by the backend, which removes the member after a short
    delay (a reload keeps the place). When the host leaves, another member becomes the host (told by a toast);
-   the host can also hand the lobby over ("👑 Donner" next to a member, click twice to confirm). The last
+   the host can also hand the lobby over ("Donner" next to a member, click twice to confirm). The last
    member leaving deletes the lobby.
-3. **Game** (`/games/:id`): the map as a graph (places sized by capacity, `n/capacity`), the phase ("☀️ Jour 1", "🌙 Nuit 1") and the time left before it changes;
-   the game starts by day, and the map darkens at night. While alive, you only see the players on the same place as you: the other
+3. **Game** (`/games/:id`): the map as a graph (places sized by capacity, `n/capacity`), the phase ("Jour 1", "Nuit 1") and the time left before it changes;
+   the game starts by day, and the whole page is bright by day and dark at night; over the map, the sun or the moon crosses the sky as the phase goes by. While alive, you only see the players on the same place as you: the other
    places show `?/capacity`, and the player list says "lieu inconnu"; the dead and the spectators see
    everyone. Hover a token to see the player's name.
    The **role panel** shows your role ("Simple Villageois" and "Loup-Garou Simple" are the roles without power;
    "Villageois" and "Loup-Garou" are the sides), the side you win with and what the role does; for a werewolf, a red
    line "Camp des loups : …" lists the pack (the backend only tells a werewolf the side of the others, not their
-   exact role). A square frame in the top right corner, next to the name, will hold the picture of the role. Then one block per action you can take: a title with the name of the
-   action ("🛡️ Protéger · jour 2") and only what is needed to use it (whom to choose, what is still possible, what
+   exact role). A square frame in the top right corner, next to the name, holds the emblem of the side (`SideEmblem`) until each role has its picture. Then one block per action you can take: a title with the name of the
+   action ("Protéger, jour 2") and only what is needed to use it (whom to choose, what is still possible, what
    was done). The flair of Warwick (on the map), the vote (in the log) and your place (on the map) are not there.
    Where the viewer knows a player's side but not the exact role, the list and the map show the side.
    Click a place in dotted lines (linked to yours) to go there, then wait 20 s before the next move. A player
@@ -63,8 +63,8 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    the line above the map counts the moves left this phase (`movesLeft`) and the wait (`nextMoveAt`). At
    night, a living werewolf marks players on the same place ("Marquer" in the player list, click twice to
    confirm; each player once, a mark cannot be taken back). The werewolves follow the marks of the pack
-   (`GET /api/games/{id}/marks`, asked again after each change of the game): how many marks each player has ("🐺 2
-   marques (dont la tienne)"), never who marked whom, in the player list, on the map and in the "🐺 Marquer" block of the
+   (`GET /api/games/{id}/marks`, asked again after each change of the game): how many marks each player has ("2
+   marques (dont la tienne)"), never who marked whom, in the player list, on the map and in the "Marquer" block of the
    role panel. At dawn, the player marked by the most werewolves is devoured (drawn
    at random on a tie): the log announces it, and the list shows "dévoré pendant la nuit". By day from day 2
    (day 1 has no vote; "Le vote est ouvert" is announced in the log at each daybreak from day 2), every living
@@ -73,47 +73,47 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    your own vote. At dusk the result is announced in the log (the eliminated player, or nobody on a tie), and the eliminated player is shown "éliminé par
    le village". The other roles act from the role panel (a player to choose), the player list, or the card of a
    player on the map:
-   - **Voyante** / **Voyante bavarde**: by day (day 1 included), once per day, "🔮 Sonder" on a living player
-     shows their role (toast, "🔮 Sonder" block, and their role in the list from then on). The role seen by
+   - **Voyante** / **Voyante bavarde**: by day (day 1 included), once per day, "Sonder" on a living player
+     shows their role (toast, "Sonder" block, and their role in the list from then on). The role seen by
      the chatty seer is announced to everybody in the log, without saying whose.
-   - **Salvateur**: by day, once per day, "🛡️ Protéger" on a living player (themselves included), never the same
-     two days in a row; the panel, the list ("🛡️ protégé") and the map (🛡️ on the token) say who is protected for
+   - **Salvateur**: by day, once per day, "Protéger" on a living player (themselves included), never the same
+     two days in a row; the panel, the list ("protégé") and the map (a shield on the token) say who is protected for
      the coming night.
-   - **Warwick**: a werewolf; at night, the map rings in red the places where a single player stands ("👤 seul"), even where he does not see who it is; his own place is left out (the core
+   - **Warwick**: a werewolf; at night, the map rings in red the places where a single player stands ("seul"), even where he does not see who it is; his own place is left out (the core
      counts him when he is alone). No button: the backend asks again at
      nightfall and after every move and death of the night, and counts the changed places itself meanwhile.
    - **Idiot du village**: votes; the first time the village designates them, they survive: the log reveals them
      to everybody and they lose the vote ("révélé, ne vote plus" in the list).
    - **Assassin**: plays alone (team `SOLO`, "Solitaire"): every solo player is a side of their own and wins
-     only as the last one alive ("X a gagné seul !"). At night, "🗡️ Assassiner" (two clicks) kills at once a
-     player on the same place, in secret and without a corpse: nobody is told (a 🔒 secret entry in the log of the
+     only as the last one alive ("X a gagné seul !"). At night, "Assassiner" (two clicks) kills at once a
+     player on the same place, in secret and without a corpse: nobody is told (a secret entry in the log of the
      assassin and the victim only). Once per night, never two nights in a row (the panel says when the next one is
      possible and lists the murders). The salvateur does not protect from it.
    - **Sorcière**: once per game, day or night, brings back to life a player whose corpse lies on her place (if
-     the place is not full), instead of reporting it: "✨ Ressusciter" in the corpse menu on the map, the "Corps
-     sur ton lieu" panel or the list. Nothing is announced: only she and the revived player are told (🔒).
+     the place is not full), instead of reporting it: "Ressusciter" in the corpse menu on the map, the "Corps
+     sur ton lieu" panel or the list. Nothing is announced: only she and the revived player are told.
 
-   - **Chasseur**: at dawn, the role panel and a 🔒 entry of the log tell how many werewolves marked them. Once dead,
+   - **Chasseur**: at dawn, the role panel and a secret entry of the log tell how many werewolves marked them. Once dead,
      they get one shot, during the phase of their death and the next one: a gold banner above the map (with the time
-     left), a "🏹 Il te reste une balle" block at the top of the role panel (where they are taken at once), and "🏹 Tirer"
+     left), a "Il te reste une balle" block at the top of the role panel (where they are taken at once), and "Tirer"
      in the list (two clicks). The victim's death is announced to everybody, with the role.
    - **Montreur d'ours**: from day 2, each daybreak the log tells everybody how many times the bear growls: once per
      werewolf on the tamer's place (white, in a couple and infected included, even the tamer), not whose bear
      it is nor where.
-   - **Cupidon**: the first night only, "💘 Unir" two players (themselves allowed, two clicks). The lovers (team
-     `COUPLE`, "Couple") are told who the other one is, see each other with 💘 in the list and on the map, and get a
+   - **Cupidon**: the first night only, "Unir" two players (themselves allowed, two clicks). The lovers (team
+     `COUPLE`, "Couple") are told who the other one is, see each other with a heart in the list and on the map, and get a
      "Chat" tab: a chat only they read (500 characters per message, Enter sends), whose new messages pop up. The
      cupid joins the couple and wins with it without dying with it. If a lover dies, the other dies of grief; the couple
      is broken and every member, the dead lovers included, goes back to the side they would have had (told in the
      log). Each couple is a side of its own.
-   - **Kira** (solo): at night, once per night, names the role of any player ("📓" block: the role is typed, with
+   - **Kira** (solo): at night, once per night, names the role of any player ("Deviner un rôle" block: the role is typed, with
      suggestions, accents and case ignored, picked with a click or the arrows and Enter); if right, the player dies at
      dawn, in secret (a corpse to report), if Kira is still alive: "mort d'une crise cardiaque".
-   - **Infect Père des Loups**: a werewolf who, once per game at night, "🦠 Infecter": the pack's victim is infected
+   - **Infect Père des Loups**: a werewolf who, once per game at night, "Infecter": the pack's victim is infected
      instead of killed. Everybody learns that someone was infected; the infected player (told in secret) keeps their
      role, marks with the pack and moves once more at night; a lover stays in their couple and wins with it, and is a
      werewolf once it breaks. The announcement of the death of an infected player says it ("Il avait été infecté").
-   - **Loup-Garou Blanc** (solo): marks with the pack, which sees him as a werewolf; a night out of two, "🐺 Dévorer" a
+   - **Loup-Garou Blanc** (solo): marks with the pack, which sees him as a werewolf; a night out of two, "Dévorer" a
      player of his place, who dies at dawn in secret. The salvateur protects from neither Kira nor him.
 
    A game may end in a **draw** ("Égalité : personne ne gagne"): the last players died at the same time.
@@ -123,15 +123,15 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    or a night pops up at the bottom of the screen; the other announcements wait in the log.
 
    **Dead players and their corpse**: while the corpse of a dead player lies on the map (a secret death, not reported
-   yet: the witch may still bring them back), they see nothing more than before their death: the map is veiled ("💀 Ton
+   yet: the witch may still bring them back), they see nothing more than before their death: the map is veiled ("Ton
    corps gît à …"). Once it is reported or gone, they watch the whole game.
 
    **Secret deaths and corpses**: a death by the werewolves or the assassin is not announced; for the others the
    victim still looks alive (the backend hides it), only the victim, the werewolves or the assassin, and whoever
    found the corpse know. The werewolves' victim leaves a corpse where they died, for one day, that only the
-   players of that place see: a 💀 on the rim of the place on the map, "💀 corps à …, pas encore signalé" in the
-   list, and the "Corps sur ton lieu" panel. Hovering the 💀 opens its menu, like the card of a player (a click
-   locks it). Anyone there may "📢 Signaler" it (corpse menu on the map, the panel
+   players of that place see: a skull on the rim of the place on the map, "corps à …, pas encore signalé" in the
+   list, and the "Corps sur ton lieu" panel. Hovering the skull opens its menu, like the card of a player (a click
+   locks it). Anyone there may "Signaler" it (corpse menu on the map, the panel
    or the list; two clicks outside the map): the death is announced to everybody, with the role, and the corpse
    is taken away. A corpse takes no room on its place.
 
@@ -186,14 +186,25 @@ frontend/
 ├── public/               # static assets (moon icon)
 └── src/
     ├── main.ts, App.vue, router.ts   # routes; every page but /login needs a logged-in player
-    ├── style.css         # Tailwind theme (night, moon, blood) and small utilities (btn, card, input)
+    ├── style.css         # Tailwind theme (colors named by their use, for the night and for the day) and small utilities (btn, card, input)
     ├── api/              # types of the REST answers (types.ts), fetch client (cookies, CSRF, dev login headers, problem+json errors), endpoints, event streams (events.ts)
     ├── auth/             # session (logged-in player), dev login of the tab
-    ├── composables/      # live updates (useLive), toasts
-    ├── lib/              # pure logic: graph layout (force-directed), game rules shown by the UI
-    ├── components/       # MapBoard (SVG map), PlayerList, PlayerToken, AppHeader, ToastList
+    ├── composables/      # live updates (useLive), toasts, dimmed colors (useDim)
+    ├── lib/              # pure logic: graph layout (force-directed), firs of the map (scenery), icons, game rules shown by the UI
+    ├── components/       # MapBoard (SVG map), PlaceGlyph (drawing of each place), PhaseSky, Icon, PlayerList, PlayerToken, AppHeader, ToastList
     └── views/            # LoginView, LobbiesView, LobbyView, GameView
 ```
 
 The maps have no coordinates: `lib/layout.ts` places them with a deterministic force-directed layout
-(linked places attract, all places repel), so a map always looks the same.
+(linked places attract, all places repel), so a map always looks the same. On a narrow screen the same map is laid
+out upright.
+
+### Look
+
+The flat colors of a printed village ("image d'Épinal"). Every color is a variable of `style.css` named by its use
+(`ground`, `panel`, `ink`, `wolf`, `village`…), with a value for the night (the default) and one for the day
+(`<html data-phase="day">`, set by `GameView`), and both again, dimmed (a blue day, a darker night), for a player who
+turned the switch of the header (`<html data-dim>`, `useDim`, kept in the browser; until then, the dark mode of their system decides): use these, never a fixed shade, or
+the text gets unreadable in one of the printings. The colors fade from one to the other (`--fade`). The icons are ours (`lib/icons.ts`, `<Icon name="wolf" />`): no
+emoji, whose look changes with the system. A new place of the core gets its drawing in `PlaceGlyph.vue` (a house otherwise). The fonts (Grenze Gotisch for the
+titles, Alegreya Sans for the text) are bundled, nothing is loaded from another site.

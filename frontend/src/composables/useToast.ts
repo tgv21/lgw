@@ -1,6 +1,7 @@
 // Short messages shown at the bottom of the screen (errors of the backend, confirmations).
 
 import { reactive } from 'vue'
+import type { IconName } from '../lib/icons'
 
 export type ToastKind = 'info' | 'error'
 
@@ -8,20 +9,25 @@ export interface Toast {
   id: number
   message: string
   kind: ToastKind
+  icon?: IconName
 }
 
 export const toasts = reactive<Toast[]>([])
 let nextId = 1
 
-export function toast(message: string, kind: ToastKind = 'info', durationMs = 4000): void {
+export function toast(message: string, icon?: IconName): void {
+  show({ message, kind: 'info', icon }, 4000)
+}
+
+function show(content: Omit<Toast, 'id'>, durationMs: number): void {
   const id = nextId++
-  toasts.push({ id, message, kind })
+  toasts.push({ id, ...content })
   setTimeout(() => dismiss(id), durationMs)
 }
 
 export function toastError(error: unknown): void {
   const { detail, message } = (error ?? {}) as { detail?: string; message?: string }
-  toast(detail || message || 'Une erreur est survenue.', 'error', 6000)
+  show({ message: detail || message || 'Une erreur est survenue.', kind: 'error', icon: 'warning' }, 6000)
 }
 
 export function dismiss(id: number): void {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Icon from './Icon.vue'
 import { dismiss, toasts } from '../composables/useToast'
 </script>
 
@@ -9,11 +10,12 @@ import { dismiss, toasts } from '../composables/useToast'
         v-for="t in toasts"
         :key="t.id"
         role="status"
-        class="pointer-events-auto max-w-md rounded-xl px-4 py-2 text-sm shadow-lg shadow-black/40"
-        :class="t.kind === 'error' ? 'bg-blood-600 text-white' : 'bg-night-700 text-slate-100'"
+        class="pointer-events-auto flex max-w-md items-start gap-2 rounded-md text-left px-4 py-2 text-sm"
+        :class="t.kind === 'error' ? 'bg-wolf-fill text-white' : 'bg-raised text-ink'"
         @click="dismiss(t.id)"
       >
-        {{ t.message }}
+        <Icon v-if="t.icon" :name="t.icon" class="mt-[0.15rem]" />
+        <span>{{ t.message }}</span>
       </button>
     </TransitionGroup>
   </div>
@@ -28,5 +30,11 @@ import { dismiss, toasts } from '../composables/useToast'
 .toast-leave-to {
   opacity: 0;
   transform: translateY(8px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-enter-from,
+  .toast-leave-to {
+    transform: none;
+  }
 }
 </style>

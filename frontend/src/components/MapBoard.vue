@@ -23,9 +23,16 @@
 //
 // A player who leaves the viewer's place is shown, faded, on the place where they went, with an arrow, until they may
 // move again (the backend only tells those who were there).
+//
+// Each place has its drawing (PlaceGlyph), faded while somebody stands on it, among firs (lib/scenery). On a narrow
+// screen the map is laid out upright, so that the players stay large enough to be touched. The places where the player
+// can go and the players are reached with the keyboard too (Tab, then Enter).
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { Game, GameMap, GameRole, MapNode, Player } from '../api/types'
-import { layoutGraph } from '../lib/layout'
+import { layoutGraph, type Point } from '../lib/layout'
+import { FIR_CUT_PATH, FIR_PATH, plantFirs } from '../lib/scenery'
+import Icon from './Icon.vue'
+import PlaceGlyph from './PlaceGlyph.vue'
 import {
   describeMarks,
   awaitsBurial,
@@ -85,8 +92,26 @@ const emit = defineEmits<{
   report: [playerId: string]
 }>()
 
-const WIDTH = 1000
-const HEIGHT = 640
+/** Size of the drawing: wide, or upright on a narrow screen. */
+const narrowScreen = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 639px)') : null
+const narrow = ref(narrowScreen?.matches ?? false)
+const onScreenChange = (event: MediaQueryListEvent) => (narrow.value = event.matches)
+const size = computed(() => (narrow.value ? { width: 620, height: 740 } : { width: 1000, height: 640 }))
+/** Room above and below the places, for their rim and their names. */
+const TOP = 16
+const BOTTOM = 40
+const viewHeight = computed(() => size.value.height + TOP + BOTTOM)
+
+/** Where a point of the drawing is on the page, for what is laid over it. */
+function onPage(x: number, y: number) {
+  return { left: `${(x / size.value.width) * 100}%`, top: `${((y + TOP) / viewHeight.value) * 100}%` }
+}
+
+/** Keeps a card within the map: centered on its point, or to one side of it near an edge. */
+function shift(x: number): string {
+  const ratio = x / size.value.width
+  return ratio < 0.25 ? '-translate-x-6' : ratio > 0.75 ? '-translate-x-[calc(100%-1.5rem)]' : '-translate-x-1/2'
+}
 
 interface Place extends MapNode {
   x: number
@@ -162,7 +187,7 @@ interface Token {
 }
 
 const positions = computed(() =>
-  layoutGraph(props.map.nodes.map((n) => n.name), props.map.edges, { width: WIDTH, height: HEIGHT }),
+  layoutGraph(props.map.nodes.map((n) => n.name), props.map.edges, size.value),
 )
 const people = computed(() => occupants(props.game))
 const me = computed(() => props.game.players.find((p) => p.id === props.meId) ?? null)
@@ -225,6 +250,17 @@ const places = computed<Place[]>(() =>
     }
   }),
 )
+
+/** The firs, planted once per map (they do not depend on the game). */
+const firs = computed(() => {
+  const at = positions.value
+  return plantFirs(
+    props.map.nodes.map((node) => ({ name: node.name, r: radius(node), ...at[node.name]! })),
+    props.map.edges.flatMap(([a, b]) => (at[a] && at[b] ? [[at[a], at[b]] as [Point, Point]] : [])),
+    size.value.width,
+    size.value.height + BOTTOM,
+  )
+})
 
 const paths = computed(() =>
   props.map.edges.map(([a, b]) => {
@@ -311,6 +347,9 @@ const ghosts = computed<Ghost[]>(() => {
   })
 })
 
+/** The places where a departure is drawn: their drawing fades, like under the players. */
+const visited = computed(() => new Set(ghosts.value.map((ghost) => ghost.to.name)))
+
 /** Radius of a corpse's mark. */
 const CORPSE_R = 11
 
@@ -386,7 +425,7 @@ function corpseTitle(corpse: CorpseMark): string {
 const corpseCardStyle = computed(() => {
   const corpse = openCorpse.value
   if (!corpse) return undefined
-  return { left: `${(corpse.x / WIDTH) * 100}%`, top: `${((corpse.y + CORPSE_R + 6) / HEIGHT) * 100}%` }
+  return onPage(corpse.x, corpse.y + CORPSE_R + 6)
 })
 
 // The menu of a corpse that is gone (reported, brought back, or out of sight) closes.
@@ -482,20 +521,24 @@ function onDocumentPointerDown(event: PointerEvent) {
   if (target?.closest?.('[data-token]') && root.value?.contains(target)) return
   close()
 }
-onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown))
+onMounted(() => {
+  document.addEventListener('pointerdown', onDocumentPointerDown)
+  narrowScreen?.addEventListener('change', onScreenChange)
+})
 onBeforeUnmount(() => {
+  narrowScreen?.removeEventListener('change', onScreenChange)
   document.removeEventListener('pointerdown', onDocumentPointerDown)
   clearTimeout(hideTimer)
   clearTimeout(corpseHideTimer)
 })
 
 /** Above the token, or below it near the top of the map. */
-const cardBelow = computed(() => Boolean(hovered.value && hovered.value.y < HEIGHT * 0.3))
+const cardBelow = computed(() => Boolean(hovered.value && hovered.value.y < size.value.height * 0.3))
 const cardStyle = computed(() => {
   const token = hovered.value
   if (!token) return undefined
   const y = cardBelow.value ? token.y + TOKEN_R + 6 : token.y - TOKEN_R - 6
-  return { left: `${(token.x / WIDTH) * 100}%`, top: `${(y / HEIGHT) * 100}%` }
+  return onPage(token.x, y)
 })
 
 /** "2 marques (dont la tienne)": how many werewolves marked the player tonight, not who. */
@@ -558,95 +601,120 @@ function onPlaceClick(place: Place) {
 
 <template>
   <div ref="root" class="relative">
-    <svg :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" class="h-auto w-full select-none" role="img" :aria-label="`Carte ${map.name}`">
+    <svg :viewBox="`0 ${-TOP} ${size.width} ${viewHeight}`" class="land block h-auto w-full select-none" role="group" :aria-label="`Carte ${map.name}`">
       <defs>
-        <radialGradient id="place" cx="50%" cy="40%" r="65%">
-          <stop offset="0%" stop-color="#26305a" />
-          <stop offset="100%" stop-color="#121834" />
-        </radialGradient>
-        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="6" result="blur" />
-          <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-        </filter>
         <!-- Round crop of the avatars, relative to each image's box. -->
         <clipPath id="avatar-clip" clipPathUnits="objectBoundingBox">
           <circle cx="0.5" cy="0.5" r="0.5" />
         </clipPath>
         <marker id="departure-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto">
-          <path d="M0 0 L10 5 L0 10 Z" fill="#a5b4fc" />
+          <path d="M0 0 L10 5 L0 10 Z" fill="var(--color-dusk)" />
         </marker>
       </defs>
 
+      <!-- The roads, then the way out of the player's place, while they may take it. -->
+      <path
+        v-for="path in paths"
+        :key="`road-${path.key}`"
+        :d="`M${path.x1} ${path.y1}L${path.x2} ${path.y2}`"
+        stroke="var(--map-road)" stroke-width="18" stroke-linecap="round"
+      />
       <line
         v-for="path in paths"
         :key="path.key"
         :x1="path.x1" :y1="path.y1" :x2="path.x2" :y2="path.y2"
-        :stroke="path.fromMe ? '#f5c46b' : '#33406a'"
-        :stroke-width="path.fromMe ? 4 : 3"
+        :stroke="path.fromMe ? 'var(--map-go)' : 'var(--map-clearing)'"
+        :stroke-width="path.fromMe ? 3.5 : 2"
         :stroke-dasharray="path.fromMe ? '10 8' : undefined"
         stroke-linecap="round"
       />
+
+      <g class="pointer-events-none" data-test="scenery">
+        <g v-for="(fir, i) in firs" :key="i" :transform="`translate(${fir.x} ${fir.y}) scale(${fir.scale})`">
+          <path :d="FIR_PATH" fill="var(--map-fir)" />
+          <path :d="FIR_CUT_PATH" fill="var(--map-fir-cut)" />
+        </g>
+      </g>
 
       <g
         v-for="place in places"
         :key="place.name"
         :data-place="place.name"
         :class="place.move.ok && !busy ? 'cursor-pointer' : 'cursor-default'"
+        :role="place.move.ok ? 'button' : undefined"
+        :tabindex="place.move.ok ? 0 : undefined"
+        :aria-label="placeTitle(place)"
+        @mousedown.prevent
         @click="onPlaceClick(place)"
+        @keydown.enter.prevent="onPlaceClick(place)"
+        @keydown.space.prevent="onPlaceClick(place)"
       >
         <title>{{ placeTitle(place) }}</title>
         <circle
           :cx="place.x" :cy="place.y" :r="place.r"
-          fill="url(#place)"
-          :stroke="place.mine ? '#f5c46b' : place.move.ok ? '#fbe2a8' : place.full ? '#b32626' : '#33406a'"
-          :stroke-width="place.mine || place.move.ok ? 4 : 2"
+          fill="var(--map-clearing)"
+          :stroke="place.mine || place.move.ok ? 'var(--map-go)' : place.full ? '#b32626' : 'var(--map-rim)'"
+          :stroke-width="place.mine || place.full ? 5 : place.move.ok ? 4 : 2.5"
           :stroke-dasharray="place.move.ok ? '6 6' : undefined"
-          :filter="place.move.ok || place.mine ? 'url(#glow)' : undefined"
-          class="transition-all"
+          :class="(place.move.ok || place.mine) && 'halo'"
         />
+        <g
+          :transform="`translate(${place.x} ${place.y}) scale(${place.r / 34})`"
+          :opacity="place.here.length || visited.has(place.name) ? 0.28 : 1"
+          class="pointer-events-none"
+        >
+          <PlaceGlyph :place="place.name" />
+        </g>
+        <circle :cx="place.x" :cy="place.y" :r="place.r + 8" class="focus-ring" />
         <!-- Warwick's flair: a single player stands here. -->
         <g v-if="place.lonely" class="pointer-events-none" data-test="lonely">
           <circle
             :cx="place.x" :cy="place.y" :r="place.r + 9"
-            fill="none" stroke="#f26d6d" stroke-width="3" stroke-dasharray="4 7"
+            fill="none" stroke="var(--color-wolf)" stroke-width="3.500" stroke-dasharray="4 7"
             class="animate-pulse"
           />
           <rect
             :x="place.x + place.r * 0.72 - 32" :y="place.y + place.r * 0.72 - 13"
             width="64" height="26" rx="13"
-            fill="#b32626" stroke="#070a14" stroke-width="2"
+            fill="#b32626" stroke="var(--map-outline)" stroke-width="2"
           />
           <text
-            :x="place.x + place.r * 0.72" :y="place.y + place.r * 0.72 + 5"
-            text-anchor="middle"
+            :x="place.x + place.r * 0.72 - 6" :y="place.y + place.r * 0.72 + 5"
+            text-anchor="start"
             class="fill-white text-[14px] font-bold"
-          >👤 seul</text>
+          >seul</text>
+          <Icon name="person" class="text-white" :at="{ x: place.x + place.r * 0.72 - 17, y: place.y + place.r * 0.72, size: 14 }" />
         </g>
         <text
-          :x="place.x" :y="place.y + place.r + 22"
+          :x="place.x" :y="place.y + place.r + 25"
           text-anchor="middle"
-          class="fill-slate-200 font-display text-[22px]"
+          class="name font-display text-[27px] font-medium"
         >{{ place.name }}</text>
         <text
-          :x="place.x + place.r * 0.72" :y="place.y - place.r * 0.72"
+          :x="place.x" :y="place.y + place.r + 44"
           text-anchor="middle"
-          :class="place.full ? 'fill-blood-400' : 'fill-slate-400'"
-          class="text-[15px] font-semibold"
+          :class="place.full && 'full'"
+          class="name text-[17px] font-bold tabular-nums"
         >{{ place.known ? `${place.here.length}/${place.capacity}` : place.full ? 'plein' : `?/${place.capacity}` }}</text>
         <!-- On the player's place: moves left this phase (gold), or why they cannot move now (dark). -->
         <g v-if="place.mine && moveBadge" class="pointer-events-none" data-test="move-badge" :data-waiting="moveBadge.waiting">
           <rect
-            :x="place.x - place.r * 0.72 - 30" :y="place.y - place.r * 0.72 - 14"
+            :x="place.x - 30" :y="place.y - place.r - 25"
             width="60" height="26" rx="13"
-            :fill="moveBadge.waiting ? '#1b2342' : '#f5c46b'"
-            :stroke="moveBadge.waiting ? '#33406a' : '#070a14'" stroke-width="2"
+            :fill="moveBadge.waiting ? 'var(--color-panel)' : '#f4c443'"
+            stroke="var(--print-dark)" stroke-width="1.500"
           />
           <text
-            :x="place.x - place.r * 0.72" :y="place.y - place.r * 0.72 + 4.5"
-            text-anchor="middle"
-            :class="moveBadge.waiting ? 'fill-slate-300' : 'fill-night-950'"
+            :x="place.x - 1" :y="place.y - place.r - 6.500"
+            text-anchor="start"
+            :class="moveBadge.waiting ? 'fill-ink' : 'fill-on-glow'"
             class="text-[14px] font-bold tabular-nums"
-          >{{ moveBadge.waiting && moveBadge.text !== '0' ? '⏳' : '👣' }} {{ moveBadge.text }}</text>
+          >{{ moveBadge.text }}</text>
+          <Icon
+            :name="moveBadge.waiting && moveBadge.text !== '0' ? 'hourglass' : 'steps'"
+            :class="moveBadge.waiting ? 'text-ink' : 'text-on-glow'"
+            :at="{ x: place.x - 13, y: place.y - place.r - 12, size: 15 }"
+          />
         </g>
       </g>
 
@@ -666,13 +734,13 @@ function onPlaceClick(place: Place) {
           v-if="usable(corpse)"
           :cx="corpse.x" :cy="corpse.y" :r="CORPSE_R + 5"
           fill="none"
-          :stroke="openCorpseId === corpse.playerId ? '#f5c46b' : '#c4b5fd'"
+          :stroke="openCorpseId === corpse.playerId ? 'var(--map-go)' : 'var(--color-solo)'"
           :stroke-width="openCorpseId === corpse.playerId ? 3 : 2"
           :stroke-dasharray="openCorpseId === corpse.playerId ? undefined : '4 4'"
           :class="openCorpseId === corpse.playerId ? '' : 'animate-pulse'"
         />
-        <circle :cx="corpse.x" :cy="corpse.y" :r="CORPSE_R" fill="#1b2342" stroke="#070a14" stroke-width="2" />
-        <text :x="corpse.x" :y="corpse.y + 4.5" text-anchor="middle" class="pointer-events-none text-[13px]">💀</text>
+        <circle :cx="corpse.x" :cy="corpse.y" :r="CORPSE_R" fill="var(--color-panel)" stroke="var(--print-dark)" stroke-width="2" />
+        <Icon name="skull" class="pointer-events-none text-ink" :at="{ x: corpse.x, y: corpse.y, size: 15 }" />
       </g>
 
       <!-- Players who just left the viewer's place: an arrow, and their faded token where they went. -->
@@ -687,7 +755,7 @@ function onPlaceClick(place: Place) {
         <title>{{ ghost.name }} est parti vers {{ ghost.to.name }}</title>
         <path
           :d="`M${ghost.arrow.x1} ${ghost.arrow.y1} L${ghost.arrow.x2} ${ghost.arrow.y2}`"
-          fill="none" stroke="#a5b4fc" stroke-width="5" stroke-dasharray="12 8"
+          fill="none" stroke="var(--color-dusk)" stroke-width="5" stroke-dasharray="12 8"
           marker-end="url(#departure-arrow)"
           class="pointer-events-none"
         />
@@ -704,7 +772,7 @@ function onPlaceClick(place: Place) {
           />
           <text v-else :x="ghost.x" :y="ghost.y + 5" text-anchor="middle" class="fill-white text-[13px] font-bold">{{ ghost.label }}</text>
         </g>
-        <circle :cx="ghost.x" :cy="ghost.y" :r="TOKEN_R" fill="none" stroke="#a5b4fc" stroke-width="2" stroke-dasharray="4 3" />
+        <circle :cx="ghost.x" :cy="ghost.y" :r="TOKEN_R" fill="none" stroke="var(--color-dusk)" stroke-width="2" stroke-dasharray="4 3" />
       </g>
 
       <!-- Tokens above the places, outside their group: hovering one opens the player's card only. -->
@@ -713,7 +781,13 @@ function onPlaceClick(place: Place) {
         :key="token.player.id"
         :data-token="token.player.id"
         :aria-label="token.player.name"
+        role="button"
+        tabindex="0"
         :class="tokenCursor(token)"
+        @mousedown.prevent
+        @keydown.enter.prevent="onTokenClick(token)"
+        @keydown.space.prevent="onTokenClick(token)"
+        @keydown.esc="close"
         @mouseenter="open(token)"
         @mouseleave="leave"
         @click="onTokenClick(token)"
@@ -723,9 +797,8 @@ function onPlaceClick(place: Place) {
           v-if="hoveredId === token.player.id || acts(token)"
           :cx="token.x" :cy="token.y" :r="TOKEN_R + 5"
           fill="none"
-          :stroke="token.shootable ? '#fbbf24' : token.markable || token.devourable ? '#f26d6d' : token.assassinable ? '#c4b5fd' : token.seeable ? '#a5b4fc' : token.protectable ? '#6ee7b7' : '#fbe2a8'"
-          :stroke-width="hoveredId === token.player.id ? 3 : 1.5"
-          :stroke-opacity="hoveredId === token.player.id ? 1 : 0.5"
+          :stroke="token.markable || token.devourable ? 'var(--color-wolf)' : token.assassinable ? 'var(--color-solo)' : token.seeable && !token.shootable ? 'var(--color-dusk)' : token.protectable ? 'var(--color-village)' : 'var(--map-go)'"
+          :stroke-width="hoveredId === token.player.id ? 3 : 2"
           :stroke-dasharray="hoveredId === token.player.id ? undefined : '4 4'"
           class="pointer-events-none"
         />
@@ -747,26 +820,28 @@ function onPlaceClick(place: Place) {
         <circle
           :cx="token.x" :cy="token.y" :r="TOKEN_R"
           fill="none"
-          :stroke="token.isMe ? '#f5c46b' : '#070a14'"
-          :stroke-width="token.isMe ? 3 : 2"
+          :stroke="token.isMe ? '#f4c443' : 'var(--print-dark)'"
+          :stroke-width="token.isMe ? 4 : 2"
         />
+        <circle v-if="token.isMe" :cx="token.x" :cy="token.y" :r="TOKEN_R + 2.5" fill="none" stroke="var(--print-dark)" stroke-width="1.500" />
+        <circle :cx="token.x" :cy="token.y" :r="TOKEN_R + 8" class="focus-ring" />
         <!-- Badges: the viewer's vote (gold), a mark of the pack (red). -->
         <g v-if="token.myVote" class="pointer-events-none" data-test="token-my-vote">
-          <circle :cx="token.x + TOKEN_R * 0.75" :cy="token.y - TOKEN_R * 0.75" r="7" fill="#f5c46b" stroke="#070a14" stroke-width="2" />
-          <text :x="token.x + TOKEN_R * 0.75" :y="token.y - TOKEN_R * 0.75 + 3.5" text-anchor="middle" class="fill-night-950 text-[10px] font-bold">✓</text>
+          <circle :cx="token.x + TOKEN_R * 0.75" :cy="token.y - TOKEN_R * 0.75" r="7" fill="#f4c443" stroke="var(--print-dark)" stroke-width="2" />
+          <text :x="token.x + TOKEN_R * 0.75" :y="token.y - TOKEN_R * 0.75 + 3.5" text-anchor="middle" class="fill-on-glow text-[10px] font-bold">✓</text>
         </g>
         <g v-if="token.lover" class="pointer-events-none" data-test="token-lover">
-          <circle :cx="token.x - TOKEN_R * 0.75" :cy="token.y + TOKEN_R * 0.75" r="8" fill="#831843" stroke="#070a14" stroke-width="2" />
-          <text :x="token.x - TOKEN_R * 0.75" :y="token.y + TOKEN_R * 0.75 + 3.5" text-anchor="middle" class="text-[9px]">💘</text>
+          <circle :cx="token.x - TOKEN_R * 0.75" :cy="token.y + TOKEN_R * 0.75" r="8" fill="#831843" stroke="var(--print-dark)" stroke-width="2" />
+          <Icon name="heart" class="text-white" :at="{ x: token.x - TOKEN_R * 0.75, y: token.y + TOKEN_R * 0.75 + 0.5, size: 10 }" />
         </g>
         <g v-if="token.guarded" class="pointer-events-none" data-test="token-guarded">
-          <circle :cx="token.x + TOKEN_R * 0.75" :cy="token.y + TOKEN_R * 0.75" r="8" fill="#065f46" stroke="#070a14" stroke-width="2" />
-          <text :x="token.x + TOKEN_R * 0.75" :y="token.y + TOKEN_R * 0.75 + 3.5" text-anchor="middle" class="text-[9px]">🛡️</text>
+          <circle :cx="token.x + TOKEN_R * 0.75" :cy="token.y + TOKEN_R * 0.75" r="8" fill="#065f46" stroke="var(--print-dark)" stroke-width="2" />
+          <Icon name="shield" class="text-white" :at="{ x: token.x + TOKEN_R * 0.75, y: token.y + TOKEN_R * 0.75, size: 10 }" />
         </g>
         <circle
           v-if="token.marked"
           :cx="token.x - TOKEN_R * 0.75" :cy="token.y - TOKEN_R * 0.75" r="6"
-          fill="#dc3c3c" stroke="#070a14" stroke-width="2"
+          fill="#d9362b" stroke="var(--print-dark)" stroke-width="2"
           class="pointer-events-none"
           data-test="token-marked"
         />
@@ -776,12 +851,12 @@ function onPlaceClick(place: Place) {
     <!-- A dead player whose corpse still lies on the map sees nothing: they may yet be brought back to life. -->
     <div
       v-if="buried"
-      class="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-night-950/70 p-6 text-center backdrop-blur-[2px]"
+      class="pointer-events-none absolute inset-0 flex items-center justify-center bg-ground/85 p-6 text-center"
       data-test="burial-veil"
     >
       <div class="max-w-sm space-y-1">
-        <p class="font-display text-2xl text-slate-200">💀 Ton corps gît à {{ buried.place }}</p>
-        <p class="text-sm text-slate-400">Tant qu'il n'a pas été signalé ou n'a pas disparu, tu ne vois plus rien : on pourrait encore te ramener à la vie.</p>
+        <p class="font-display text-2xl text-ink"><Icon name="skull" /> Ton corps gît à {{ buried.place }}</p>
+        <p class="text-sm text-ink-soft">Tant qu'il n'a pas été signalé ou n'a pas disparu, tu ne vois plus rien : on pourrait encore te ramener à la vie.</p>
       </div>
     </div>
 
@@ -792,16 +867,16 @@ function onPlaceClick(place: Place) {
       role="dialog"
       :aria-label="`Corps de ${openCorpse.name}`"
       data-test="corpse-menu"
-      class="absolute z-20 -translate-x-1/2 rounded-xl border bg-night-950/95 px-3 py-2 text-sm shadow-lg shadow-black/40 backdrop-blur"
-      :class="corpsePinned ? 'border-moon-400' : 'border-violet-400/60'"
+      class="absolute z-20 rounded-md border bg-panel px-3 py-2 text-sm"
+      :class="[shift(openCorpse.x), corpsePinned ? 'border-accent' : 'border-line']"
       :style="corpseCardStyle"
       :data-pinned="corpsePinned"
       @mouseenter="stayOnCorpse"
       @mouseleave="leaveCorpse"
       @click="corpsePinned = true"
     >
-      <p class="whitespace-nowrap font-semibold text-slate-100">💀 Corps de {{ openCorpse.name }}</p>
-      <p class="mt-0.5 whitespace-nowrap text-xs text-slate-400">Personne n'a encore signalé sa mort.</p>
+      <p class="whitespace-nowrap font-bold text-ink"><Icon name="skull" /> Corps de {{ openCorpse.name }}</p>
+      <p class="mt-0.5 whitespace-nowrap text-xs text-ink-soft">Personne n'a encore signalé sa mort.</p>
       <div v-if="usable(openCorpse)" class="mt-2 flex gap-2">
         <button
           v-if="openCorpse.reportable"
@@ -810,7 +885,7 @@ function onPlaceClick(place: Place) {
           data-test="corpse-report"
           @click.stop="onCorpseAction('report', openCorpse)"
         >
-          📢 Signaler
+          <Icon name="bell" /> Signaler
         </button>
         <button
           v-if="openCorpse.resurrectable"
@@ -819,7 +894,7 @@ function onPlaceClick(place: Place) {
           data-test="corpse-resurrect"
           @click.stop="onCorpseAction('resurrect', openCorpse)"
         >
-          ✨ Ressusciter
+          <Icon name="potion" /> Ressusciter
         </button>
       </div>
     </div>
@@ -829,8 +904,8 @@ function onPlaceClick(place: Place) {
       role="dialog"
       :aria-label="hovered.player.name"
       data-test="token-tooltip"
-      class="absolute z-20 -translate-x-1/2 rounded-xl border bg-night-950/95 px-3 py-2 text-sm shadow-lg shadow-black/40 backdrop-blur"
-      :class="[cardBelow ? '' : '-translate-y-full', pinned ? 'border-moon-400' : 'border-night-600']"
+      class="absolute z-20 rounded-md border bg-panel px-3 py-2 text-sm"
+      :class="[shift(hovered.x), cardBelow ? '' : '-translate-y-full', pinned ? 'border-accent' : 'border-line']"
       :style="cardStyle"
       :data-pinned="pinned"
       ref="card"
@@ -839,18 +914,18 @@ function onPlaceClick(place: Place) {
       @mousemove="onCardMove"
       @click="pin"
     >
-      <p class="whitespace-nowrap font-semibold text-slate-100" data-test="token-name">
+      <p class="whitespace-nowrap font-bold text-ink" data-test="token-name">
         {{ hovered.player.name || hovered.player.id }}
-        <span v-if="hovered.isMe" class="font-normal text-moon-400">(toi)</span>
+        <span v-if="hovered.isMe" class="font-normal text-accent">(toi)</span>
       </p>
-      <p v-if="knownRoleLabel(hovered.player) || hovered.myVote || hovered.player.voted || hovered.marked" class="mt-0.5 space-x-1 whitespace-nowrap text-xs text-slate-400">
+      <p v-if="knownRoleLabel(hovered.player) || hovered.myVote || hovered.player.voted || hovered.marked" class="mt-0.5 space-x-3 whitespace-nowrap text-xs text-ink-soft">
         <span v-if="knownRoleLabel(hovered.player)" :class="roleColor(hovered.player.role, hovered.player.team)">{{ knownRoleLabel(hovered.player) }}</span>
-        <span v-if="game.status === 'RUNNING' && game.phase === 'DAY' && hovered.player.voted">· a voté</span>
-        <span v-if="hovered.myVote" class="text-moon-300">· 🗳️ ton vote</span>
-        <span v-if="markedBy(hovered.player)" class="text-blood-400">· 🐺 {{ markedBy(hovered.player) }}</span>
+        <span v-if="game.status === 'RUNNING' && game.phase === 'DAY' && hovered.player.voted">a voté</span>
+        <span v-if="hovered.myVote" class="text-accent"><Icon name="vote" /> ton vote</span>
+        <span v-if="markedBy(hovered.player)" class="text-wolf"><Icon name="wolf" /> {{ markedBy(hovered.player) }}</span>
       </p>
-      <p v-if="hovered.guarded" class="mt-0.5 whitespace-nowrap text-xs text-emerald-300">🛡️ sous ta protection</p>
-      <p v-if="hovered.lover && !hovered.isMe" class="mt-0.5 whitespace-nowrap text-xs text-pink-300">💘 amoureux</p>
+      <p v-if="hovered.guarded" class="mt-0.5 whitespace-nowrap text-xs text-village"><Icon name="shield" /> sous ta protection</p>
+      <p v-if="hovered.lover && !hovered.isMe" class="mt-0.5 whitespace-nowrap text-xs text-couple"><Icon name="heart" /> amoureux</p>
       <div v-if="acts(hovered)" class="mt-2 flex gap-2">
         <button
           v-if="hovered.votable"
@@ -879,7 +954,7 @@ function onPlaceClick(place: Place) {
           data-test="token-assassinate"
           @click.stop="confirmThen('assassinate', hovered)"
         >
-          {{ isConfirming('assassinate', hovered) ? 'Confirmer ?' : '🗡️ Assassiner' }}
+          <template v-if="isConfirming('assassinate', hovered)">Confirmer ?</template><template v-else><Icon name="dagger" /> Assassiner</template>
         </button>
         <button
           v-if="hovered.shootable"
@@ -889,7 +964,7 @@ function onPlaceClick(place: Place) {
           data-test="token-shoot"
           @click.stop="confirmThen('shoot', hovered)"
         >
-          {{ isConfirming('shoot', hovered) ? 'Confirmer ?' : '🏹 Tirer' }}
+          <template v-if="isConfirming('shoot', hovered)">Confirmer ?</template><template v-else><Icon name="bow" /> Tirer</template>
         </button>
         <button
           v-if="hovered.devourable"
@@ -899,7 +974,7 @@ function onPlaceClick(place: Place) {
           data-test="token-devour"
           @click.stop="confirmThen('devour', hovered)"
         >
-          {{ isConfirming('devour', hovered) ? 'Confirmer ?' : '🐺 Dévorer' }}
+          <template v-if="isConfirming('devour', hovered)">Confirmer ?</template><template v-else><Icon name="wolf" /> Dévorer</template>
         </button>
         <button
           v-if="hovered.seeable"
@@ -908,7 +983,7 @@ function onPlaceClick(place: Place) {
           data-test="token-see"
           @click.stop="emit('see', hovered.player.id)"
         >
-          🔮 Sonder
+          <Icon name="eye" /> Sonder
         </button>
         <button
           v-if="hovered.protectable"
@@ -917,9 +992,44 @@ function onPlaceClick(place: Place) {
           data-test="token-protect"
           @click.stop="emit('protect', hovered.player.id)"
         >
-          🛡️ Protéger
+          <Icon name="shield" /> Protéger
         </button>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.land {
+  background: var(--map-land);
+}
+/* The names stay readable over the firs and the roads. */
+.name {
+  fill: var(--map-text);
+  stroke: var(--map-outline);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.name.full {
+  fill: var(--color-wolf);
+}
+.halo {
+  filter: drop-shadow(0 0 7px var(--map-halo));
+}
+/* The outline of the browser is a square around the drawing: a ring that follows its shape instead, for the keyboard
+   only (a click does not give the focus). */
+g:focus {
+  outline: none;
+}
+.focus-ring {
+  display: none;
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 4px;
+  pointer-events: none;
+}
+g:focus-visible > .focus-ring {
+  display: inline;
+}
+</style>
