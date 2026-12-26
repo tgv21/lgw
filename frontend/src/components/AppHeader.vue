@@ -18,7 +18,7 @@ async function onLogout() {
   <header class="sticky top-0 z-40 bg-ground">
     <div class="mx-auto flex max-w-7xl items-center justify-between px-3 py-3 sm:px-6">
       <RouterLink :to="{ name: 'lobbies' }" class="flex items-center gap-2">
-        <img src="/moon.svg" alt="" class="size-6 sm:size-7" />
+        <img src="/moon.svg" alt="" class="size-6 max-[400px]:hidden sm:size-7" />
         <span class="font-display text-xl font-medium sm:text-2xl whitespace-nowrap text-ink">Loup Garou World</span>
       </RouterLink>
       <div v-if="session.user" class="flex items-center gap-2 sm:gap-3">
