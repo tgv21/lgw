@@ -82,6 +82,8 @@ final class Game {
     private final Map<String, Integer> movesThisPhase = new HashMap<>();
     /** When the backend learnt the last accepted move of each player. */
     private final Map<String, Instant> lastMoves = new HashMap<>();
+    /** The last move of each player, with who saw them leave; dropped once too old to be shown. */
+    private final Map<String, GameView.WitnessedDeparture> departures = new LinkedHashMap<>();
     /** Roles seen by each seer ({@code SEE}), oldest first. */
     private final Map<String, List<GameView.RoleSight>> seenRoles = new HashMap<>();
     /** Players protected by each bodyguard ({@code PROTECT}), oldest first. */
@@ -708,6 +710,7 @@ final class Game {
     synchronized void move(String player, String to, Instant at) {
         if (Boolean.TRUE.equals(alive.get(player))) {
             String from = positions.put(player, to);
+            witnessDeparture(player, from, to, at);
             // The lists of Warwick are stale until the core answers again: the two places are counted again now.
             updateLoners(from, to);
             // Whoever reaches a corpse finds it.
@@ -718,6 +721,25 @@ final class Game {
             });
             movesThisPhase.merge(player, 1, Integer::sum);
             lastMoves.put(player, at);
+        }
+    }
+
+    /** The living players of {@code from} see where {@code player} goes, until {@code player} may move again. */
+    private void witnessDeparture(String player, String from, String to, Instant at) {
+        departures.values().removeIf(old -> !old.departure().until().isAfter(at));
+        departures.remove(player);
+        if (from == null) {
+            return;
+        }
+        Set<String> witnesses = new HashSet<>();
+        positions.forEach((other, place) -> {
+            if (!other.equals(player) && place.equals(from) && isAlive(other)) {
+                witnesses.add(other);
+            }
+        });
+        if (!witnesses.isEmpty()) {
+            departures.put(player, new GameView.WitnessedDeparture(
+                    new GameView.Departure(player, from, to, at.plus(MOVE_COOLDOWN)), witnesses));
         }
     }
 
@@ -805,7 +827,8 @@ final class Game {
                 List.copyOf(players), List.copyOf(voteResults), compositionVisible, rolesInPlay(), winningTeam,
                 winners, interruptionReason, createdBy, createdAt, List.copyOf(log), secrets(),
                 corpses.entrySet().stream().map(entry -> new GameView.Corpse(entry.getKey(), entry.getValue())).toList(),
-                fullPlaces(), revision, new GameView.Secrecy(copyOfHiddenDeaths(), fullAround(), pack, coupleSight()));
+                fullPlaces(), List.of(), revision, new GameView.Secrecy(copyOfHiddenDeaths(), fullAround(), pack,
+                        coupleSight(), List.copyOf(departures.values())));
     }
 
     /** For each member of a couple, its lovers. */

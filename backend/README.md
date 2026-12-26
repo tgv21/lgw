@@ -176,7 +176,7 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 |----------------------------------|------------------------------------------------------|----------------------------------------------------------|
 | `POST /api/games`                | `{"map":"village","players":["a","b",…],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}` (`phaseDurationSeconds` optional) | 201 + game: the core validated the configuration, started the game by day, gave the roles and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
-| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`, `speed`, `movesLeft`, `nextMoveAt`, `roleRevealed`, `lostAbilities`, `gainedAbilities`), `voteResults`, `compositionVisible`, `rolesInPlay`, winners, `log`, `secrets`, `corpses`, `fullPlaces`, `revision`. 404 if unknown |
+| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`, `speed`, `movesLeft`, `nextMoveAt`, `roleRevealed`, `lostAbilities`, `gainedAbilities`), `voteResults`, `compositionVisible`, `rolesInPlay`, winners, `log`, `secrets`, `corpses`, `fullPlaces`, `departures`, `revision`. 404 if unknown |
 | `GET /api/games/{id}/events`     |                                                      | the game live, as this player sees it (Server-Sent Events, see below). 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
 | `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, no move left this phase, or the player moved less than 20 s ago |
@@ -295,6 +295,10 @@ alone, or nothing):
   `PLAYER_REVIVED` log entry tells the witch and them. `secrets.<witch>.revivals` lists it.
 - **Full places**: `fullPlaces` lists the places holding as many living players as their capacity; a living
   player only learns it for the places linked to theirs (where they could go).
+- **Departures**: when a player moves, the living players of the place they left learn where they went:
+  `departures` lists `{"playerId":"a","from":"barn","to":"well","until":"…"}` to them only. `until` is the move plus
+  20 s, the earliest that player may move again: the page must not show it any longer. An entry may stay in the
+  list after `until`, until the next move of the game drops it.
 - **Revision**: `revision` grows with every change of the game. An answer to a request may arrive after a newer
   live update: keep the state with the higher revision.
 - **Couples** (`PAIR`, cupid, the first night): `target` and `secondTarget` become lovers (team `COUPLE`); the cupid

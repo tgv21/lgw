@@ -39,6 +39,9 @@ import java.util.Set;
  *                             of their own place
  * @param fullPlaces           the places where no one else can go (as many living players as their capacity); while
  *                             the game runs, a living player only learns it for the places next to theirs
+ * @param departures           the players the viewer saw leave their place, and where they went, each until the end of
+ *                             the wait after that move; only for a living player of a running game (whoever sees the
+ *                             whole map does not need it)
  * @param revision             grows with every change of the game: of two states, the one with the higher revision is
  *                             the latest (an answer to a request may arrive after a newer live update)
  * @param secrecy              what the backend needs to hide while the game runs; never sent
@@ -64,6 +67,7 @@ public record GameView(
         Map<String, PlayerSecrets> secrets,
         List<Corpse> corpses,
         List<String> fullPlaces,
+        List<Departure> departures,
         long revision,
         @JsonIgnore Secrecy secrecy) {
 
@@ -78,6 +82,7 @@ public record GameView(
         secrets = secrets == null ? Map.of() : secrets;
         corpses = corpses == null ? List.of() : corpses;
         fullPlaces = fullPlaces == null ? List.of() : fullPlaces;
+        departures = departures == null ? List.of() : departures;
         secrecy = secrecy == null ? Secrecy.NONE : secrecy;
     }
 
@@ -89,7 +94,7 @@ public record GameView(
                     List<LogEntry> log, Map<String, PlayerSecrets> secrets, List<Corpse> corpses) {
         this(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, players, voteResults, compositionVisible,
                 rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log, secrets, corpses,
-                List.of(), 0, Secrecy.NONE);
+                List.of(), List.of(), 0, Secrecy.NONE);
     }
 
     /**
@@ -102,9 +107,10 @@ public record GameView(
      *                     alive: they see each other as werewolves, whatever their real team (the white werewolf, a
      *                     werewolf or an infected player in a couple)
      * @param coupleSight  for each member of a couple, the lovers of their couple: they see their team ({@code COUPLE})
+     * @param departures   the last moves, with who saw them
      */
     public record Secrecy(Map<String, Set<String>> hiddenDeaths, Map<String, List<String>> fullAround, Set<String> pack,
-                          Map<String, Set<String>> coupleSight) {
+                          Map<String, Set<String>> coupleSight, List<WitnessedDeparture> departures) {
 
         public static final Secrecy NONE = new Secrecy(Map.of(), Map.of());
 
@@ -113,11 +119,12 @@ public record GameView(
             fullAround = fullAround == null ? Map.of() : fullAround;
             pack = pack == null ? Set.of() : Set.copyOf(pack);
             coupleSight = coupleSight == null ? Map.of() : coupleSight;
+            departures = departures == null ? List.of() : departures;
         }
 
         /** Without pack nor couples: the werewolves are the players of the werewolf team. */
         public Secrecy(Map<String, Set<String>> hiddenDeaths, Map<String, List<String>> fullAround) {
-            this(hiddenDeaths, fullAround, null, null);
+            this(hiddenDeaths, fullAround, null, null, null);
         }
     }
 
@@ -177,6 +184,7 @@ public record GameView(
      *       whoever found the corpse know it; the role is only revealed by the announcement;</li>
      *   <li>a living player only sees the corpses of their place, the secret log entries meant for them, and which
      *       places next to theirs are full;</li>
+     *   <li>a living player who saw someone leave their place learns where they went ({@link #departures()});</li>
      *   <li>against whom a player voted today is secret, except for the voter (everybody sees who voted);</li>
      *   <li>the speed, moves left and end of the wait after the last move are secret, except for the player;</li>
      *   <li>the roles still in play are hidden if the composition is not visible.</li>
@@ -254,10 +262,15 @@ public record GameView(
                 .toList();
         List<String> full = seesEveryPlace ? fullPlaces
                 : viewerPlace == null ? List.of() : secrecy.fullAround().getOrDefault(viewerPlace, List.of());
+        List<Departure> seenLeaving = viewer == null || !viewer.alive() ? List.of()
+                : secrecy.departures().stream()
+                        .filter(witnessed -> witnessed.witnesses().contains(viewerId))
+                        .map(WitnessedDeparture::departure)
+                        .toList();
         return new GameView(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, visible, voteResults,
                 compositionVisible, compositionVisible ? rolesInPlay : null,
                 winningTeam, winners, interruptionReason, createdBy, createdAt, heard,
-                viewerSecrets == null ? Map.of() : Map.of(viewerId, viewerSecrets), found, full, revision,
+                viewerSecrets == null ? Map.of() : Map.of(viewerId, viewerSecrets), found, full, seenLeaving, revision,
                 Secrecy.NONE);
     }
 
@@ -268,6 +281,25 @@ public record GameView(
      * @param place    where they died
      */
     public record Corpse(String playerId, String place) {
+    }
+
+    /**
+     * A player who left a place, as told to those who were there.
+     *
+     * @param playerId who left
+     * @param from     the place they left
+     * @param to       the place next to it where they went
+     * @param until    when to stop showing it: the end of the 20 s wait of that player, who may be elsewhere afterwards
+     */
+    public record Departure(String playerId, String from, String to, Instant until) {
+    }
+
+    /** A departure and the living players who were on the place left; never sent as is. */
+    record WitnessedDeparture(Departure departure, Set<String> witnesses) {
+
+        WitnessedDeparture {
+            witnesses = Set.copyOf(witnesses);
+        }
     }
 
     /**
