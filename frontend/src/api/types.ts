@@ -297,7 +297,7 @@ export interface GameLogEntry {
   reason?: string
   /** `PLAYER_DIED`: who reported the corpse, which announced the death. */
   reporterId?: string
-  /** `BEAR_GROWLED`: the place of the bear tamer. */
+  /** `BEAR_GROWLED`: the place of the bear tamer; like `playerId`, only told to the tamer while the game runs. */
   place?: string
   /** `BEAR_GROWLED`: the werewolves next to the tamer; `MARKS_SENSED`: the marks of the night. */
   count?: number

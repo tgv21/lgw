@@ -97,8 +97,9 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
      they get one shot, during the phase of their death and the next one: a gold banner above the map (with the time
      left), a "🏹 Il te reste une balle" block at the top of the role panel (where they are taken at once), and "🏹 Tirer"
      in the list (two clicks). The victim's death is announced to everybody, with the role.
-   - **Montreur d'ours**: from day 2, each daybreak the log tells everybody whether the bear growls and how many players
-     of the werewolf team stand by the tamer (neither the white werewolf nor a werewolf in a couple), not where.
+   - **Montreur d'ours**: from day 2, each daybreak the log tells everybody how many times the bear growls: once per
+     werewolf on the tamer's place (white, in a couple and infected included, even the tamer), not whose bear
+     it is nor where.
    - **Cupidon**: the first night only, "💘 Unir" two players (themselves allowed, two clicks). The lovers (team
      `COUPLE`, "Couple") are told who the other one is, see each other with 💘 in the list and on the map, and get a
      "Chat" tab: a chat only they read (500 characters per message, Enter sends), whose new messages pop up. The
