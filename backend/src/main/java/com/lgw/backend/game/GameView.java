@@ -246,6 +246,7 @@ public record GameView(
                 .toList();
         List<LogEntry> heard = log.stream()
                 .filter(entry -> seesEveryPlace || entry.audience() == null || entry.audience().contains(viewerId))
+                .map(entry -> entry.heardBy(viewerId))
                 .toList();
         List<Corpse> found = corpses.stream()
                 .filter(corpse -> seesEveryPlace || corpse.place().equals(viewerPlace)
@@ -492,7 +493,8 @@ public record GameView(
      * @param phase      phase of the game at that moment
      * @param day        day of the game at that moment
      * @param reporterId {@code PLAYER_DIED}: who reported the corpse, which announced the death
-     * @param place      {@code BEAR_GROWLED}: the place of the bear tamer
+     * @param place      {@code BEAR_GROWLED}: the place of the bear tamer; like {@code playerId}, only told to the tamer
+     *                   while the game runs
      * @param count      {@code BEAR_GROWLED}: the werewolves next to the tamer; {@code MARKS_SENSED}: the marks
      * @param ability    {@code DEATH_ABILITY}: the ability the dead player may still use
      * @param infected   {@code PLAYER_DIED} announced with the role: {@code true} if the dead player had been infected,
@@ -555,7 +557,19 @@ public record GameView(
         public static final String COUPLE_JOINED = "COUPLE_JOINED";
         public static final String COUPLE_LEFT = "COUPLE_LEFT";
 
-        /** The bear of {@code tamer} growls (or not) at daybreak: {@code werewolves} on their place. Public. */
+        /**
+         * The entry as {@code viewerId} hears it while the game runs: everybody hears the bear growl, but only its
+         * tamer knows whose bear it is, and where.
+         */
+        LogEntry heardBy(String viewerId) {
+            return !BEAR_GROWLED.equals(type) || viewerId.equals(playerId) ? this
+                    : told(at, type, phase, day, null, null, null, null, count, null, null);
+        }
+
+        /**
+         * The bear of {@code tamer} growls (or not) at daybreak: {@code werewolves} on their place. Public, without
+         * the tamer nor the place ({@link #heardBy}).
+         */
         static LogEntry bearGrowled(Instant at, Phase phase, int day, String tamer, String place, int werewolves) {
             return told(at, BEAR_GROWLED, phase, day, tamer, null, null, place, werewolves, null, null);
         }

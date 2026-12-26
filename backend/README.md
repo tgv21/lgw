@@ -236,7 +236,7 @@ that do not apply are left out:
 | `PLAYER_DIED`      | `playerId`, `cause` (`ADMIN`, `WEREWOLVES`, `VOTE`, `ASSASSIN`, `LOVE`, `HUNTER`, `KIRA`, `WHITE_WEREWOLF`, `LEFT`), `role` and `team` of the dead player; `reporterId` when the report of the corpse announced it; `infected` `true` when the dead player had been infected (only with the role). Never the killer. Secret, without `role` nor `team`, for a death by the werewolves (told to the victim and the pack), the assassin, Kira or the white werewolf (the victim and the killer), and for a lover dying of grief (`LOVE`) while the death of the other lover is still secret (told to whoever knew it). The hunter's shot is public |
 | `DEATH_ABILITY`    | `playerId` died but may still use `ability` (`SHOOT`) during this phase and the next. Secret: told to them |
 | `MARKS_SENSED`     | `playerId` the hunter, `count` the werewolves who marked them during the night that ends. Secret: told to them |
-| `BEAR_GROWLED`     | `playerId` the bear tamer, `place` their place, `count` the players of the werewolf team there (the tamer excluded): each day from day 2 |
+| `BEAR_GROWLED`     | `count` the werewolves on the place of the bear tamer (white, in a couple and infected included, even the tamer): each day from day 2. `playerId` the tamer and `place` their place: only for the tamer while the game runs |
 | `PLAYER_INFECTED`  | `playerId` was infected instead of devoured. Secret: told to them and to the pack |
 | `INFECTION_ANNOUNCED` | somebody was infected, nobody named |
 | `COUPLE_FORMED`    | `players` the lover told, then the other lover. Secret: told to that lover |
