@@ -4,8 +4,9 @@ This document lists, in order, everything the core resolves on its own: at each 
 a day, end of a night, start of the next phase) and when a player dies. The order of the messages sent
 to the backend is the order of this document.
 
-The order is enforced by `Game` (`advancePhase`, `closeVote`, `closeNight`, `startPhase`, `die`) and
-locked by `GameResolutionOrderTest`: update both with this file.
+The order is enforced by `Game` (`advancePhase`, `closeVote`, `closeNight`, `startPhase`),
+`NightState.close` (the choice of the victims of a night) and `DeathResolver` (`die`), and locked by
+`GameResolutionOrderTest`: update them with this file.
 
 ## How it works
 

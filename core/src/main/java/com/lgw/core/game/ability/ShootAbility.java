@@ -40,6 +40,6 @@ final class ShootAbility implements ActiveAbility {
         if (invalid.isPresent()) {
             return EventOutcome.rejected(invalid.get());
         }
-        return new EventOutcome(true, null, context.kill(hunter.id(), target.player(), DeathCause.HUNTER));
+        return EventOutcome.applied(context.kill(hunter.id(), target.player(), DeathCause.HUNTER));
     }
 }

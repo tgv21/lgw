@@ -33,18 +33,19 @@ import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.random.RandomGenerator;
 
 /**
  * State and rules of a single game: the referee.
+ *
+ * <p>It applies the events and runs the phases, and leaves the rest to its helpers: {@link DayVote} (ballots),
+ * {@link NightState} (what the night decides), {@link DeathResolver} (deaths and their consequences) and
+ * {@link VictoryRules} (who wins).
  *
  * <p>Not thread-safe: a game is owned by exactly one {@link com.lgw.core.session.GameSession} thread.
  * The game starts on day 1, during the day, and alternates day and night ({@link #advancePhase()},
@@ -74,10 +75,6 @@ public final class Game {
     /** Longest message on the chat of a couple, in characters. */
     public static final int MAX_COUPLE_MESSAGE_LENGTH = 500;
 
-    /** A death scheduled for the end of the current night. */
-    private record DawnKill(PlayerId killer, PlayerId victim, DeathCause cause) {
-    }
-
     private final GameSetup setup;
     private final MapState mapState;
     private final InstantSource clock;
@@ -85,19 +82,8 @@ public final class Game {
     private final Map<PlayerId, Instant> lastMoves = new HashMap<>();
     private final RandomGenerator random;
     private final DayVote dayVote = new DayVote();
-    private final NightMarks nightMarks = new NightMarks();
-    /** Protected player of each bodyguard, for the coming (or current) night. */
-    private final Map<PlayerId, PlayerId> protections = new HashMap<>();
-    /** Last protection of each bodyguard: the day it was made, and the protected player. */
-    private final Map<PlayerId, Map.Entry<Integer, PlayerId>> lastProtections = new HashMap<>();
-    /** Corpses lying on the map, in order of death. */
-    private final Map<PlayerId, Corpse> corpses = new LinkedHashMap<>();
-    /** Deaths scheduled for the end of the current night, by killer, in scheduling order. */
-    private final Map<PlayerId, DawnKill> dawnKills = new LinkedHashMap<>();
-    /** Infect fathers who armed an infection for the current night. */
-    private final Set<PlayerId> infectors = new LinkedHashSet<>();
-    /** When each dead player died. */
-    private final Map<PlayerId, GameTime> deathTimes = new HashMap<>();
+    private final NightState night = new NightState();
+    private final DeathResolver deaths;
     /** Couples of the game, by formation order (couple {@code n} at index {@code n - 1}). */
     private final List<Couple> couples = new ArrayList<>();
     private final AbilityContext context = new Context();
@@ -116,6 +102,7 @@ public final class Game {
         this.random = Objects.requireNonNull(random, "random");
         setup.roles().forEach((playerId, role) -> players.put(playerId, new Player(playerId, role)));
         this.mapState = new MapState(setup.map().graph(), setup.positions());
+        this.deaths = new DeathResolver(players, mapState, dayVote, night);
         evaluateEnd();
     }
 
@@ -195,7 +182,7 @@ public final class Game {
      *         living markers and living targets; empty during the day)
      */
     public Map<PlayerId, List<PlayerId>> marks() {
-        return Collections.unmodifiableMap(nightMarks.byTarget(this::isAlive, List.copyOf(players.keySet())));
+        return Collections.unmodifiableMap(night.marksByTarget(this::isAlive, playerIds()));
     }
 
     /**
@@ -223,7 +210,7 @@ public final class Game {
      * @return the corpses lying on the map, in order of death
      */
     public List<Corpse> corpses() {
-        return List.copyOf(corpses.values());
+        return deaths.corpses();
     }
 
     public boolean isOver() {
@@ -271,22 +258,9 @@ public final class Game {
         List<GameUpdate> announcements = startPhase();
         evaluateEnd();
         updates.add(new GameUpdate.PhaseChanged(phase, day));
-        updates.addAll(removeExpiredCorpses());
+        updates.addAll(deaths.removeExpiredCorpses(time()));
         updates.addAll(announcements);
         return List.copyOf(updates);
-    }
-
-    private List<GameUpdate> removeExpiredCorpses() {
-        GameTime now = time();
-        List<GameUpdate> updates = new ArrayList<>();
-        corpses.values().removeIf(corpse -> {
-            if (!corpse.expiredAt(now)) {
-                return false;
-            }
-            updates.add(new GameUpdate.CorpseRemoved(corpse.player(), corpse.place()));
-            return true;
-        });
-        return updates;
     }
 
     /**
@@ -325,7 +299,7 @@ public final class Game {
 
     /** Only the ballots of living voters against living players count. */
     private List<GameUpdate> closeVote() {
-        Map<PlayerId, Integer> votes = dayVote.count(this::isAlive, List.copyOf(players.keySet()));
+        Map<PlayerId, Integer> votes = dayVote.count(this::isAlive, playerIds());
         dayVote.clear();
         Optional<PlayerId> eliminated = DayVote.mostVoted(votes);
         List<GameUpdate> updates = new ArrayList<>();
@@ -353,26 +327,17 @@ public final class Game {
      * this dawn still kills). Marks, protections, infections and scheduled deaths are then cleared.
      */
     private List<GameUpdate> closeNight() {
-        Map<PlayerId, List<PlayerId>> marks = marks();
-        Optional<PlayerId> victim = NightMarks.mostMarked(marks, random);
-        boolean saved = victim.isPresent() && isProtected(victim.get());
-        boolean infection = infectors.stream().anyMatch(this::isAlive);
-        List<DawnKill> scheduled = dawnKills.values().stream().filter(kill -> isAlive(kill.killer())).toList();
-        nightMarks.clear();
-        protections.clear();
-        dawnKills.clear();
-        infectors.clear();
+        NightState.Outcome outcome = night.close(this::isAlive, playerIds(), random);
         List<GameUpdate> updates = new ArrayList<>();
         for (Player player : players.values()) {
             if (player.isAlive()) {
-                activePassives(player).forEach(passive -> updates.addAll(passive.onNightEnded(player, marks)));
+                activePassives(player).forEach(passive ->
+                        updates.addAll(passive.onNightEnded(player, outcome.marks())));
             }
         }
-        if (victim.isPresent() && !saved) {
-            Player target = players.get(victim.get());
-            updates.addAll(infection ? infect(target) : die(target, null, DeathCause.WEREWOLVES));
-        }
-        for (DawnKill kill : scheduled) {
+        outcome.victim().map(players::get).ifPresent(victim -> updates.addAll(
+                outcome.infection() ? infect(victim) : die(victim, null, DeathCause.WEREWOLVES)));
+        for (NightState.DawnKill kill : outcome.dawnKills()) {
             Player target = players.get(kill.victim());
             if (target.isAlive()) {
                 updates.addAll(die(target, kill.killer(), kill.cause()));
@@ -391,11 +356,6 @@ public final class Game {
         player.markInfected();
         player.gain(AbilityPackage.WEREWOLF);
         return List.of(new GameUpdate.PlayerInfected(player.id()), new GameUpdate.InfectionAnnounced());
-    }
-
-    private boolean isProtected(PlayerId playerId) {
-        return protections.entrySet().stream()
-                .anyMatch(protection -> protection.getValue().equals(playerId) && isAlive(protection.getKey()));
     }
 
     private boolean isAlive(PlayerId playerId) {
@@ -430,7 +390,7 @@ public final class Game {
         if (!target.isAlive()) {
             return EventOutcome.rejected("player " + kill.target() + " is already dead");
         }
-        return new EventOutcome(true, null, die(target, null, DeathCause.ADMIN));
+        return EventOutcome.applied(die(target, null, DeathCause.ADMIN));
     }
 
     private EventOutcome applyMove(MovePlayerEvent move) {
@@ -508,7 +468,7 @@ public final class Game {
                 outcome.updates().forEach(update -> updates.addAll(passive.afterUse(user, update)));
             }
         }
-        return new EventOutcome(true, null, updates);
+        return EventOutcome.applied(updates);
     }
 
     private EventOutcome applyCoupleMessage(SendCoupleMessageEvent message) {
@@ -579,20 +539,17 @@ public final class Game {
 
         @Override
         public boolean mark(PlayerId marker, PlayerId target) {
-            return nightMarks.mark(marker, target);
+            return night.mark(marker, target);
         }
 
         @Override
         public void protect(PlayerId protector, PlayerId target) {
-            protections.put(Objects.requireNonNull(protector, "protector"), Objects.requireNonNull(target, "target"));
-            lastProtections.put(protector, Map.entry(day, target));
+            night.protect(protector, target, day);
         }
 
         @Override
         public Optional<PlayerId> protectedTheDayBefore(PlayerId protector) {
-            return Optional.ofNullable(lastProtections.get(protector))
-                    .filter(last -> last.getKey() == day - 1)
-                    .map(Map.Entry::getValue);
+            return night.protectedOn(protector, day - 1);
         }
 
         @Override
@@ -611,36 +568,27 @@ public final class Game {
 
         @Override
         public Optional<Corpse> corpseOf(PlayerId player) {
-            return Optional.ofNullable(corpses.get(player));
+            return deaths.corpseOf(player);
         }
 
         @Override
         public GameUpdate revive(PlayerId reviver, PlayerId playerId) {
-            Corpse corpse = corpses.get(playerId);
-            if (corpse == null) {
-                throw new IllegalArgumentException("player " + playerId + " has no corpse");
-            }
-            mapState.add(playerId, corpse.place());
-            players.get(playerId).revive();
-            corpses.remove(playerId);
-            deathTimes.remove(playerId);
-            return new GameUpdate.PlayerRevived(reviver, playerId, corpse.place());
+            return deaths.revive(reviver, playerId);
         }
 
         @Override
         public void scheduleDawnKill(PlayerId killer, PlayerId victim, DeathCause cause) {
-            dawnKills.put(Objects.requireNonNull(killer, "killer"), new DawnKill(killer,
-                    Objects.requireNonNull(victim, "victim"), Objects.requireNonNull(cause, "cause")));
+            night.scheduleDawnKill(new NightState.DawnKill(killer, victim, cause));
         }
 
         @Override
         public void armInfection(PlayerId infector) {
-            infectors.add(Objects.requireNonNull(infector, "infector"));
+            night.armInfection(infector);
         }
 
         @Override
         public Optional<GameTime> deathTimeOf(PlayerId player) {
-            return Optional.ofNullable(deathTimes.get(player));
+            return deaths.deathTimeOf(player);
         }
 
         @Override
@@ -664,118 +612,21 @@ public final class Game {
         }
     }
 
-    /**
-     * Kills a player: they leave the map, their ballot, marks, protection, scheduled death and infection
-     * (and those against them) are dropped, so that nothing of it counts again if they come back to life,
-     * and they leave a corpse on their place if the cause leaves one. They are told about the abilities
-     * they may still use once dead. If they were a lover, their couple breaks: the other lover dies too
-     * and every member, dead or alive, goes back to their own team.
-     */
     private List<GameUpdate> die(Player victim, PlayerId killer, DeathCause cause) {
-        Optional<String> place = mapState.positionOf(victim.id());
-        victim.kill();
-        mapState.remove(victim.id());
-        dayVote.forget(victim.id());
-        nightMarks.forget(victim.id());
-        protections.remove(victim.id());
-        dawnKills.remove(victim.id());
-        dawnKills.values().removeIf(kill -> kill.victim().equals(victim.id()));
-        infectors.remove(victim.id());
-        deathTimes.put(victim.id(), time());
-        List<GameUpdate> updates = new ArrayList<>();
-        updates.add(new GameUpdate.PlayerKilled(victim.id(), killer, cause, victim.isInfected()));
-        if (cause.leavesCorpse() && place.isPresent()) {
-            corpses.put(victim.id(), new Corpse(victim.id(), place.get(), time()));
-            updates.add(new GameUpdate.CorpseAppeared(victim.id(), place.get()));
-        }
-        updates.addAll(deathAbilities(victim));
-        victim.couple()
-                .filter(couple -> !couple.isBroken() && couple.isLover(victim.id()))
-                .ifPresent(couple -> updates.addAll(breakUp(couple, victim.id())));
-        return updates;
+        return deaths.die(victim, killer, cause, time());
     }
 
-    /**
-     * @return the abilities usable when dead that the dead player holds (not revoked) and may still use
-     */
-    private List<GameUpdate> deathAbilities(Player dead) {
-        GameTime now = time();
-        return dead.abilities().stream()
-                .filter(grant -> dead.hasAbility(grant.ability()))
-                .filter(grant -> AbilityRules.active(grant.ability())
-                        .filter(ActiveAbility::usableWhenDead).isPresent())
-                .filter(grant -> grant.limit().allows(dead.usesOf(grant.ability()), now))
-                .<GameUpdate>map(grant -> new GameUpdate.DeathAbilityAvailable(dead.id(), grant.ability()))
-                .toList();
-    }
-
-    /**
-     * A lover died: the couple breaks, the other lover dies of grief, then every member, the lovers
-     * included, dead or alive, goes back to their own team: none of them is in the couple any more (a
-     * lover brought back to life later is not in it either).
-     */
-    private List<GameUpdate> breakUp(Couple couple, PlayerId deadLover) {
-        List<PlayerId> members = couple.members();
-        couple.breakUp();
-        List<GameUpdate> updates = new ArrayList<>();
-        Player partner = players.get(couple.partnerOf(deadLover));
-        if (partner.isAlive()) {
-            updates.addAll(die(partner, null, DeathCause.LOVE));
-        }
-        for (PlayerId memberId : members) {
-            Player member = players.get(memberId);
-            member.leaveCouple();
-            updates.add(new GameUpdate.CoupleLeft(couple.number(), memberId, member.team()));
-        }
-        return updates;
-    }
-
-    /**
-     * Once over, the game stays over: the winner never changes. The winners of a team are all its
-     * players, dead or alive; a {@link Team#SOLO} player wins alone; the winners of a couple are its
-     * members, dead or alive. When nobody is alive any more (several players died at once), the game ends
-     * in a draw: no winning team, no winner.
-     */
+    /** Once over, the game stays over: the winner never changes. */
     private void evaluateEnd() {
-        if (isOver()) {
-            return;
+        if (!isOver()) {
+            result = VictoryRules.evaluate(id(), players.values()).orElse(null);
         }
-        Set<Object> aliveSides = new HashSet<>();
-        Player survivor = null;
-        for (Player player : players.values()) {
-            if (player.isAlive()) {
-                aliveSides.add(sideOf(player));
-                survivor = player;
-            }
-        }
-        if (aliveSides.isEmpty()) {
-            result = new GameResult(id(), null, List.of());
-            return;
-        }
-        if (aliveSides.size() != 1) {
-            return;
-        }
-        Team winningTeam = survivor.team();
-        List<PlayerId> winners = switch (winningTeam) {
-            case SOLO -> List.of(survivor.id());
-            case COUPLE -> survivor.couple().orElseThrow().members();
-            default -> players.values().stream()
-                    .filter(player -> player.team() == winningTeam)
-                    .map(Player::id)
-                    .toList();
-        };
-        result = new GameResult(id(), winningTeam, winners);
     }
 
     /**
-     * @return what the player plays for: their team, themselves for {@link Team#SOLO}, their couple for
-     *         {@link Team#COUPLE}
+     * @return every player, in configuration order
      */
-    private static Object sideOf(Player player) {
-        return switch (player.team()) {
-            case SOLO -> player.id();
-            case COUPLE -> player.couple().orElseThrow();
-            default -> player.team();
-        };
+    private List<PlayerId> playerIds() {
+        return List.copyOf(players.keySet());
     }
 }

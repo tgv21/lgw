@@ -62,6 +62,9 @@ com.lgw.core
 │   ├── RoleAssigner     # random role distribution following the composition
 │   ├── DayVote          # secret ballots of the current day, counted when the day ends
 │   ├── NightMarks       # marks of the werewolves during the current night (MarksReport for GET_MARKS)
+│   ├── NightState       # all that is recorded for the end of the night (marks, protections, infections, dawn kills)
+│   ├── DeathResolver    # a death and what follows (corpse, grief, couple, death abilities), revival
+│   ├── VictoryRules     # sides, end of the game and winners
 │   ├── MovementRules    # movement constants (20 s cooldown)
 │   ├── Corpse           # what a dead player leaves where they died, for one day
 │   ├── GameStart        # roles, teams, starting places, phase

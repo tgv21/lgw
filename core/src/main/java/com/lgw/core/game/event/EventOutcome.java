@@ -17,7 +17,11 @@ public record EventOutcome(boolean accepted, String reason, List<GameUpdate> upd
     }
 
     public static EventOutcome applied(GameUpdate... updates) {
-        return new EventOutcome(true, null, List.of(updates));
+        return applied(List.of(updates));
+    }
+
+    public static EventOutcome applied(List<GameUpdate> updates) {
+        return new EventOutcome(true, null, updates);
     }
 
     public static EventOutcome rejected(String reason) {

@@ -46,6 +46,22 @@ public final class CommandHandler {
 
     static final String GET_MARKS = "GET_MARKS";
 
+    /** A message that cannot be turned into an event: a field is missing or unknown. */
+    private static final class InvalidMessageException extends Exception {
+
+        private static final long serialVersionUID = 1L;
+
+        InvalidMessageException(String reason) {
+            super(reason);
+        }
+    }
+
+    @FunctionalInterface
+    private interface EventReader {
+
+        GameEvent read() throws InvalidMessageException;
+    }
+
     private final GameManager gameManager;
     private final MapCatalog maps;
     private final RoleCatalog roles;
@@ -75,41 +91,27 @@ public final class CommandHandler {
     }
 
     private Optional<OutgoingMessage> sendCoupleMessage(SendCoupleMessageMessage message) {
-        String type = EventTypes.SEND_COUPLE_MESSAGE;
-        if (isBlank(message.gameId())) {
-            return rejectEvent(message.gameId(), type, "game id is missing");
-        }
-        if (isBlank(message.playerId())) {
-            return rejectEvent(message.gameId(), type, "player id is missing");
-        }
-        if (message.text() == null) {
-            return rejectEvent(message.gameId(), type, "text is missing");
-        }
-        return submit(message.gameId(), type,
-                new SendCoupleMessageEvent(PlayerId.of(message.playerId()), message.text()));
+        return submit(message.gameId(), EventTypes.SEND_COUPLE_MESSAGE, () -> {
+            PlayerId player = requirePlayer(message.playerId(), "player id");
+            if (message.text() == null) {
+                throw new InvalidMessageException("text is missing");
+            }
+            return new SendCoupleMessageEvent(player, message.text());
+        });
     }
 
+
     private Optional<OutgoingMessage> useAbility(UseAbilityMessage message) {
-        String type = EventTypes.USE_ABILITY;
-        if (isBlank(message.gameId())) {
-            return rejectEvent(message.gameId(), type, "game id is missing");
-        }
-        if (isBlank(message.playerId())) {
-            return rejectEvent(message.gameId(), type, "player id is missing");
-        }
-        if (isBlank(message.ability())) {
-            return rejectEvent(message.gameId(), type, "ability is missing");
-        }
-        Optional<Ability> ability = Ability.fromName(message.ability());
-        if (ability.isEmpty()) {
-            return rejectEvent(message.gameId(), type, "unknown ability: " + message.ability());
-        }
-        PlayerId target = isBlank(message.target()) ? null : PlayerId.of(message.target());
-        PlayerId secondTarget = isBlank(message.secondTarget()) ? null : PlayerId.of(message.secondTarget());
-        String role = isBlank(message.role()) ? null : message.role();
-        return submit(message.gameId(), type,
-                new UseAbilityEvent(PlayerId.of(message.playerId()), ability.get(), target, secondTarget, role));
+        return submit(message.gameId(), EventTypes.USE_ABILITY, () -> {
+            PlayerId user = requirePlayer(message.playerId(), "player id");
+            String name = require(message.ability(), "ability");
+            Ability ability = Ability.fromName(name)
+                    .orElseThrow(() -> new InvalidMessageException("unknown ability: " + name));
+            return new UseAbilityEvent(user, ability, optionalPlayer(message.target()),
+                    optionalPlayer(message.secondTarget()), isBlank(message.role()) ? null : message.role());
+        });
     }
+
 
     private Optional<OutgoingMessage> getMarks(GetMarksMessage message) {
         if (isBlank(message.gameId())) {
@@ -133,28 +135,27 @@ public final class CommandHandler {
     }
 
     private Optional<OutgoingMessage> movePlayer(MovePlayerMessage message) {
-        String type = EventTypes.MOVE_PLAYER;
-        if (isBlank(message.gameId())) {
-            return rejectEvent(message.gameId(), type, "game id is missing");
-        }
-        if (isBlank(message.playerId())) {
-            return rejectEvent(message.gameId(), type, "player id is missing");
-        }
-        if (isBlank(message.destination())) {
-            return rejectEvent(message.gameId(), type, "destination is missing");
-        }
-        MovePlayerEvent event = new MovePlayerEvent(PlayerId.of(message.playerId()), message.destination());
-        return submit(message.gameId(), type, event);
+        return submit(message.gameId(), EventTypes.MOVE_PLAYER, () -> new MovePlayerEvent(
+                requirePlayer(message.playerId(), "player id"), require(message.destination(), "destination")));
     }
 
-    private Optional<OutgoingMessage> submit(String gameId, String type, GameEvent event) {
+
+    /**
+     * Sends an event to its game.
+     *
+     * @param event reads the event from the message, once the game id is known to be given
+     * @return the rejection if the message is invalid or the game unknown
+     */
+    private Optional<OutgoingMessage> submit(String gameId, String type, EventReader event) {
         try {
-            gameManager.submitEvent(GameId.of(gameId), event);
+            GameId game = GameId.of(require(gameId, "game id"));
+            gameManager.submitEvent(game, event.read());
             return Optional.empty();
-        } catch (UnknownGameException e) {
-            return rejectEvent(gameId, type, e.getMessage());
+        } catch (InvalidMessageException | UnknownGameException e) {
+            return Optional.of(new EventRejectedMessage(gameId, type, e.getMessage()));
         }
     }
+
 
     private Optional<OutgoingMessage> createGame(CreateGameMessage message) {
         try {
@@ -166,19 +167,30 @@ public final class CommandHandler {
     }
 
     private Optional<OutgoingMessage> killPlayer(KillPlayerMessage message) {
-        String type = EventTypes.KILL_PLAYER;
-        if (isBlank(message.gameId())) {
-            return rejectEvent(message.gameId(), type, "game id is missing");
-        }
-        if (isBlank(message.target())) {
-            return rejectEvent(message.gameId(), type, "target is missing");
-        }
-        return submit(message.gameId(), type, new KillPlayerEvent(PlayerId.of(message.target())));
+        return submit(message.gameId(), EventTypes.KILL_PLAYER,
+                () -> new KillPlayerEvent(requirePlayer(message.target(), "target")));
     }
 
-    private static Optional<OutgoingMessage> rejectEvent(String gameId, String type, String reason) {
-        return Optional.of(new EventRejectedMessage(gameId, type, reason));
+
+    /**
+     * @param field name of the field, for the reason
+     * @return the value, neither missing nor blank
+     */
+    private static String require(String value, String field) throws InvalidMessageException {
+        if (isBlank(value)) {
+            throw new InvalidMessageException(field + " is missing");
+        }
+        return value;
     }
+
+    private static PlayerId requirePlayer(String value, String field) throws InvalidMessageException {
+        return PlayerId.of(require(value, field));
+    }
+
+    private static PlayerId optionalPlayer(String value) {
+        return isBlank(value) ? null : PlayerId.of(value);
+    }
+
 
     /**
      * Maps the raw message to a configuration. Only protocol-level problems (missing or blank id) are
