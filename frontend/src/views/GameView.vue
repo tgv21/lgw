@@ -38,6 +38,7 @@ import {
 import { describeLogEntry, popsUp } from '../lib/log'
 import CoupleChat from '../components/CoupleChat.vue'
 import GameLog from '../components/GameLog.vue'
+import PhaseSky from '../components/PhaseSky.vue'
 import MapBoard from '../components/MapBoard.vue'
 import PlayerList from '../components/PlayerList.vue'
 import RolePanel from '../components/RolePanel.vue'
@@ -100,6 +101,22 @@ const night = computed(() => game.value?.phase === 'NIGHT')
 /** Moves the player has left this phase; `null` when the backend does not say. */
 const movesLeft = computed(() => me.value?.movesLeft ?? null)
 const phaseLeft = computed(() => phaseLeftMs(game.value?.phaseEndsAt, now.value))
+/** How much of the phase went by, from 0 to 1 (its middle when nothing says it). */
+const phaseProgress = computed(() => {
+  const length = (game.value?.phaseDurationSeconds ?? 0) * 1000
+  return game.value?.phaseEndsAt && length ? 1 - phaseLeft.value / length : 0.5
+})
+
+// The day breaks on the whole page, not only on the map: see `data-phase` in style.css. Every other page is at night.
+watch(
+  () => game.value?.phase,
+  (phase) => {
+    if (phase === 'DAY') document.documentElement.dataset.phase = 'day'
+    else delete document.documentElement.dataset.phase
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => delete document.documentElement.dataset.phase)
 /** A player of the pack (dead or alive: a werewolf, the white werewolf, an infected player) follows its marks, at night. */
 const seesMarks = computed(() => running.value && night.value && inPack(me.value, roles.value))
 /** The dead hunter's last shot, while they may still take it. */
@@ -321,7 +338,7 @@ async function vote(target: string) {
 
 <template>
   <div v-if="!game && error" class="card text-center">
-    <p class="text-blood-400">{{ error.status === 404 ? "Cette partie n'existe pas." : error.message }}</p>
+    <p class="text-wolf">{{ error.status === 404 ? "Cette partie n'existe pas." : error.message }}</p>
     <RouterLink :to="{ name: 'lobbies' }" class="btn-ghost mt-4">Retour aux salons</RouterLink>
   </div>
 
@@ -329,16 +346,16 @@ async function vote(target: string) {
     <!-- End of the game -->
     <div
       v-if="game.status === 'ENDED'"
-      class="card border-moon-400/60 text-center"
+      class="card border-2 border-accent text-center"
       data-test="game-over"
     >
-      <p class="font-display text-3xl" :class="teamColor(game.winningTeam)">
+      <p class="font-display text-4xl font-medium" :class="teamColor(game.winningTeam)">
         <template v-if="!game.winningTeam">Égalité : personne ne gagne</template>
         <template v-else-if="game.winningTeam === 'SOLO'">{{ iWon ? 'Tu as' : winnerNames + ' a' }} gagné seul !</template>
         <template v-else-if="game.winningTeam === 'COUPLE'">Le couple a gagné !</template>
         <template v-else>Les {{ teamLabel(game.winningTeam, true) }} ont gagné !</template>
       </p>
-      <p class="mt-2 text-slate-300">
+      <p class="mt-2 text-ink">
         <template v-if="!game.winningTeam">Les derniers joueurs sont morts en même temps.</template>
         <template v-else>
           {{ iWon ? 'Victoire ! 🌕' : me ? 'Défaite…' : '' }}
@@ -347,7 +364,7 @@ async function vote(target: string) {
       </p>
       <RouterLink :to="{ name: 'lobbies' }" class="btn-primary mt-4">Nouvelle partie</RouterLink>
     </div>
-    <div v-else-if="game.status === 'INTERRUPTED'" class="card border-blood-500/60 text-center text-blood-400">
+    <div v-else-if="game.status === 'INTERRUPTED'" class="card border-wolf text-center text-wolf">
       Partie interrompue : {{ game.interruptionReason }}
     </div>
 
@@ -355,39 +372,37 @@ async function vote(target: string) {
     <button
       v-if="shot"
       type="button"
-      class="card flex w-full items-center gap-3 border-2 border-amber-400 bg-amber-400/10 text-left"
+      class="card flex w-full items-center gap-3 border-2 border-accent text-left"
       data-test="shoot-banner"
       @click="tab = 'role'"
     >
       <span class="text-3xl" aria-hidden="true">🏹</span>
       <span class="min-w-0 flex-1">
-        <span class="block font-display text-xl text-amber-300">Tu es mort, mais il te reste une balle</span>
-        <span class="block text-sm text-slate-300">
+        <span class="block font-display text-2xl font-medium text-accent">Tu es mort, mais il te reste une balle</span>
+        <span class="block text-sm text-ink">
           Choisis ta cible dans l'onglet Rôle (ou la liste des joueurs).
-          <span v-if="shotLeft" class="font-semibold text-amber-200 tabular-nums">Encore {{ shotLeft }}.</span>
+          <span v-if="shotLeft" class="font-bold text-accent tabular-nums">Encore {{ shotLeft }}.</span>
         </span>
       </span>
     </button>
 
-    <div class="grid gap-6 lg:grid-cols-[1fr_24rem]">
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-6">
       <!-- The map -->
-      <section class="card p-3 transition-colors duration-700 sm:p-4" :class="night && running && 'bg-night-950 ring-1 ring-indigo-400/20'" :data-phase="game.phase">
+      <section class="card h-fit overflow-clip p-0" :data-phase="game.phase">
+        <PhaseSky :phase="game.phase" :progress="phaseProgress" />
         <!-- Fixed height, never wrapping: the map below must not move when the texts change. -->
-        <div class="px-2 pb-2">
-          <div class="flex h-9 items-baseline justify-between gap-3 overflow-hidden whitespace-nowrap">
-            <div class="flex min-w-0 items-baseline gap-3">
-              <h1 class="truncate font-display text-2xl text-moon-300">{{ game.map }}</h1>
-              <p v-if="running" class="truncate text-sm font-semibold" :class="night ? 'text-indigo-300' : 'text-moon-400'" data-test="phase">
-                {{ night ? '🌙' : '☀️' }} {{ phaseLabel(game.phase, game.day) }}
-                <span v-if="game.phaseEndsAt" class="font-normal text-slate-400 tabular-nums">· {{ night ? 'aube' : 'crépuscule' }} dans {{ formatCountdown(phaseLeft) }}</span>
-              </p>
-            </div>
-            <p class="shrink-0 text-sm text-slate-400">{{ alive }} vivant{{ alive > 1 ? 's' : '' }}</p>
+        <div class="px-4 py-2.5 sm:px-5">
+          <div class="flex h-9 items-baseline justify-between gap-3 whitespace-nowrap">
+            <p v-if="running" class="flex min-w-0 items-baseline gap-3" data-test="phase">
+              <span class="font-display text-3xl leading-none font-medium">{{ phaseLabel(game.phase, game.day) }}</span>
+              <span v-if="game.phaseEndsAt" class="truncate text-ink-soft">{{ night ? 'aube' : 'crépuscule' }} dans <span class="font-bold text-ink tabular-nums">{{ formatCountdown(phaseLeft) }}</span></span>
+            </p>
+            <h1 class="truncate text-sm text-ink-soft" :class="running && 'max-sm:sr-only'">Carte <span class="font-bold">{{ game.map }}</span>, {{ alive }} vivant{{ alive > 1 ? 's' : '' }}</h1>
           </div>
-          <p v-if="running && me?.alive" class="h-5 truncate text-sm" data-test="move-hint">
-            <span v-if="movesLeft === 0" class="text-moon-300">Plus de déplacement avant {{ night ? "l'aube" : 'la nuit' }}. Passe sur un joueur pour agir.</span>
-            <span v-else-if="cooldownLeft > 0" class="text-moon-300 tabular-nums">Déplacement possible dans {{ Math.ceil(cooldownLeft / 1000) }} s<template v-if="movesLeft !== null"> · encore {{ movesLeft }} cette {{ night ? 'nuit' : 'journée' }}</template></span>
-            <span v-else class="text-slate-400"><template v-if="movesLeft !== null">{{ movesLeft }} déplacement{{ movesLeft > 1 ? 's' : '' }} possible{{ movesLeft > 1 ? 's' : '' }} cette {{ night ? 'nuit' : 'journée' }} : clique</template><template v-else>Clique</template> sur un lieu en pointillés pour t'y rendre, passe sur un joueur pour agir.</span>
+          <p v-if="running && me?.alive" class="line-clamp-2 h-[2.8rem] text-sm sm:h-[1.4rem] sm:truncate" data-test="move-hint">
+            <span v-if="movesLeft === 0" class="text-accent">Plus de déplacement avant {{ night ? "l'aube" : 'la nuit' }}. Choisis un joueur pour agir.</span>
+            <span v-else-if="cooldownLeft > 0" class="text-accent tabular-nums">Déplacement possible dans {{ Math.ceil(cooldownLeft / 1000) }} s<template v-if="movesLeft !== null">, encore {{ movesLeft }} cette {{ night ? 'nuit' : 'journée' }}</template></span>
+            <span v-else class="text-ink-soft"><template v-if="movesLeft !== null">Encore {{ movesLeft }} déplacement{{ movesLeft > 1 ? 's' : '' }} cette {{ night ? 'nuit' : 'journée' }}. </template>Choisis un lieu en pointillés, ou un joueur pour agir.</span>
           </p>
         </div>
         <MapBoard
@@ -412,23 +427,23 @@ async function vote(target: string) {
           @resurrect="resurrect"
           @report="report"
         />
-        <p v-else class="p-8 text-center text-slate-400">Chargement de la carte…</p>
+        <p v-else class="p-8 text-center text-ink-soft">Chargement de la carte…</p>
       </section>
 
       <!--
         Side panel. On large screens, exactly the height of the map: the panel is laid over its cell (absolute), so
         its content never makes the row taller and scrolls inside. Stacked on small screens, a fixed height.
       -->
-      <aside class="relative h-[34rem] lg:h-auto lg:min-h-[28rem]" data-test="side-panel">
+      <aside class="relative h-[36rem] lg:h-auto lg:min-h-[28rem]" data-test="side-panel">
         <div class="card absolute inset-0 flex flex-col p-0">
-          <nav class="flex shrink-0 border-b border-night-700" role="tablist">
+          <nav class="flex shrink-0 border-b border-line" role="tablist">
             <button
               v-for="t in tabs"
               :key="t.id"
               role="tab"
               :aria-selected="currentTab === t.id"
-              class="relative flex flex-1 items-center justify-center gap-1.5 px-3 py-3 text-sm font-semibold transition"
-              :class="currentTab === t.id ? 'text-moon-300' : 'text-slate-400 hover:text-slate-200'"
+              class="relative flex flex-1 items-center justify-center gap-1.5 px-3 py-3 font-bold"
+              :class="currentTab === t.id ? 'text-accent' : 'text-ink-soft hover:text-ink'"
               :data-tab="t.id"
               @click="tab = t.id"
             >
@@ -436,10 +451,10 @@ async function vote(target: string) {
               <span
                 v-if="t.badge"
                 class="rounded-full px-1.5 text-xs"
-                :class="t.id === 'log' ? 'bg-blood-500 text-white' : 'bg-night-700 text-slate-300'"
+                :class="t.id === 'log' ? 'bg-wolf-fill text-white' : 'bg-raised text-ink'"
                 :data-test="`tab-badge-${t.id}`"
               >{{ t.badge }}</span>
-              <span v-if="currentTab === t.id" class="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-moon-400" />
+              <span v-if="currentTab === t.id" class="absolute inset-x-0 -bottom-px h-1 bg-glow" />
             </button>
           </nav>
   
@@ -448,7 +463,7 @@ async function vote(target: string) {
             <div v-else-if="currentTab === 'players'" class="space-y-5">
               <RolesInPlay :game="game" :roles="roles" />
               <div>
-                <h2 class="label">Joueurs</h2>
+                <h2 class="heading">Joueurs</h2>
                 <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" :now="now" @shoot="shoot" @devour="devour" @mark="mark" @vote="vote" @see="see" @protect="protect" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
               </div>
             </div>

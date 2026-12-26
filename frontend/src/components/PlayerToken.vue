@@ -15,7 +15,7 @@ const style = computed(() => ({ backgroundColor: `hsl(${playerHue(props.id)} 45%
 
 <template>
   <span
-    class="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-bold text-white ring-2 ring-night-950"
+    class="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-bold text-white ring-2 ring-on-glow"
     :class="[sizes[size], dead && 'opacity-40 grayscale']"
     :style="avatarUrl ? undefined : style"
     :title="name"

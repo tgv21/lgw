@@ -64,14 +64,14 @@ describe('RolePanel', () => {
     expect(panel.find('[data-test="role-name"]').text()).toBe('Warwick')
     expect(panel.find('[data-test="role-team"]').text()).toContain('Camp : Loup-Garou')
     expect(panel.find('[data-test="pack"]').text()).toBe('Camp des loups : Sam (toi), Bob')
-    expect(panel.find('[data-test="pack"]').classes()).toContain('text-blood-400')
+    expect(panel.find('[data-test="pack"]').classes()).toContain('text-wolf')
     expect(panel.find('[data-test="role-description"]').text()).toContain('ton flair')
     // Neither the flair, nor the vote, nor the place of the player.
     expect(panel.find('[data-test="loners-panel"]').exists()).toBe(false)
     expect(panel.find('[data-test="vote-panel"]').exists()).toBe(false)
     expect(panel.text()).not.toContain('square')
     // The marks: a title and the marks only.
-    expect(panel.find('[data-test="marks-panel"] h2').text()).toBe('🐺 Marquer · nuit 2')
+    expect(panel.find('[data-test="marks-panel"] h2').text()).toBe('🐺 Marquer, nuit 2')
 
     const villager: Game = { ...game, day: 2, players: [{ ...game.players[0]!, role: 'villager' }, ...game.players.slice(1)] }
     const other = mount(RolePanel, { props: { game: villager, meId: 'sam' } })

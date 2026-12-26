@@ -36,12 +36,12 @@ export interface TeamInfo {
 }
 
 export const TEAMS: Record<string, TeamInfo> = {
-  VILLAGER: { label: 'Villageois', plural: 'Villageois', color: 'text-moon-300' },
-  WEREWOLF: { label: 'Loup-Garou', plural: 'Loups-Garous', color: 'text-blood-400' },
+  VILLAGER: { label: 'Villageois', plural: 'Villageois', color: 'text-village' },
+  WEREWOLF: { label: 'Loup-Garou', plural: 'Loups-Garous', color: 'text-wolf' },
   /** Not a real team: every solo player plays alone, and wins alone. */
-  SOLO: { label: 'Solitaire', plural: 'Solitaires', color: 'text-violet-300' },
+  SOLO: { label: 'Solitaire', plural: 'Solitaires', color: 'text-solo' },
   /** Not a single team either: each couple (two lovers, and its cupid) is a side of its own. */
-  COUPLE: { label: 'Couple', plural: 'Amoureux', color: 'text-pink-300' },
+  COUPLE: { label: 'Couple', plural: 'Amoureux', color: 'text-couple' },
 }
 
 /** The solo team: each of its players is a side of their own. */

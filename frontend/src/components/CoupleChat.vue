@@ -48,15 +48,15 @@ function onKey(event: KeyboardEvent) {
 <template>
   <div v-if="couple" class="flex h-full flex-col gap-3" data-test="couple-chat">
     <div>
-      <p class="label">💘 Ton couple</p>
-      <p class="text-sm text-slate-300">
-        Avec <span class="font-semibold text-pink-300">{{ partner?.name ?? couple.partnerId }}</span>.
+      <h2 class="heading">Ton couple</h2>
+      <p class="text-sm text-ink">
+        Avec <span class="font-bold text-couple">{{ partner?.name ?? couple.partnerId }}</span>.
         <template v-if="couple.broken">Le couple est brisé.</template>
         <template v-else>Personne d'autre ne lit ces messages.</template>
       </p>
     </div>
     <ol ref="list" class="min-h-0 flex-1 space-y-2 overflow-y-auto" data-test="couple-messages">
-      <li v-if="!messages.length" class="text-sm italic text-slate-500">Aucun message pour l'instant.</li>
+      <li v-if="!messages.length" class="text-sm italic text-ink-soft">Aucun message pour l'instant.</li>
       <li
         v-for="(message, i) in messages"
         :key="i"
@@ -65,11 +65,11 @@ function onKey(event: KeyboardEvent) {
         data-test="couple-message"
       >
         <div
-          class="max-w-[85%] rounded-xl px-3 py-1.5 text-sm"
-          :class="message.playerId === meId ? 'bg-pink-500/20 text-pink-50' : 'bg-night-700 text-slate-100'"
+          class="max-w-[85%] rounded-md px-3 py-1.5 text-sm"
+          :class="message.playerId === meId ? 'bg-couple/20 text-ink' : 'bg-raised text-ink'"
         >
           <p class="whitespace-pre-wrap break-words">{{ message.text }}</p>
-          <p class="mt-0.5 text-right text-[10px] text-slate-400 tabular-nums">{{ formatTime(message.at) }}</p>
+          <p class="mt-0.5 text-right text-xs text-ink-soft tabular-nums">{{ formatTime(message.at) }}</p>
         </div>
       </li>
     </ol>
@@ -84,10 +84,10 @@ function onKey(event: KeyboardEvent) {
         @keydown="onKey"
       />
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs tabular-nums" :class="left < 50 ? 'text-moon-300' : 'text-slate-500'">{{ left }}</span>
+        <span class="text-xs tabular-nums" :class="left < 50 ? 'text-accent' : 'text-ink-soft'">{{ left }}</span>
         <button type="submit" class="btn-primary px-3 py-1.5 text-sm" :disabled="!sendable">Envoyer</button>
       </div>
     </form>
-    <p v-else class="text-xs italic text-slate-500">Vous ne pouvez plus vous écrire.</p>
+    <p v-else class="text-xs italic text-ink-soft">Vous ne pouvez plus vous écrire.</p>
   </div>
 </template>

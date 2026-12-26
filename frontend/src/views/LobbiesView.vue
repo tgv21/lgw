@@ -108,36 +108,37 @@ function action(lobby: Lobby) {
 </script>
 
 <template>
-  <div class="grid gap-6 lg:grid-cols-[1fr_22rem]">
+  <div class="grid gap-6 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_22rem]">
     <section>
-      <h1 class="font-display text-3xl text-moon-300">Salons</h1>
-      <p class="mt-1 text-sm text-slate-400">Rejoins un salon, ou crées-en un et attends tes voisins.</p>
+      <h1 class="font-display text-5xl leading-none font-medium">Salons</h1>
+      <p class="mt-2 text-base text-ink-soft">Rejoins un salon, ou crées-en un et attends tes voisins.</p>
 
-      <div v-if="aliveIn" class="card mt-6 flex flex-wrap items-center gap-4 border-moon-400/50" data-test="running-game">
-        <p class="min-w-0 flex-1 text-sm text-slate-300">
-          <span class="font-semibold text-moon-300">Tu joues encore une partie.</span>
+      <div v-if="aliveIn" class="card mt-6 flex flex-wrap items-center gap-4 border-2 border-accent" data-test="running-game">
+        <p class="min-w-0 flex-1 text-sm text-ink max-sm:basis-full">
+          <span class="font-bold text-accent">Tu joues encore une partie.</span>
           Rejoindre ou créer un autre salon t'y fera mourir, et ton rôle sera révélé à tous.
         </p>
         <RouterLink :to="{ name: 'game', params: { id: aliveIn } }" class="btn-primary">Reprendre la partie</RouterLink>
       </div>
 
-      <p v-if="error" class="mt-6 text-sm text-blood-400">Impossible de lire les salons : {{ error.message }}</p>
-      <div v-else-if="open.length === 0" class="card mt-6 text-center text-slate-400">
-        Aucun salon ouvert pour l'instant. Crée le premier !
+      <p v-if="error" class="mt-6 text-sm text-wolf">Impossible de lire les salons : {{ error.message }}</p>
+      <div v-else-if="open.length === 0" class="card mt-6 text-base">
+        <p class="heading">Le village dort</p>
+        <p class="mt-1 text-ink-soft">Aucun salon ouvert pour l'instant. Crée le premier !</p>
       </div>
 
-      <ul class="mt-6 space-y-3">
-        <li v-for="lobby in open" :key="lobby.id" class="card flex flex-wrap items-center gap-4" :data-lobby="lobby.id">
-          <div class="flex -space-x-2">
+      <ul v-if="open.length" class="mt-6 divide-y divide-line rounded-lg bg-panel px-5">
+        <li v-for="lobby in open" :key="lobby.id" class="flex flex-wrap items-center gap-4 py-4" :data-lobby="lobby.id">
+          <div class="flex -space-x-2 max-sm:basis-full">
             <PlayerToken v-for="m in lobby.members.slice(0, 6)" :id="m.id" :key="m.id" :name="m.name" :avatar-url="m.avatarUrl" />
           </div>
           <div class="min-w-0 flex-1">
-            <p class="font-semibold">
+            <p class="text-base font-bold">
               Salon de {{ host(lobby)?.name ?? '?' }}
-              <span v-if="lobby.status === 'STARTED'" class="ml-2 rounded-full bg-blood-500/20 px-2 py-0.5 text-xs text-blood-400">en jeu</span>
+              <span v-if="lobby.status === 'STARTED'" class="ml-2 rounded-sm bg-wolf-fill px-2 py-0.5 text-xs text-white">en jeu</span>
             </p>
-            <p class="text-sm text-slate-400">
-              Carte <span class="text-slate-200">{{ lobby.map }}</span> · {{ lobby.members.length }} joueur{{ lobby.members.length > 1 ? 's' : '' }}
+            <p class="text-sm text-ink-soft">
+              Carte <span class="text-ink">{{ lobby.map }}</span>, {{ lobby.members.length }} joueur{{ lobby.members.length > 1 ? 's' : '' }}
             </p>
           </div>
           <button
@@ -153,15 +154,15 @@ function action(lobby: Lobby) {
     </section>
 
     <aside class="card h-fit">
-      <h2 class="font-display text-xl text-moon-300">Nouveau salon</h2>
+      <h2 class="heading">Nouveau salon</h2>
       <form class="mt-4 space-y-4" @submit.prevent="create">
         <div>
           <label class="label" for="map">Carte</label>
           <select id="map" v-model="chosenMap" class="input">
             <option v-for="m in maps" :key="m.name" :value="m.name">{{ m.name }} ({{ describePlayerCounts(m.playerCounts) }})</option>
           </select>
-          <p v-if="selectedMap" class="mt-2 text-xs text-slate-400">{{ selectedMap.description }}</p>
-          <p v-if="maps.length === 0" class="mt-2 text-xs text-blood-400">Aucune carte : le core est-il lancé ?</p>
+          <p v-if="selectedMap" class="mt-2 text-xs text-ink-soft">{{ selectedMap.description }}</p>
+          <p v-if="maps.length === 0" class="mt-2 text-xs text-wolf">Aucune carte : le core est-il lancé ?</p>
         </div>
         <button
           class="w-full"

@@ -173,7 +173,7 @@ describe('assassin', () => {
 
   it('plays for the solo team, and the death says it', () => {
     expect(teamLabel('SOLO')).toBe('Solitaire')
-    expect(roleColor('assassin')).toBe('text-violet-300')
+    expect(roleColor('assassin')).toBe('text-solo')
     const g = night({ log: [{ at: '', type: 'PLAYER_DIED', phase: 'NIGHT', day: 2, playerId: 'dan', cause: 'ASSASSIN' }] })
     expect(deathLabel(g, { ...at(g, 'dan'), deathCause: 'ASSASSIN' })).toBe('Nuit 2, assassiné')
   })

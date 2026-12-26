@@ -9,8 +9,8 @@ import { dismiss, toasts } from '../composables/useToast'
         v-for="t in toasts"
         :key="t.id"
         role="status"
-        class="pointer-events-auto max-w-md rounded-xl px-4 py-2 text-sm shadow-lg shadow-black/40"
-        :class="t.kind === 'error' ? 'bg-blood-600 text-white' : 'bg-night-700 text-slate-100'"
+        class="pointer-events-auto max-w-md rounded-md px-4 py-2 text-sm"
+        :class="t.kind === 'error' ? 'bg-wolf-fill text-white' : 'bg-raised text-ink'"
         @click="dismiss(t.id)"
       >
         {{ t.message }}

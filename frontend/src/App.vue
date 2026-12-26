@@ -5,9 +5,9 @@ import { session } from './auth/session'
 </script>
 
 <template>
-  <div class="min-h-screen bg-[radial-gradient(ellipse_at_top,_var(--color-night-800),_var(--color-night-950)_60%)]">
+  <div class="min-h-screen bg-ground">
     <AppHeader v-if="session.user" />
-    <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+    <main class="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6">
       <RouterView />
     </main>
     <ToastList />

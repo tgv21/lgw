@@ -48,14 +48,14 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    the host can also hand the lobby over ("👑 Donner" next to a member, click twice to confirm). The last
    member leaving deletes the lobby.
 3. **Game** (`/games/:id`): the map as a graph (places sized by capacity, `n/capacity`), the phase ("☀️ Jour 1", "🌙 Nuit 1") and the time left before it changes;
-   the game starts by day, and the map darkens at night. While alive, you only see the players on the same place as you: the other
+   the game starts by day, and the whole page is bright by day and dark at night; over the map, the sun or the moon crosses the sky as the phase goes by. While alive, you only see the players on the same place as you: the other
    places show `?/capacity`, and the player list says "lieu inconnu"; the dead and the spectators see
    everyone. Hover a token to see the player's name.
    The **role panel** shows your role ("Simple Villageois" and "Loup-Garou Simple" are the roles without power;
    "Villageois" and "Loup-Garou" are the sides), the side you win with and what the role does; for a werewolf, a red
    line "Camp des loups : …" lists the pack (the backend only tells a werewolf the side of the others, not their
-   exact role). A square frame in the top right corner, next to the name, will hold the picture of the role. Then one block per action you can take: a title with the name of the
-   action ("🛡️ Protéger · jour 2") and only what is needed to use it (whom to choose, what is still possible, what
+   exact role). A square frame in the top right corner, next to the name, holds the emblem of the side (`SideEmblem`) until each role has its picture. Then one block per action you can take: a title with the name of the
+   action ("🛡️ Protéger, jour 2") and only what is needed to use it (whom to choose, what is still possible, what
    was done). The flair of Warwick (on the map), the vote (in the log) and your place (on the map) are not there.
    Where the viewer knows a player's side but not the exact role, the list and the map show the side.
    Click a place in dotted lines (linked to yours) to go there, then wait 20 s before the next move. A player
@@ -186,14 +186,23 @@ frontend/
 ├── public/               # static assets (moon icon)
 └── src/
     ├── main.ts, App.vue, router.ts   # routes; every page but /login needs a logged-in player
-    ├── style.css         # Tailwind theme (night, moon, blood) and small utilities (btn, card, input)
+    ├── style.css         # Tailwind theme (colors named by their use, for the night and for the day) and small utilities (btn, card, input)
     ├── api/              # types of the REST answers (types.ts), fetch client (cookies, CSRF, dev login headers, problem+json errors), endpoints, event streams (events.ts)
     ├── auth/             # session (logged-in player), dev login of the tab
     ├── composables/      # live updates (useLive), toasts
-    ├── lib/              # pure logic: graph layout (force-directed), game rules shown by the UI
-    ├── components/       # MapBoard (SVG map), PlayerList, PlayerToken, AppHeader, ToastList
+    ├── lib/              # pure logic: graph layout (force-directed), firs of the map (scenery), game rules shown by the UI
+    ├── components/       # MapBoard (SVG map), PlaceGlyph (drawing of each place), PhaseSky, VillageScene (login), PlayerList, PlayerToken, AppHeader, ToastList
     └── views/            # LoginView, LobbiesView, LobbyView, GameView
 ```
 
 The maps have no coordinates: `lib/layout.ts` places them with a deterministic force-directed layout
-(linked places attract, all places repel), so a map always looks the same.
+(linked places attract, all places repel), so a map always looks the same. On a narrow screen the same map is laid
+out upright.
+
+### Look
+
+The flat colors of a printed village ("image d'Épinal"). Every color is a variable of `style.css` named by its use
+(`ground`, `panel`, `ink`, `wolf`, `village`…), with a value for the night (the default) and one for the day
+(`<html data-phase="day">`, set by `GameView`): use these, never a fixed shade, or the text gets unreadable in one of the
+two. A new place of the core gets its drawing in `PlaceGlyph.vue` (a house otherwise). The fonts (Grenze Gotisch for the
+titles, Alegreya Sans for the text) are bundled, nothing is loaded from another site.

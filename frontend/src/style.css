@@ -1,22 +1,145 @@
 @import "tailwindcss";
+@import "@fontsource-variable/grenze-gotisch/wght.css";
+@import "@fontsource/alegreya-sans/latin-400.css";
+@import "@fontsource/alegreya-sans/latin-400-italic.css";
+@import "@fontsource/alegreya-sans/latin-500.css";
+@import "@fontsource/alegreya-sans/latin-700.css";
 
+/*
+ * The look of a printed village (the flat stencil colors of the "images d'Épinal"), in two printings: by night, a
+ * Prussian blue sheet; by day, a pale one. The colors are named by what they are for, never by their shade: the same
+ * class is right in both. The night is the default; `<html data-phase="day">` (set by GameView) is the day.
+ */
 @theme {
-  --color-night-950: #070a14;
-  --color-night-900: #0d1222;
-  --color-night-800: #151b31;
-  --color-night-700: #212a47;
-  --color-night-600: #33406a;
-  --color-moon-300: #fbe2a8;
-  --color-moon-400: #f5c46b;
-  --color-moon-500: #e9a83c;
-  --color-blood-400: #f26d6d;
-  --color-blood-500: #dc3c3c;
-  --color-blood-600: #b32626;
-  --font-display: "Georgia", "Times New Roman", serif;
+  /* Surfaces: the page, what lies on it, what is raised or typed into, and the lines between. */
+  --color-ground: #0e2236;
+  --color-panel: #15304a;
+  --color-raised: #1f4160;
+  --color-line: #38607f;
+  /* Text: the main one, the secondary one. */
+  --color-ink: #eef4f4;
+  --color-ink-soft: #b4c8d4;
+  /* What the player can do, or what is theirs: as a text, then as a fill (with the text on it). */
+  --color-accent: #f6ce5b;
+  --color-glow: #f4c443;
+  --color-on-glow: #12283a;
+  /* The sides, and what belongs to them. */
+  --color-village: #93d6a4;
+  --color-wolf: #ff9d92;
+  --color-wolf-fill: #b32626;
+  --color-solo: #cfbaff;
+  --color-couple: #ffafcd;
+  /* The night, and those who leave. */
+  --color-dusk: #a9c7ff;
+
+  --font-sans: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Grenze Gotisch Variable", "Georgia", serif;
+
+  /* Alegreya Sans has a small eye: one notch above the usual sizes. */
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.2rem;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.4rem;
+  --text-base: 1.125rem;
+  --text-base--line-height: 1.6rem;
+}
+
+:root {
+  color-scheme: dark;
+  /* The map and its sky. */
+  --map-land: #17394a;
+  --map-clearing: #28546a;
+  --map-road: #3b6a7c;
+  --map-rim: #5b8b9c;
+  --map-go: #f6ce5b;
+  --map-halo: rgb(246 206 91 / 0.55);
+  --map-text: #eef4f4;
+  --map-outline: #0e2236;
+  --map-fir: #0f2b3b;
+  --map-fir-cut: #24505f;
+  --sky-high: #0b1b2c;
+  --sky-low: #28506f;
+  /* The drawings of the places: contours and shadows, roofs, walls, straw, leaves, water, windows (lit at night). */
+  --print-dark: #0c1d2e;
+  --print-roof: #a63f3f;
+  --print-wall: #a9bfc4;
+  --print-straw: #c9a548;
+  --print-leaf: #3f8069;
+  --print-water: #7fb4dc;
+  --print-window: #ffd968;
+}
+
+:root[data-phase="day"] {
+  color-scheme: light;
+  --color-ground: #d3e2e4;
+  --color-panel: #f7fbfb;
+  --color-raised: #e4eeee;
+  --color-line: #a9c0c4;
+  --color-ink: #12283a;
+  --color-ink-soft: #435b6b;
+  --color-accent: #7a4d00;
+  --color-village: #1d6537;
+  --color-wolf: #ac211b;
+  --color-solo: #643aa5;
+  --color-couple: #a82264;
+  --color-dusk: #2a5596;
+  --map-land: #a9c98b;
+  --map-clearing: #e9e3a9;
+  --map-road: #dccf8f;
+  --map-rim: #6f8f52;
+  --map-go: #12283a;
+  --map-halo: transparent;
+  --map-text: #12283a;
+  --map-outline: #dcebc9;
+  --map-fir: #2f6b4a;
+  --map-fir-cut: #5b9a68;
+  --sky-high: #8fc3dc;
+  --sky-low: #e6f1ec;
+  --print-dark: #12283a;
+  --print-roof: #c0392f;
+  --print-wall: #fdfaf0;
+  --print-straw: #e9b52f;
+  --print-leaf: #3f8a51;
+  --print-water: #3579b1;
+  --print-window: #34566c;
+}
+
+/* Daybreak and nightfall: the colors of the whole page slide together, once per phase. */
+@property --color-ground { syntax: "<color>"; inherits: true; initial-value: #0e2236; }
+@property --color-panel { syntax: "<color>"; inherits: true; initial-value: #15304a; }
+@property --color-raised { syntax: "<color>"; inherits: true; initial-value: #1f4160; }
+@property --color-ink { syntax: "<color>"; inherits: true; initial-value: #eef4f4; }
+@property --map-land { syntax: "<color>"; inherits: true; initial-value: #17394a; }
+@property --map-clearing { syntax: "<color>"; inherits: true; initial-value: #28546a; }
+@property --map-road { syntax: "<color>"; inherits: true; initial-value: #3b6a7c; }
+@property --map-fir { syntax: "<color>"; inherits: true; initial-value: #0f2b3b; }
+@property --sky-high { syntax: "<color>"; inherits: true; initial-value: #0b1b2c; }
+@property --sky-low { syntax: "<color>"; inherits: true; initial-value: #28506f; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    transition-property: --color-ground, --color-panel, --color-raised, --color-ink, --map-land, --map-clearing, --map-road, --map-fir,
+      --sky-high, --sky-low;
+    transition-duration: 900ms;
+    transition-timing-function: ease-in-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 /* Tailwind 4 leaves the default cursor on buttons: everything clickable shows the hand again. */
 @layer base {
+  /* Lining figures (the old-style ones of the font are hard to read in a count or a countdown). */
+  body {
+    font-feature-settings: "lnum";
+  }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
   [role="tab"],
@@ -32,28 +155,46 @@
   select:disabled {
     cursor: not-allowed;
   }
+  :focus-visible {
+    outline: 3px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
 }
 
+/* A sheet laid on the page. */
 @utility card {
-  @apply rounded-2xl border border-night-700 bg-night-900/80 p-5 shadow-lg shadow-black/30;
+  @apply rounded-lg bg-panel p-5;
 }
 @utility btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition
-    disabled:cursor-not-allowed disabled:opacity-40;
+  @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-bold whitespace-nowrap
+    disabled:cursor-not-allowed disabled:opacity-45;
 }
 @utility btn-primary {
-  @apply btn bg-moon-400 text-night-950 hover:bg-moon-300;
+  @apply btn bg-glow text-on-glow not-disabled:hover:brightness-110;
 }
 @utility btn-ghost {
-  @apply btn border border-night-600 text-slate-200 hover:border-moon-400 hover:text-moon-300;
+  @apply btn bg-raised text-ink not-disabled:hover:bg-line;
 }
 @utility btn-danger {
-  @apply btn bg-blood-500 text-white hover:bg-blood-400;
+  @apply btn bg-wolf-fill text-white not-disabled:hover:brightness-115;
 }
 @utility input {
-  @apply w-full rounded-xl border border-night-600 bg-night-800 px-3 py-2 text-sm text-slate-100
-    placeholder:text-slate-500 focus:border-moon-400 focus:outline-none;
+  @apply w-full rounded-md border border-line bg-raised px-3 py-2 text-sm text-ink placeholder:text-ink-soft;
 }
+/* The name of a field, or of a small group. */
 @utility label {
-  @apply mb-1 block text-xs font-semibold tracking-wide text-slate-400 uppercase;
+  @apply mb-1 block text-sm font-bold text-ink-soft;
+}
+/* The title of a part of a page. */
+@utility heading {
+  @apply font-display text-2xl leading-tight font-medium text-ink;
+}
+/* What a player can do with their role: one after the other, a line between. */
+@utility action {
+  @apply space-y-2 border-t border-line pt-4;
 }
