@@ -75,8 +75,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-lgw}
       POSTGRES_USER: ${POSTGRES_USER:-lgw}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
-    ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    # Only the backend talks to the db: the port stays inside the network (a Postgres of the host may already
+    # use 5432). To reach it from the host (backend run outside Docker), publish it in a docker-compose.override.yml:
+    #   services: { db: { ports: ["127.0.0.1:5432:5432"] } }
+    expose:
+      - "5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
