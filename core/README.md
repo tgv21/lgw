@@ -351,8 +351,8 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
 - **Passive abilities**: `SENSE_MARKS` (hunter): when each night ends, before its deaths, the living
   hunter learns how many living werewolves marked them (`MARKS_COUNTED`, **for the hunter only**,
   0 included). `GROWL` (bear tamer): when each day starts (from day 2: day 1 starts with the game),
-  the number of living players of the `WEREWOLF` team (current team: neither the white werewolf nor a
-  werewolf in a couple) on the place of the living bear tamer, the tamer excluded, is announced
+  the number of living werewolves (whoever has `MARK`, whatever their team: the white werewolf, a werewolf
+  in a couple, an infected player, even the tamer) on the place of the living bear tamer is announced
   (`BEAR_GROWLED`, **for every player**, with the tamer and the place).
 - **Couple chat** (`SEND_COUPLE_MESSAGE`): only a living lover of an unbroken couple (`player <id> is
   not a lover of a couple`), any phase, unlimited; the text must not be blank (`message is empty`)

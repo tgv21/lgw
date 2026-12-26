@@ -88,7 +88,7 @@ class GameResolutionOrderTest {
                 new GameUpdate.DeathAbilityAvailable(HUNTER, Ability.SHOOT),
                 new GameUpdate.PhaseChanged(Phase.DAY, 2),
                 new GameUpdate.CorpseRemoved(V3, "a"),
-                new GameUpdate.BearGrowled(TAMER, "a", 1)), updates);
+                new GameUpdate.BearGrowled(TAMER, "a", 2)), updates);
     }
 
     @Test

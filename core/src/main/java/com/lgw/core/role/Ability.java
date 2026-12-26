@@ -82,8 +82,8 @@ public enum Ability {
     SENSE_MARKS("Passive: when a night ends, you learn how many werewolves marked you during it.", true),
 
     /** Passive: when a day starts, the number of werewolves around you is announced to every player. */
-    GROWL("Passive: when a day starts (from day 2), the number of players of the werewolf team standing on"
-            + " your place (you excluded) is announced to every player.", true);
+    GROWL("Passive: when a day starts (from day 2), the number of werewolves standing on your place"
+            + " (white werewolf, lovers and infected included, even you) is announced to every player.", true);
 
     private final String description;
     private final boolean passive;

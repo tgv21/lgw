@@ -232,7 +232,7 @@ public sealed interface GameUpdate {
      *
      * @param tamer      the bear tamer
      * @param place      where the bear tamer stands
-     * @param werewolves number of living players of the werewolf team on that place, the tamer excluded
+     * @param werewolves number of living werewolves on that place (whoever marks, the tamer included if infected)
      */
     record BearGrowled(PlayerId tamer, String place, int werewolves) implements GameUpdate {
 

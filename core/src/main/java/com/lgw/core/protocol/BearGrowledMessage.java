@@ -7,7 +7,7 @@ package com.lgw.core.protocol;
  * @param gameId the game
  * @param playerId the bear tamer
  * @param place where the bear tamer stands
- * @param werewolves number of living players of the werewolf team on that place, the tamer excluded
+ * @param werewolves number of living werewolves on that place (whoever marks, the tamer included if infected)
  */
 public record BearGrowledMessage(String gameId, String playerId, String place, int werewolves)
         implements OutgoingMessage {
