@@ -138,6 +138,10 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    **Full places**: a place next to the player's that is full shows "plein" with a red border (the backend tells
    it without saying who is there); the player cannot go there.
 
+   **Departures**: when a player leaves the viewer's place, their faded token and a dashed arrow show where they
+   went, for 20 s at most (`departures`, until `until`: the earliest they may move again). Only those who were on
+   the place are told.
+
    **Latest state**: the game carries a `revision`; an answer to an action older than the last live update (e.g.
    Warwick's flair, counted again right after his move) is ignored.
 

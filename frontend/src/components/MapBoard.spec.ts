@@ -311,6 +311,31 @@ describe('MapBoard', () => {
     expect(other.find('[data-test="corpse-resurrect"]').exists()).toBe(false)
   })
 
+  it('shows where a player who left went, until they may move again', async () => {
+    const until = Date.parse('2026-12-22T22:00:20Z')
+    const left: Game = {
+      ...game,
+      players: [game.players[0]!, { ...game.players[1]!, position: null }],
+      departures: [{ playerId: 'bob', from: 'barn', to: 'well', until: '2026-12-22T22:00:20Z' }],
+    }
+    const board = mount(MapBoard, { props: { map, game: left, meId: 'alice', now: until - 20000 } })
+    const ghost = board.find('[data-departure="bob"]')
+    expect(ghost.attributes('data-to')).toBe('well')
+    expect(ghost.find('title').text()).toBe('Bob est parti vers well')
+    // The viewer can still follow them.
+    await ghost.trigger('click')
+    expect(board.emitted('move')).toEqual([['well']])
+
+    await board.setProps({ now: until })
+    expect(board.find('[data-departure]').exists()).toBe(false)
+
+    // Not twice on the map, once the viewer sees them.
+    const seen: Game = { ...left, players: [{ ...game.players[0]!, position: 'well' }, { ...game.players[1]!, position: 'well' }] }
+    await board.setProps({ game: seen, now: until - 10000 })
+    expect(board.find('[data-departure]').exists()).toBe(false)
+    expect(board.find('[data-token="bob"]').exists()).toBe(true)
+  })
+
   it('shows a full place next to the player, without saying who is there, and does not go there', async () => {
     const full: Game = { ...game, fullPlaces: ['well'] }
     const board = mountBoard({ game: full, movesLeft: 2 })

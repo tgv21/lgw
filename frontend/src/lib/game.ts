@@ -1,7 +1,7 @@
 // What a player can do in a game, as shown by the interface. The backend and the core still decide:
 // these checks only avoid sending moves that would be refused.
 
-import type { Corpse, Game, GameMap, GameRole, Phase, Player, PlayerSecrets, Protection, RoleSight, VoteResult } from '../api/types'
+import type { Corpse, Departure, Game, GameMap, GameRole, Phase, Player, PlayerSecrets, Protection, RoleSight, VoteResult } from '../api/types'
 
 /** Time between two moves of a player, whatever their speed, as enforced by the core. */
 export const MOVE_COOLDOWN_MS = 20000
@@ -655,6 +655,19 @@ export function seesEverything(game: Game | null | undefined, viewerId: string |
 export function awaitsBurial(game: Game | null | undefined, viewerId: string | null | undefined): boolean {
   const me = findPlayer(game, viewerId)
   return Boolean(game?.status === 'RUNNING' && me && !me.alive && corpseOf(game, me.id))
+}
+
+/**
+ * The players the viewer saw leave their place, while it is still worth showing where they went: until they may move
+ * again, and not once the viewer sees where they are (or knows they died).
+ */
+export function recentDepartures(game: Game | null | undefined, now: number): Departure[] {
+  if (game?.status !== 'RUNNING') return []
+  return (game.departures ?? []).filter((departure) => {
+    const showable = Date.parse(departure.until) > now
+    const player = findPlayer(game, departure.playerId)
+    return showable && Boolean(player && isHidden(player))
+  })
 }
 
 /** Whether a living player is hidden from the viewer (not on the same place). */

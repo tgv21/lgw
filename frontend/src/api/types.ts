@@ -233,6 +233,15 @@ export interface PlayerSecrets {
   couple?: CoupleSecrets | null
 }
 
+/** A player who left the place of the viewer. */
+export interface Departure {
+  playerId: string
+  from: string
+  to: string
+  /** End of the wait of that player after the move (ISO date): they may be elsewhere afterwards. */
+  until: string
+}
+
 /** A corpse on the map, not reported yet: the werewolves' victim leaves one where they died, for one day. */
 export interface Corpse {
   playerId: string
@@ -361,6 +370,8 @@ export interface Game {
   corpses?: Corpse[]
   /** The full places; while the game runs, a living player only learns it for the places next to theirs. */
   fullPlaces?: string[]
+  /** Who the viewer saw leave their place, and where they went: not to be shown after `until`. */
+  departures?: Departure[]
   /** Grows with every change: of two states of the game, the one with the higher revision is the latest. */
   revision?: number
 }
