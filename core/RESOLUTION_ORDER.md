@@ -72,7 +72,7 @@ dawn still kills, and two last players may kill each other (draw).
 2. **`onPhaseStarted` hooks** of every player: `NIGHT_SPEED` gives its bonus at nightfall and takes it
    back at daybreak (no message; the new speeds apply at once).
 3. **`afterPhaseStarted` hooks** of every living player (computed now, sent at step 5): at daybreak,
-   `GROWL` counts the players of the werewolf team on the place of each bear tamer (after the deaths of
+   `GROWL` counts the werewolves (whoever has `MARK`) on the place of each bear tamer (after the deaths of
    the night, so a dead werewolf is not counted).
 4. `PHASE_CHANGED`, then a `CORPSE_REMOVED` for each corpse lying there for one day (the corpses of the
    deaths of the same phase the day before), in order of death.
@@ -121,5 +121,5 @@ CORPSE_APPEARED          hunter
 DEATH_ABILITY_AVAILABLE  hunter, SHOOT
 PHASE_CHANGED            DAY, 2
 CORPSE_REMOVED           v3
-BEAR_GROWLED             tamer, 1
+BEAR_GROWLED             tamer, 2
 ```

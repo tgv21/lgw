@@ -3,7 +3,6 @@ package com.lgw.core.game.ability;
 import com.lgw.core.domain.GameTime;
 import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
-import com.lgw.core.domain.Team;
 import com.lgw.core.game.Player;
 import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.EventOutcome;
@@ -162,15 +161,15 @@ class NewRoleAbilitiesTest {
     }
 
     @Test
-    void theBearCountsTheWerewolfTeamOnThePlaceOfItsTamerAtDaybreak() {
+    void theBearCountsTheWerewolvesOnThePlaceOfItsTamerAtDaybreak() {
         Player tamer = context.add(new Player(P1, StandardRoles.BEAR_TAMER), "a");
         context.add(new Player(P2, StandardRoles.WEREWOLF), "a");
         context.add(new Player(P3, StandardRoles.WEREWOLF), "c");
         context.add(new Player(PlayerId.of("p4"), StandardRoles.WHITE_WEREWOLF), "a");
         Player turned = context.add(new Player(PlayerId.of("p5"), StandardRoles.VILLAGER), "a");
-        turned.changeTeam(Team.WEREWOLF);
+        StandardRoles.WEREWOLF_ABILITIES.forEach(turned::gain);
 
-        assertEquals(List.of(new GameUpdate.BearGrowled(P1, "a", 2)),
+        assertEquals(List.of(new GameUpdate.BearGrowled(P1, "a", 3)),
                 passive(Ability.GROWL).afterPhaseStarted(tamer, Phase.DAY, context));
         assertEquals(List.of(), passive(Ability.GROWL).afterPhaseStarted(tamer, Phase.NIGHT, context));
     }

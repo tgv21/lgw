@@ -7,6 +7,8 @@ import com.lgw.core.domain.Team;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.UseAbilityEvent;
+import com.lgw.core.role.Ability;
 import com.lgw.core.role.Role;
 import com.lgw.core.role.StandardRoles;
 import com.lgw.core.testsupport.MutableClock;
@@ -65,8 +67,8 @@ class GameBearTamerTest {
         List<GameUpdate> updates = game.advancePhase();
 
         assertEquals(new GameUpdate.PhaseChanged(Phase.DAY, 2), updates.getFirst());
-        assertEquals(new GameUpdate.BearGrowled(TAMER, "a", 2), updates.getLast(),
-                "after the phase change; the white werewolf is not in the werewolf team");
+        assertEquals(new GameUpdate.BearGrowled(TAMER, "a", 3), updates.getLast(),
+                "after the phase change; the white werewolf counts");
     }
 
     @Test
@@ -79,7 +81,7 @@ class GameBearTamerTest {
         game.advancePhase();
         game.apply(new MovePlayerEvent(W1, "b"));
 
-        assertEquals(List.of(new GameUpdate.BearGrowled(TAMER, "a", 1)), growls(game.advancePhase()));
+        assertEquals(List.of(new GameUpdate.BearGrowled(TAMER, "a", 2)), growls(game.advancePhase()));
     }
 
     @Test
@@ -91,20 +93,49 @@ class GameBearTamerTest {
     }
 
     @Test
-    void countsTheCurrentTeamsNotTheRoles() {
-        game.player(W2).orElseThrow().changeTeam(Team.VILLAGER);
-        game.player(V1).orElseThrow().changeTeam(Team.WEREWOLF);
-        game.player(TAMER).orElseThrow().changeTeam(Team.WEREWOLF);
+    void countsAWerewolfInACouple() {
+        Couple couple = new Couple(1, V1, W1);
+        game.player(V1).orElseThrow().enterCouple(couple);
+        game.player(W1).orElseThrow().enterCouple(couple);
         game.advancePhase();
 
-        assertEquals(List.of(new GameUpdate.BearGrowled(TAMER, "a", 2)), growls(game.advancePhase()),
-                "w1 and v1, the tamer himself excluded");
+        assertEquals(List.of(new GameUpdate.BearGrowled(TAMER, "a", 3)), growls(game.advancePhase()),
+                "w1, w2 and the white werewolf, not the villager in love");
+    }
+
+    @Test
+    void countsAPlayerInfectedDuringTheNight() {
+        assertEquals(List.of(new GameUpdate.BearGrowled(TAMER, "a", 2)), growlsAfterInfecting(V1),
+                "the infect father and v1, infected this very night");
+    }
+
+    @Test
+    void countsTheTamerOnceInfected() {
+        assertEquals(List.of(new GameUpdate.BearGrowled(TAMER, "a", 2)), growlsAfterInfecting(TAMER),
+                "the infect father and the tamer");
+    }
+
+    /** The growls of the dawn after an infect father, alone with three villagers, infected {@code victim}. */
+    private List<GameUpdate> growlsAfterInfecting(PlayerId victim) {
+        PlayerId father = PlayerId.of("father");
+        Map<PlayerId, Role> roles = new LinkedHashMap<>();
+        roles.put(TAMER, StandardRoles.BEAR_TAMER);
+        roles.put(V1, StandardRoles.VILLAGER);
+        roles.put(PlayerId.of("v2"), StandardRoles.VILLAGER);
+        roles.put(father, StandardRoles.INFECT_FATHER);
+        game = TestGames.game(GameId.of("g2"), roles, clock);
+        game.advancePhase();
+        assertTrue(game.apply(new UseAbilityEvent(father, Ability.MARK, victim)).accepted());
+        assertTrue(game.apply(new UseAbilityEvent(father, Ability.INFECT, null)).accepted());
+
+        return growls(game.advancePhase());
     }
 
     @Test
     void growlsZeroWithoutWerewolfAround() {
         game.apply(new KillPlayerEvent(W1));
         game.apply(new KillPlayerEvent(W2));
+        game.apply(new MovePlayerEvent(WHITE, "b"));
         game.advancePhase();
 
         assertFalse(game.isOver(), "the white werewolf plays alone");
@@ -125,6 +156,6 @@ class GameBearTamerTest {
         game.advancePhase();
         game.advancePhase();
 
-        assertTrue(growls(game.advancePhase()).contains(new GameUpdate.BearGrowled(TAMER, "a", 2)));
+        assertTrue(growls(game.advancePhase()).contains(new GameUpdate.BearGrowled(TAMER, "a", 3)));
     }
 }
