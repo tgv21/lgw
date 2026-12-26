@@ -190,11 +190,12 @@ function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: str
       return line('✨', 'info', `${name} revient à la vie`, 'En secret.')
     }
     case 'BEAR_GROWLED': {
-      const tamer = entry.playerId === viewerId ? 'ton ours' : `l'ours de ${nameOf(game, entry.playerId)}`
+      // Never whose bear it is: that would give the role of its tamer away.
+      const bear = entry.playerId && entry.playerId === viewerId ? 'Ton ours' : "L'ours"
       const count = entry.count ?? 0
       return count > 0
-        ? line('🐻', 'info', `${tamer.charAt(0).toUpperCase() + tamer.slice(1)} grogne`, `Il sent ${werewolves(count)} près de lui.`)
-        : line('🐻', 'info', `${tamer.charAt(0).toUpperCase() + tamer.slice(1)} reste calme`, 'Aucun loup-garou près de lui.')
+        ? line('🐻', 'info', `${bear} grogne ${count} fois`, `Il sent ${werewolves(count)} sur son lieu.`)
+        : line('🐻', 'info', `${bear} reste calme`, 'Aucun loup-garou sur son lieu.')
     }
     case 'INFECTION_ANNOUNCED':
       return line('🦠', 'night', 'Quelqu\'un a été infecté cette nuit', 'La victime des loups-garous n\'est pas morte : elle joue désormais avec eux.')

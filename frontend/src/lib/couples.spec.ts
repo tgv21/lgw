@@ -163,9 +163,13 @@ describe('a dead player and their corpse', () => {
 describe('log of the new roles', () => {
   const entry = (e: Partial<GameLogEntry>): GameLogEntry => ({ at: '', type: 'GAME_STARTED', phase: 'DAY', day: 2, ...e })
 
-  it('tells the growl of the bear to everybody', () => {
-    expect(describeLogEntry(game(), entry({ type: 'BEAR_GROWLED', playerId: 'hunter', place: 'mill', count: 2 })).text)
-      .toBe("L'ours de Hunter grogne. Il sent 2 loups-garous près de lui.")
+  it('tells the growl of the bear to everybody, without its tamer', () => {
+    expect(describeLogEntry(game(), entry({ type: 'BEAR_GROWLED', count: 2 }), 'vic').text)
+      .toBe("L'ours grogne 2 fois. Il sent 2 loups-garous sur son lieu.")
+    expect(describeLogEntry(game(), entry({ type: 'BEAR_GROWLED', playerId: 'hunter', place: 'mill', count: 2 }), 'vic').text)
+      .toBe("L'ours grogne 2 fois. Il sent 2 loups-garous sur son lieu.")
+    expect(describeLogEntry(game(), entry({ type: 'BEAR_GROWLED', playerId: 'hunter', place: 'mill', count: 1 }), 'hunter').text)
+      .toBe('Ton ours grogne 1 fois. Il sent un loup-garou sur son lieu.')
     expect(describeLogEntry(game(), entry({ type: 'BEAR_GROWLED', playerId: 'hunter', place: 'mill', count: 0 }), 'hunter').title)
       .toBe('Ton ours reste calme')
     expect(popsUp(entry({ type: 'BEAR_GROWLED' }))).toBe(false)

@@ -563,10 +563,10 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
       <h2 class="label">🐻 Ton ours</h2>
       <ul v-if="growls.length" class="space-y-0.5 text-sm" data-test="growls">
         <li v-for="growl in growls" :key="growl.at" :class="growl.count ? 'text-blood-400' : 'text-slate-400'">
-          Jour {{ growl.day }}, {{ growl.place }} : {{ growl.count ? `il grogne (${growl.count} loup${growl.count > 1 ? 's' : ''})` : 'calme' }}
+          Jour {{ growl.day }}, {{ growl.place }} : {{ growl.count ? `il grogne ${growl.count} fois` : 'calme' }}
         </li>
       </ul>
-      <p v-else class="text-sm text-slate-400">Il grognera dès le matin du jour 2, selon les loups présents sur ton lieu.</p>
+      <p v-else class="text-sm text-slate-400">Dès le matin du jour 2, il grognera une fois par loup présent sur ton lieu (infectés compris, même toi).</p>
     </section>
 
     <!-- Cupid -->
