@@ -253,17 +253,23 @@ class GameServiceCouplesTest {
     // --- Bear tamer ---
 
     @Test
-    void theBearGrowlIsAnnouncedToEverybody() throws Exception {
+    void theBearGrowlIsAnnouncedToEverybodyWithoutItsTamer() throws Exception {
         GameView game = startGame();
         core.push(new CoreEvent.PhaseChanged(game.id(), "DAY", 2),
                 new CoreEvent.BearGrowled(game.id(), "bear", "church", 1));
 
-        GameView.LogEntry growl = service.getGame(game.id()).visibleTo("kira").log().getLast();
-        assertThat(growl.type()).isEqualTo(GameView.LogEntry.BEAR_GROWLED);
-        assertThat(growl.playerId()).isEqualTo("bear");
-        assertThat(growl.place()).isEqualTo("church");
-        assertThat(growl.count()).isEqualTo(1);
-        assertThat(growl.secret()).isNull();
+        for (String viewer : List.of("kira", "a spectator")) {
+            GameView.LogEntry growl = service.getGame(game.id()).visibleTo(viewer).log().getLast();
+            assertThat(growl.type()).isEqualTo(GameView.LogEntry.BEAR_GROWLED);
+            assertThat(growl.playerId()).isNull();
+            assertThat(growl.place()).isNull();
+            assertThat(growl.count()).isEqualTo(1);
+            assertThat(growl.secret()).isNull();
+        }
+        GameView.LogEntry own = service.getGame(game.id()).visibleTo("bear").log().getLast();
+        assertThat(own.playerId()).isEqualTo("bear");
+        assertThat(own.place()).isEqualTo("church");
+        assertThat(own.count()).isEqualTo(1);
     }
 
     // --- Infect father ---

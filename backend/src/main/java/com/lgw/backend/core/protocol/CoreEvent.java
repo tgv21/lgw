@@ -398,8 +398,8 @@ public sealed interface CoreEvent {
     }
 
     /**
-     * {@code BEAR_GROWLED}: at daybreak from day 2, how many players of the werewolf team stand on the place of the
-     * living bear tamer, the tamer excluded ({@code GROWL}). Public.
+     * {@code BEAR_GROWLED}: at daybreak from day 2, how many werewolves (white, in a couple and infected
+     * included, even the tamer) stand on the place of the living bear tamer ({@code GROWL}). Public.
      *
      * @param playerId the bear tamer
      */
