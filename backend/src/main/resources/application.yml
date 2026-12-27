@@ -3,8 +3,13 @@ spring:
     name: lgw-backend
   # Local secrets (Discord credentials…) in backend/.env, ignored by git: see backend/.env.example.
   # Read as properties when the backend runs from backend/; real environment variables win over it.
+  # composition.yml: the weights of the roles, for the balanced compositions; the one next to the backend, if any, wins
+  # over the packaged one.
   config:
-    import: optional:file:.env[.properties]
+    import:
+      - optional:file:.env[.properties]
+      - classpath:composition.yml
+      - optional:file:composition.yml
   # No database without the postgres profile (application-postgres.yml): sessions stay in memory, lost on restart.
   autoconfigure:
     exclude:

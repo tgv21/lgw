@@ -39,6 +39,8 @@ public final class FakeCore implements CoreCommandSender, AutoCloseable {
             new CoreEvent.RoleList.RoleSummary("villager", "VILLAGER", List.of()),
             new CoreEvent.RoleList.RoleSummary("werewolf", "WEREWOLF", List.of(new CoreEvent.RoleList.AbilitySummary(
                     "MARK", "mark a player on the same place, at night", "unlimited"))),
+            new CoreEvent.RoleList.RoleSummary("cupid", "SOLO", List.of(new CoreEvent.RoleList.AbilitySummary(
+                    "PAIR", "make two players fall in love, the first night", "1 per game"))),
             new CoreEvent.RoleList.RoleSummary("assassin", "SOLO", List.of(new CoreEvent.RoleList.AbilitySummary(
                     "ASSASSINATE", "kill a player on the same place, at night", "1 per phase, not two days in a row")))));
 

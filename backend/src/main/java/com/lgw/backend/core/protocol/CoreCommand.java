@@ -39,9 +39,16 @@ public sealed interface CoreCommand {
      * @param phaseDurationSeconds duration of a day and of a night, in seconds (strictly positive)
      * @param moveCooldownSeconds  minimum time between two moves of a player, in seconds (from 1 to
      *                             {@code phaseDurationSeconds})
+     * @param randomCouple         whether two players drawn at random are lovers from the start, without a cupid
      */
     record CreateGame(String gameId, String map, List<String> players, Map<String, Integer> roles,
-                      int phaseDurationSeconds, int moveCooldownSeconds) implements CoreCommand {
+                      int phaseDurationSeconds, int moveCooldownSeconds, boolean randomCouple) implements CoreCommand {
+
+        /** Without a random couple. */
+        public CreateGame(String gameId, String map, List<String> players, Map<String, Integer> roles,
+                          int phaseDurationSeconds, int moveCooldownSeconds) {
+            this(gameId, map, players, roles, phaseDurationSeconds, moveCooldownSeconds, false);
+        }
     }
 
     /**

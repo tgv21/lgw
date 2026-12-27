@@ -1,0 +1,37 @@
+# Balanced compositions ("balancedRoles" in the lobby settings): the roles are drawn at random when the game starts, so
+# that the sum of their weights is close to 0: the village and the werewolves then have similar chances to win. Restart
+# the backend after a change.
+#
+# To adjust a deployed backend without rebuilding it, put a composition.yml next to it (its working directory) with
+# only the values to change: they win over these ones.
+lgw:
+  composition:
+    # A role that helps the village against the werewolves weighs more than 0, one that helps the werewolves less than 0.
+    # The stronger the role, the further from 0. A role without a weight here is never drawn. Decimals are allowed (0.5).
+    weights:
+      # Village
+      villager: 1
+      idiot: 2
+      bear_tamer: 4
+      bodyguard: 4
+      hunter: 4
+      witch: 4
+      chatty_seer: 5
+      seer: 6
+      # Werewolves
+      werewolf: -6
+      trickster_werewolf: -7
+      warwick: -8
+      infect_father: -12
+      # Solo: against both sides, so about 0. They already cost the village the weight of the villager they replace. The
+      # white werewolf leans to the werewolves: it marks with them. players-per-solo limits how many there are.
+      assassin: 0
+      kira: 0
+      white_werewolf: -2
+      # Wins with their couple, against both sides, and only helps the village if the couple dies.
+      cupid: 0.5
+    # How far from 0 the sum may be (decimals allowed). When no draw gets there (few players), the closest one is taken.
+    tolerance: 1
+    # At most one werewolf per this many players (always at least one), and one solo player per that many (0 below).
+    players-per-werewolf: 3
+    players-per-solo: 5

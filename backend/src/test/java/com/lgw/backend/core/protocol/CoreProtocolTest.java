@@ -31,7 +31,7 @@ class CoreProtocolTest {
                 new CoreCommand.CreateGame("g1", "village", List.of("p1", "p2", "p3", "p4", "p5"), roles, 120, 15));
 
         assertThat(json(sent)).isEqualTo(json("""
-                {"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3","p4","p5"],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120,"moveCooldownSeconds":15}
+                {"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3","p4","p5"],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120,"moveCooldownSeconds":15,"randomCouple":false}
                 """));
     }
 

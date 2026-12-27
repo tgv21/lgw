@@ -417,6 +417,36 @@ class GameEndToEndTest {
 
     @Test
     @Order(6)
+    void aBalancedGameWithARandomCoupleHasTwoLoversAndNoCupid() throws Exception {
+        List<String> ids = List.of("c1", "c2", "c3", "c4", "c5");
+        JsonNode created = asUser(post("/api/lobbies"), "c1", "C1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"map\":\"village\",\"balancedRoles\":true,\"randomCouple\":true,\"compositionVisible\":false}")
+                .andReturnJson(status().isCreated());
+        String lobbyId = created.get("id").asString();
+        for (String id : ids.subList(1, 5)) {
+            asUser(post("/api/lobbies/{id}/join", lobbyId), id, id).andReturnJson(status().isOk());
+        }
+        String gameId = asUser(post("/api/lobbies/{id}/start", lobbyId), "c1", "C1")
+                .andReturnJson(status().isOk()).get("gameId").asString();
+
+        // The lovers are told right after the start.
+        waitUntil(() -> {
+            try {
+                return playersOfTeam(getGame(gameId), "COUPLE").size() == 2;
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }, "the couple is drawn");
+        List<String> lovers = playersOfTeam(getGame(gameId), "COUPLE");
+        JsonNode seen = asUser(get("/api/games/{id}", gameId), lovers.get(0), null).andReturnJson(status().isOk());
+        assertThat(seen.get("secrets").get(lovers.get(0)).get("couple").get("partnerId").asString()).isEqualTo(lovers.get(1));
+        assertThat(seen.get("rolesInPlay").isNull()).isTrue();
+        getGame(gameId).get("players").forEach(player ->
+                assertThat(player.get("role").asString()).isNotEqualTo("cupid"));
+    }
+
+    @Test
+    @Order(6)
     void theSeerSeesARoleAndTheBodyguardProtectsOnTheFirstDay() throws Exception {
         JsonNode game = createGame("""
                 {"map":"village","players":["sue","bob","wil"],"roles":{"seer":1,"bodyguard":1,"werewolf":1},"phaseDurationSeconds":60}

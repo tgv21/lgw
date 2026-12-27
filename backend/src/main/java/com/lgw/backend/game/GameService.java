@@ -126,7 +126,7 @@ public class GameService implements CoreEventListener {
     /** The ability of the dead hunter, whose acceptance is answered by {@code PLAYER_KILLED} with cause {@code HUNTER}. */
     static final String SHOOT = "SHOOT";
     /** The ability of the cupid, whose acceptance is answered by the {@code COUPLE_FORMED} of both lovers. */
-    static final String PAIR = "PAIR";
+    public static final String PAIR = "PAIR";
     /** The ability of Kira, whose acceptance is answered by {@code ROLE_GUESSED}. */
     static final String GUESS = "GUESS";
     /** The ability of the white werewolf, whose acceptance is answered by {@code PREY_CHOSEN}. */
@@ -252,13 +252,28 @@ public class GameService implements CoreEventListener {
                                int phaseDurationSeconds, int moveCooldownSeconds, String createdBy,
                                Map<String, PlayerProfile> profiles, boolean compositionVisible,
                                boolean teamsVisible) {
+        return createGame(map, players, roles, phaseDurationSeconds, moveCooldownSeconds, createdBy, profiles,
+                compositionVisible, teamsVisible, false);
+    }
+
+    /**
+     * Same as {@link #createGame(String, List, Map, int, int, String, Map, boolean, boolean)}, choosing whether there
+     * is a random couple.
+     *
+     * @param randomCouple whether the core makes two players drawn at random lovers from the start; the roles must then
+     *                     have no cupid
+     */
+    public GameView createGame(String map, List<String> players, Map<String, Integer> roles,
+                               int phaseDurationSeconds, int moveCooldownSeconds, String createdBy,
+                               Map<String, PlayerProfile> profiles, boolean compositionVisible,
+                               boolean teamsVisible, boolean randomCouple) {
         String gameId = idGenerator.get();
         CompletableFuture<GameView> result = new CompletableFuture<>();
         pendingCreations.put(gameId, new PendingCreation(List.copyOf(players),
                 profiles == null ? Map.of() : new HashMap<>(profiles), createdBy, compositionVisible, teamsVisible, result));
         try {
             sender.send(new CoreCommand.CreateGame(gameId, map, players, roles, phaseDurationSeconds,
-                    moveCooldownSeconds));
+                    moveCooldownSeconds, randomCouple));
             log.info("Game {} sent to core: map {}, {} players, roles {}, phases of {} s, {} s between moves",
                     gameId, map, players.size(), roles, phaseDurationSeconds, moveCooldownSeconds);
             return await(result);

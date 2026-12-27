@@ -6,6 +6,7 @@ import com.lgw.backend.core.CoreSocketClient;
 import com.lgw.backend.core.protocol.CoreProtocol;
 import com.lgw.backend.deploy.VersionedIds;
 import com.lgw.backend.game.GameService;
+import com.lgw.backend.lobby.CompositionProperties;
 import com.lgw.backend.lobby.LobbyService;
 import com.lgw.backend.map.MapService;
 import com.lgw.backend.role.RoleService;
@@ -47,13 +48,13 @@ public class CoreConfig {
     }
 
     @Bean
-    LobbyService lobbyService(GameService games, MapService maps, RoleService roles,
+    LobbyService lobbyService(GameService games, MapService maps, RoleService roles, CompositionProperties composition,
                               @Value("${lgw.game.phase-duration-seconds:120}") int phaseDurationSeconds,
                               @Value("${lgw.game.move-cooldown-seconds:20}") int moveCooldownSeconds,
                               @Value("${lgw.lobby.absence-grace:20s}") Duration absenceGrace,
                               @Value("${lgw.version:}") String version) {
         return new LobbyService(games, maps, roles, phaseDurationSeconds, moveCooldownSeconds, absenceGrace,
-                VersionedIds.generator(version));
+                VersionedIds.generator(version), composition);
     }
 
     /**

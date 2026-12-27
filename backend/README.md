@@ -101,7 +101,7 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 
 | Endpoint                          | Body                                          | Answer                                       |
 |-----------------------------------|-----------------------------------------------|----------------------------------------------|
-| `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90,"moveCooldownSeconds":15,"compositionVisible":false,"teamsVisible":true}` (`roles`, `phaseDurationSeconds`, `moveCooldownSeconds`, `compositionVisible` and `teamsVisible` optional) | 201 + lobby; the player is its host and first member |
+| `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90,"moveCooldownSeconds":15,"compositionVisible":false,"teamsVisible":true}` (`roles`, `phaseDurationSeconds`, `moveCooldownSeconds`, `compositionVisible` and `teamsVisible` optional; so are `randomTeams` and `balancedRoles`, see "Roles in play", and `randomCouple`, see "Couples") | 201 + lobby; the player is its host and first member |
 | `GET /api/lobbies`                |                                               | the open lobbies (waiting, or game running), most recent first |
 | `GET /api/lobbies/events`         |                                               | the open lobbies live (Server-Sent Events, see below) |
 | `GET /api/lobbies/{id}`           |                                               | the lobby. 404 if unknown                    |
@@ -336,7 +336,10 @@ alone, or nothing):
   sees the `team` of the lovers; the lovers do not see the cupid. When a lover dies, the other one dies too
   (`LOVE`) and the couple is broken: every member, the lovers included, dead or alive, is back in the team they are
   supposed to have (`COUPLE_LEFT`, from the core): a lover brought back to life is not in the couple any more, and
-  may be paired again (`couple` is then the new one).
+  may be paired again (`couple` is then the new one). The cupid is a `SOLO` role: alone until they form a couple, and in
+  the `VILLAGER` team once it is broken. With `randomCouple: true` in the lobby settings (off by default, told to every
+  member), there is no cupid: two players drawn at random by the core are lovers from the start. It needs at least 3
+  players; the drawn compositions leave the cupid out, and choosing one is a `problem` of the lobby.
 - **Hunter**: `secrets.<hunter>.sensedMarks` lists `{"day":1,"marks":2}` each night; once dead,
   `secrets.<hunter>.deathAbility` is `{"ability":"SHOOT","until":"…"}` while they may shoot (`shots` once done).
 - **Trickster werewolf** (`TELEPORT`): at night, once per night, sends any other living player to a random place that is
@@ -371,6 +374,16 @@ draws the roles when the game starts, and nobody knows them, not even the host (
 `teams` in the lobby; `rolesInPlay: null` and `teamsInPlay` in the game, until it is over). Every role of a team is as
 likely; one with a power is drawn once (a solo one again only when they all were), the simple villager and werewolf as
 often as they come. `roles`, `compositionVisible` and `teamsVisible` are then ignored.
+
+With `balancedRoles: true`, the host chooses no role at all: a balanced composition is drawn when the game starts
+(`balancedRoles: true`, `roles: null` and `teams: null` in the lobby, for the host too). `roles` and `randomTeams` are then
+ignored; `compositionVisible` and `teamsVisible` apply once the game runs, so with `compositionVisible: false` the host
+does not know the roles either. Each role has a weight in
+[`composition.yml`](src/main/resources/composition.yml), above 0 if it helps the village, below 0 if it helps the werewolves, about 0 for the solo roles (against both):
+random compositions are drawn until the sum of the weights is within `tolerance` of 0 (else the closest one is taken). At
+least one werewolf and one villager; at most one werewolf per `players-per-werewolf` players and one solo player per
+`players-per-solo`; a role without a weight is never drawn. The weights and the tolerance may be decimal (`0.5`). A `composition.yml` in the working directory of the
+backend overrides the packaged values, one by one.
 
 **Secret roles**: while a game runs, a player sees their own role and team only (a werewolf also sees the
 `team` of the other werewolves, not their exact `role`; a seer sees the players they saw); the others' `role` and `team` are `null`, except for the
