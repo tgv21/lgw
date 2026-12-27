@@ -2,7 +2,6 @@ package com.lgw.backend.voice;
 
 import com.lgw.backend.game.VoiceGroups;
 import com.lgw.backend.lobby.LobbyView;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -14,9 +13,10 @@ import java.util.Set;
  * Who should be together in voice. A player appears at most once; whoever does not appear belongs in the hub.
  *
  * @param lobbies the open lobbies, by id
- * @param groups  the groups of the running games
+ * @param groups  the groups of the running games, by zone (a place of a game, or its dead players): whoever stays in a
+ *                zone stays in the same room
  */
-record VoicePlan(Map<String, LobbyRoom> lobbies, List<Set<String>> groups) {
+record VoicePlan(Map<String, LobbyRoom> lobbies, Map<String, Set<String>> groups) {
 
     record LobbyRoom(String hostName, Set<String> members) {
     }
@@ -42,10 +42,11 @@ record VoicePlan(Map<String, LobbyRoom> lobbies, List<Set<String>> groups) {
             }
             rooms.put(lobby.id(), new LobbyRoom(hostName, notPlaced(members, placed)));
         }
-        List<Set<String>> groups = new ArrayList<>();
-        games.forEach(game -> game.inPlay().forEach(group -> groups.add(notPlaced(group, placed))));
-        games.forEach(game -> groups.add(notPlaced(game.dead(), placed)));
-        groups.removeIf(Set::isEmpty);
+        Map<String, Set<String>> groups = new LinkedHashMap<>();
+        games.forEach(game -> game.inPlay().forEach((zone, players) ->
+                groups.put(game.gameId() + "/" + zone, notPlaced(players, placed))));
+        games.forEach(game -> groups.put(game.gameId() + "/dead", notPlaced(game.dead(), placed)));
+        groups.values().removeIf(Set::isEmpty);
         return new VoicePlan(rooms, groups);
     }
 

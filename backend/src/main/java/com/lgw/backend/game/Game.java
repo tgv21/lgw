@@ -813,24 +813,21 @@ final class Game {
     /** Who hears whom, see {@link VoiceGroups}; nobody once the game is over. */
     synchronized VoiceGroups voiceGroups() {
         if (status != GameStatus.RUNNING) {
-            return new VoiceGroups(List.of(), Set.of());
+            return new VoiceGroups(id, Map.of(), Set.of());
         }
-        Map<String, Set<String>> byPlace = new LinkedHashMap<>();
-        List<Set<String>> alone = new ArrayList<>();
+        Map<String, Set<String>> inPlay = new LinkedHashMap<>();
         Set<String> dead = new HashSet<>();
         alive.forEach((player, living) -> {
             String place = positions.get(player);
             if (living && place != null) {
-                byPlace.computeIfAbsent(place, key -> new HashSet<>()).add(player);
+                inPlay.computeIfAbsent("place:" + place, key -> new HashSet<>()).add(player);
             } else if (living || corpses.containsKey(player)) {
-                alone.add(Set.of(player));
+                inPlay.put("alone:" + player, Set.of(player));
             } else {
                 dead.add(player);
             }
         });
-        List<Set<String>> inPlay = new ArrayList<>(byPlace.values());
-        inPlay.addAll(alone);
-        return new VoiceGroups(inPlay, dead);
+        return new VoiceGroups(id, inPlay, dead);
     }
 
     synchronized GameView view() {

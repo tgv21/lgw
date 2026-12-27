@@ -74,8 +74,8 @@ class GameServiceCorpsesAndSoloTest {
     void thePlayersOfAPlaceHearEachOtherAndTheDeadWaitForTheirCorpseToBeReported() throws Exception {
         GameView game = startGame();
         assertThat(service.voiceGroups()).singleElement().satisfies(groups -> {
-            assertThat(groups.inPlay()).containsExactlyInAnyOrder(Set.of("ana", "vic"), Set.of("wendy", "val"),
-                    Set.of("wolf"));
+            assertThat(groups.inPlay()).containsOnly(Map.entry("place:mill", Set.of("ana", "vic")),
+                    Map.entry("place:square", Set.of("wendy", "val")), Map.entry("place:well", Set.of("wolf")));
             assertThat(groups.dead()).isEmpty();
         });
 
@@ -83,11 +83,12 @@ class GameServiceCorpsesAndSoloTest {
                 new CoreEvent.PlayerKilled(game.id(), "val", null, "WEREWOLVES"),
                 new CoreEvent.CorpseAppeared(game.id(), "val", "square"),
                 new CoreEvent.PhaseChanged(game.id(), "DAY", 2));
-        assertThat(service.voiceGroups().getFirst().inPlay()).containsExactlyInAnyOrder(Set.of("ana", "vic"),
-                Set.of("wendy"), Set.of("wolf"), Set.of("val"));
+        assertThat(service.voiceGroups().getFirst().inPlay()).containsOnly(
+                Map.entry("place:mill", Set.of("ana", "vic")), Map.entry("place:square", Set.of("wendy")),
+                Map.entry("place:well", Set.of("wolf")), Map.entry("alone:val", Set.of("val")));
 
         service.reportCorpse(game.id(), "wendy", "val");
-        assertThat(service.voiceGroups().getFirst().inPlay()).doesNotContain(Set.of("val"));
+        assertThat(service.voiceGroups().getFirst().inPlay()).doesNotContainValue(Set.of("val"));
         assertThat(service.voiceGroups().getFirst().dead()).containsExactly("val");
     }
 

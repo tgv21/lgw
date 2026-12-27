@@ -448,7 +448,8 @@ configured category:
 - **Groups**: the living players of a place are a group, a player alone too (they hear nobody). The dead who see the
   whole map share one group; a dead player whose corpse is still on the map is alone (they may be brought back to life).
 - **As few channels as possible**: a channel belongs to a group, not to a place, and is reused by any group of any
-  game. A group keeps the channel where most of it already is. A channel (of a lobby or a group) is created when
+  game. The players who stay on a place keep their channel, those who move change; but
+  players leaving together for an empty place, with nobody staying behind, keep theirs. A channel (of a lobby or a group) is created when
   somebody has to go there, and deleted as soon as nobody is in it; only the hub stays.
 - **The rest of the server is left alone**: the bot creates and deletes channels in the category only, and only deletes
   those it made (recognized by their name and the permissions it gave itself on them). Other channels may live in the

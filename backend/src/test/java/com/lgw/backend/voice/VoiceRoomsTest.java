@@ -104,7 +104,7 @@ class VoiceRoomsTest {
     }
 
     private final FakeServer server = new FakeServer();
-    private volatile VoicePlan plan = new VoicePlan(Map.of(), List.of());
+    private volatile VoicePlan plan = new VoicePlan(Map.of(), Map.of());
     private volatile CountDownLatch passes = new CountDownLatch(0);
     private final VoiceRooms rooms = new VoiceRooms(server, () -> {
         passes.countDown();
@@ -125,13 +125,21 @@ class VoiceRoomsTest {
         }
     }
 
-    private void plan(Map<String, VoicePlan.LobbyRoom> lobbies, List<Set<String>> groups) throws Exception {
+    private void plan(Map<String, VoicePlan.LobbyRoom> lobbies, Map<String, Set<String>> groups) throws Exception {
         plan = new VoicePlan(lobbies, groups);
         settle();
     }
 
+    /** The groups on the places 0, 1, 2… of a game; an empty group for an empty place. */
+    @SafeVarargs
     private void game(Set<String>... groups) throws Exception {
-        plan(Map.of(), List.of(groups));
+        Map<String, Set<String>> byZone = new LinkedHashMap<>();
+        for (int i = 0; i < groups.length; i++) {
+            if (!groups[i].isEmpty()) {
+                byZone.put("place " + i, groups[i]);
+            }
+        }
+        plan(Map.of(), byZone);
     }
 
     private void inHub(String... users) {
@@ -144,16 +152,16 @@ class VoiceRoomsTest {
     @Test
     void theMembersOfALobbyGoFromTheHubToItsRoom() throws Exception {
         inHub("ana", "bob", "zoe");
-        plan(Map.of("l1", new VoicePlan.LobbyRoom("Ana", Set.of("ana", "bob"))), List.of());
+        plan(Map.of("l1", new VoicePlan.LobbyRoom("Ana", Set.of("ana", "bob"))), Map.of());
 
         assertThat(server.rooms).containsValue("lobby Ana").hasSize(1);
         assertThat(server.roomOf("ana")).isEqualTo(server.roomOf("bob")).isNotEqualTo(HUB);
         assertThat(server.roomOf("zoe")).isEqualTo(HUB);
 
         // Somebody leaves the lobby, then the lobby closes.
-        plan(Map.of("l1", new VoicePlan.LobbyRoom("Ana", Set.of("ana"))), List.of());
+        plan(Map.of("l1", new VoicePlan.LobbyRoom("Ana", Set.of("ana"))), Map.of());
         assertThat(server.roomOf("bob")).isEqualTo(HUB);
-        plan(Map.of(), List.of());
+        plan(Map.of(), Map.of());
         assertThat(server.roomOf("ana")).isEqualTo(HUB);
         assertThat(server.rooms).isEmpty();
     }
@@ -161,7 +169,7 @@ class VoiceRoomsTest {
     @Test
     void eachGroupHasItsRoomAndTheLobbyRoomGoesAway() throws Exception {
         inHub("ana", "bob", "cat");
-        plan(Map.of("l1", new VoicePlan.LobbyRoom("Ana", Set.of("ana", "bob", "cat"))), List.of());
+        plan(Map.of("l1", new VoicePlan.LobbyRoom("Ana", Set.of("ana", "bob", "cat"))), Map.of());
         game(Set.of("ana", "bob"), Set.of("cat"), Set.of("not in voice"));
 
         assertThat(server.roomOf("ana")).isEqualTo(server.roomOf("bob")).isNotEqualTo(server.roomOf("cat"));
@@ -192,7 +200,7 @@ class VoiceRoomsTest {
     @Test
     void aRoomOnlyExistsWhileSomebodyIsInIt() throws Exception {
         inHub();
-        plan(Map.of("l1", new VoicePlan.LobbyRoom("Ana", Set.of("ana"))), List.of());
+        plan(Map.of("l1", new VoicePlan.LobbyRoom("Ana", Set.of("ana"))), Map.of());
         assertThat(server.rooms).isEmpty();
 
         server.join("ana", HUB);
@@ -210,6 +218,48 @@ class VoiceRoomsTest {
         server.quit("ana");
         settle();
         assertThat(server.rooms).isEmpty();
+    }
+
+    @Test
+    void whoeverMovesJoinsTheRoomOfThePlayerWhoStays() throws Exception {
+        // Ana's room is the older one, and she is alone, like Bob: she is the one who changes all the same.
+        inHub("ana", "bob");
+        game(Set.of("ana"));
+        game(Set.of("ana"), Set.of("bob"));
+        String bobs = server.roomOf("bob");
+        server.moves.clear();
+
+        game(Set.of(), Set.of("ana", "bob"));
+        assertThat(server.moves).containsExactly("ana");
+        assertThat(server.roomOf("ana")).isEqualTo(bobs);
+        assertThat(server.rooms).hasSize(1);
+    }
+
+    @Test
+    void whoeverStaysBehindKeepsTheirRoomToo() throws Exception {
+        inHub("ana", "bob", "cat");
+        game(Set.of("ana", "cat"));
+        game(Set.of("ana", "cat"), Set.of("bob"));
+        server.moves.clear();
+        game(Set.of("cat"), Set.of("ana", "bob"));
+        assertThat(server.moves).containsExactly("ana");
+
+        // Even when those who move are more numerous.
+        server.moves.clear();
+        game(Set.of("ana", "bob", "cat"));
+        assertThat(server.moves).containsExactlyInAnyOrder("ana", "bob");
+    }
+
+    @Test
+    void aGroupGoingToAnEmptyPlaceKeepsItsRoomUnlessSomebodyStays() throws Exception {
+        inHub("ana", "bob");
+        game(Set.of("ana", "bob"));
+        server.moves.clear();
+        game(Set.of(), Set.of("ana", "bob"));
+        assertThat(server.moves).isEmpty();
+
+        game(Set.of("ana"), Set.of("bob"));
+        assertThat(server.moves).containsExactly("ana");
     }
 
     @Test
