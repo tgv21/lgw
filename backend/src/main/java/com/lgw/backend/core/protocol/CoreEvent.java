@@ -33,6 +33,7 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreEvent.PlacesEnlarged.class, name = "PLACES_ENLARGED"),
         @JsonSubTypes.Type(value = CoreEvent.IdiotRevealed.class, name = "IDIOT_REVEALED"),
         @JsonSubTypes.Type(value = CoreEvent.LonersSpotted.class, name = "LONERS_SPOTTED"),
+        @JsonSubTypes.Type(value = CoreEvent.PlayersCounted.class, name = "PLAYERS_COUNTED"),
         @JsonSubTypes.Type(value = CoreEvent.CorpseAppeared.class, name = "CORPSE_APPEARED"),
         @JsonSubTypes.Type(value = CoreEvent.CorpseRemoved.class, name = "CORPSE_REMOVED"),
         @JsonSubTypes.Type(value = CoreEvent.PlayerRevived.class, name = "PLAYER_REVIVED"),
@@ -386,6 +387,20 @@ public sealed interface CoreEvent {
 
         public LonersSpotted {
             places = places == null ? List.of() : List.copyOf(places);
+        }
+    }
+
+    /**
+     * {@code PLAYERS_COUNTED}: the referee accepted a {@code COUNT_PLAYERS} (little girl, at night): how many living
+     * players stand on each place at that moment. Private to that player.
+     *
+     * @param playerId the player who asked
+     * @param counts   number of living players on every place (0 included)
+     */
+    record PlayersCounted(String gameId, String playerId, Map<String, Integer> counts) implements CoreEvent {
+
+        public PlayersCounted {
+            counts = counts == null ? Map.of() : Map.copyOf(counts);
         }
     }
 

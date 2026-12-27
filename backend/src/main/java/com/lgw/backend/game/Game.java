@@ -102,6 +102,8 @@ final class Game {
     private final Map<String, List<GameView.Protection>> protections = new HashMap<>();
     /** Last answer to {@code SPOT_LONERS} of each player, during the current night. */
     private final Map<String, GameView.Loners> loners = new HashMap<>();
+    /** Last answer to {@code COUNT_PLAYERS} of each living player, during the current night. */
+    private final Map<String, GameView.Headcount> headcounts = new HashMap<>();
     /** Living players whose role was announced to everybody (the village idiot spared by the vote). */
     private final Set<String> revealed = new HashSet<>();
     /** Abilities each player lost during the game (the revealed idiot loses {@code VOTE}). */
@@ -374,7 +376,8 @@ final class Game {
         }
         alive.replace(player, false);
         String place = positions.remove(player);
-        updateLoners(place);
+        headcounts.remove(player); // the dead no longer count anybody
+        recount(place);
         if (killer != null) {
             killers.put(player, killer);
             if ("ASSASSIN".equals(cause) && wasAlive) {
@@ -600,7 +603,7 @@ final class Game {
         // A hunter who did not shoot may shoot after their next death (the core tells it again).
         deathAbilities.remove(player);
         infectedDeaths.remove(player);
-        updateLoners(place);
+        recount(place);
         Set<String> told = new HashSet<>();
         told.add(player);
         if (witch != null) {
@@ -782,6 +785,14 @@ final class Game {
         loners.put(player, new GameView.Loners(at, day, places));
     }
 
+    /** How many players stand on each place, as {@code player} asked during the night ({@code PLAYERS_COUNTED}). */
+    synchronized void countPlayers(String player, Map<String, Integer> counts, Instant at) {
+        if (phase != Phase.NIGHT || !Boolean.TRUE.equals(alive.get(player))) {
+            return; // only worth the night it was asked, to a living player
+        }
+        headcounts.put(player, new GameView.Headcount(at, day, counts));
+    }
+
     /**
      * The vote designated the village idiot, who survives ({@code IDIOT_REVEALED}): their role is announced to
      * everybody and they lose {@code VOTE}.
@@ -800,8 +811,8 @@ final class Game {
         if (Boolean.TRUE.equals(alive.get(player))) {
             String from = positions.put(player, to);
             witnessDeparture(player, from, to, at);
-            // The lists of Warwick are stale until the core answers again: the two places are counted again now.
-            updateLoners(from, to);
+            // What Warwick and the little girl know is stale until the core answers again: the two places are counted again now.
+            recount(from, to);
             findCorpses(player, to);
             movesThisPhase.merge(player, 1, Integer::sum);
             lastMoves.put(player, at);
@@ -828,7 +839,7 @@ final class Game {
         String from = positions.put(player, to);
         // Where they were last seen going is no longer where they are.
         departures.remove(player);
-        updateLoners(from, to);
+        recount(from, to);
         findCorpses(player, to);
         teleports.computeIfAbsent(trickster, key -> new ArrayList<>()).add(new GameView.AbilityUse(day, player));
         log.add(GameView.LogEntry.teleported(at, phase, day, player, to));
@@ -859,17 +870,18 @@ final class Game {
         }
     }
 
-    /** Counts the living players of {@code places} again in the lists of loners of the night. */
-    private void updateLoners(String... places) {
-        if (loners.isEmpty()) {
+    /** Counts the living players of {@code places} again in the lists of loners and the headcounts of the night. */
+    private void recount(String... places) {
+        if (loners.isEmpty() && headcounts.isEmpty()) {
             return;
         }
         for (String place : places) {
             if (place == null) {
                 continue;
             }
-            boolean lonely = occupancy(place) == 1;
-            loners.replaceAll((spotter, list) -> list.with(place, lonely));
+            int count = occupancy(place);
+            loners.replaceAll((spotter, list) -> list.with(place, count == 1));
+            headcounts.replaceAll((counter, headcount) -> headcount.with(place, count));
         }
     }
 
@@ -895,8 +907,9 @@ final class Game {
         votes.clear();
         tied = List.of();
         skipVoters.clear();
-        // The places of the loners are only worth the night they were asked.
+        // The places of the loners and the headcounts are only worth the night they were asked.
         loners.clear();
+        headcounts.clear();
         log.add(GameView.LogEntry.of(at, GameView.LogEntry.PHASE_CHANGED, phase, day));
         if (phase == Phase.DAY && day >= FIRST_VOTE_DAY) {
             log.add(GameView.LogEntry.of(at, GameView.LogEntry.VOTE_STARTED, phase, day));
@@ -1065,6 +1078,7 @@ final class Game {
             List<GameView.RoleSight> seen = seenRoles.get(player);
             List<GameView.Protection> guarded = protections.get(player);
             GameView.Loners spotted = loners.get(player);
+            GameView.Headcount headcount = headcounts.get(player);
             List<GameView.AbilityUse> killed = kills.get(player);
             List<GameView.AbilityUse> revived = revivals.get(player);
             List<GameView.MarkSense> sensed = sensedMarks.get(player);
@@ -1080,9 +1094,9 @@ final class Game {
             if (seen != null || guarded != null || spotted != null || killed != null || revived != null
                     || sensed != null || deathAbility != null || shot != null || guessed != null || preyed != null
                     || armed != null || infected != null || pairing != null || couple != null
-                    || teleported != null) {
+                    || teleported != null || headcount != null) {
                 result.put(player, new GameView.PlayerSecrets(seen, guarded, spotted, killed, revived, sensed,
-                        deathAbility, shot, guessed, preyed, armed, infected, pairing, couple, teleported));
+                        deathAbility, shot, guessed, preyed, armed, infected, pairing, couple, teleported, headcount));
             }
         });
         return Collections.unmodifiableMap(result);

@@ -119,25 +119,26 @@ class GameEndToEndTest {
         mvc.perform(get("/api/roles"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].name", Matchers.contains("assassin", "bear_tamer", "bodyguard", "chatty_seer", "cupid", "hunter",
-                        "idiot", "infect_father", "kira", "seer", "trickster_werewolf", "villager", "warwick", "werewolf", "white_werewolf",
+                        "idiot", "infect_father", "kira", "little_girl", "seer", "trickster_werewolf", "villager", "warwick", "werewolf", "white_werewolf",
                         "witch")))
                 .andExpect(jsonPath("$[0].baseTeam").value("SOLO"))
                 .andExpect(jsonPath("$[0].abilities[0].name").value("ASSASSINATE"))
                 .andExpect(jsonPath("$[6].abilities[*].name", Matchers.contains("VOTE", "VILLAGE_IDIOT")))
-                .andExpect(jsonPath("$[9].abilities[0].name").value("SEE"))
-                .andExpect(jsonPath("$[9].abilities[0].limit").value("1 per phase"))
-                .andExpect(jsonPath("$[11].abilities[0].name").value("VOTE"))
-                .andExpect(jsonPath("$[12].abilities[*].name", Matchers.containsInAnyOrder("MARK",
+                .andExpect(jsonPath("$[10].abilities[0].name").value("SEE"))
+                .andExpect(jsonPath("$[10].abilities[0].limit").value("1 per phase"))
+                .andExpect(jsonPath("$[9].abilities[*].name", Matchers.contains("COUNT_PLAYERS", "VOTE")))
+                .andExpect(jsonPath("$[12].abilities[0].name").value("VOTE"))
+                .andExpect(jsonPath("$[13].abilities[*].name", Matchers.containsInAnyOrder("MARK",
                         "NIGHT_SPEED", "SPOT_LONERS", "VOTE")))
-                .andExpect(jsonPath("$[13].baseTeam").value("WEREWOLF"))
+                .andExpect(jsonPath("$[14].baseTeam").value("WEREWOLF"))
                 // The order of the abilities is up to the core: they are found by name.
-                .andExpect(jsonPath("$[13].abilities[?(@.name == 'MARK')].limit", Matchers.contains("unlimited")))
-                .andExpect(jsonPath("$[13].abilities[?(@.name == 'MARK')].passive", Matchers.contains(false)))
-                .andExpect(jsonPath("$[15].abilities[0].name").value("RESURRECT"))
-                .andExpect(jsonPath("$[15].abilities[0].limit").value("1 per game"))
+                .andExpect(jsonPath("$[14].abilities[?(@.name == 'MARK')].limit", Matchers.contains("unlimited")))
+                .andExpect(jsonPath("$[14].abilities[?(@.name == 'MARK')].passive", Matchers.contains(false)))
+                .andExpect(jsonPath("$[16].abilities[0].name").value("RESURRECT"))
+                .andExpect(jsonPath("$[16].abilities[0].limit").value("1 per game"))
                 // Every role moves twice per phase but Warwick, the assassin and Kira (3); the werewolves once more at night.
-                .andExpect(jsonPath("$[*].defaultSpeed", Matchers.contains(3, 2, 2, 2, 2, 2, 2, 2, 3, 2, 2, 2, 3, 2, 2, 2)))
-                .andExpect(jsonPath("$[13].abilities[?(@.name == 'NIGHT_SPEED')].passive", Matchers.contains(true)));
+                .andExpect(jsonPath("$[*].defaultSpeed", Matchers.contains(3, 2, 2, 2, 2, 2, 2, 2, 3, 2, 2, 2, 2, 3, 2, 2, 2)))
+                .andExpect(jsonPath("$[14].abilities[?(@.name == 'NIGHT_SPEED')].passive", Matchers.contains(true)));
     }
 
     @Test

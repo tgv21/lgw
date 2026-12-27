@@ -396,12 +396,14 @@ public record GameView(
      * @param couple      the couple they are in (or were in, once broken), {@code null} if none
      * @param teleports   the players they teleported ({@code TELEPORT}: trickster werewolf), oldest first; not where
      *                    they landed
+     * @param headcount   how many players stood on each place at the last count ({@code COUNT_PLAYERS}: little girl),
+     *                    during the current night; {@code null} if not asked since nightfall
      */
     public record PlayerSecrets(List<RoleSight> seenRoles, List<Protection> protections, Loners loners,
                                 List<AbilityUse> kills, List<AbilityUse> revivals, List<MarkSense> sensedMarks,
                                 DeathAbility deathAbility, List<AbilityUse> shots, List<RoleSight> guesses,
                                 List<AbilityUse> preys, Integer infection, Integer infected, Pairing pairing,
-                                CoupleSecrets couple, List<AbilityUse> teleports) {
+                                CoupleSecrets couple, List<AbilityUse> teleports, Headcount headcount) {
 
         public PlayerSecrets {
             seenRoles = seenRoles == null ? List.of() : List.copyOf(seenRoles);
@@ -418,7 +420,8 @@ public record GameView(
         /** Without the abilities of the roles added with the couples. */
         public PlayerSecrets(List<RoleSight> seenRoles, List<Protection> protections, Loners loners,
                              List<AbilityUse> kills, List<AbilityUse> revivals) {
-            this(seenRoles, protections, loners, kills, revivals, null, null, null, null, null, null, null, null, null, null);
+            this(seenRoles, protections, loners, kills, revivals, null, null, null, null, null, null, null, null, null, null,
+                    null);
         }
 
         /** Without kills nor revivals. */
@@ -546,6 +549,27 @@ public record GameView(
                 updated.remove(place);
             }
             return new Loners(at, day, updated);
+        }
+    }
+
+    /**
+     * How many living players stood on each place when the little girl counted them ({@code COUNT_PLAYERS}), not who.
+     *
+     * @param at     when the backend learnt it
+     * @param day    the number of the night it was asked
+     * @param counts number of living players on every place (0 included)
+     */
+    public record Headcount(Instant at, int day, Map<String, Integer> counts) {
+
+        public Headcount {
+            counts = counts == null ? Map.of() : Map.copyOf(counts);
+        }
+
+        /** The same answer, with {@code count} players on {@code place}. */
+        Headcount with(String place, int count) {
+            Map<String, Integer> updated = new java.util.HashMap<>(counts);
+            updated.put(place, count);
+            return new Headcount(at, day, updated);
         }
     }
 
