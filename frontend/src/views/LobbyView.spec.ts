@@ -313,6 +313,16 @@ describe('LobbyView', () => {
     expect(view.findAll('[data-test="hand-over"]')).toHaveLength(0) // no longer the host
   })
 
+  it('shows live who is in voice, once the backend knows', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    const { view } = await mountAs('alice')
+    expect(view.find('[data-test="voice"]').exists()).toBe(false)
+
+    pushLobby(lobby({ inVoice: ['bob'] }))
+    await flushPromises()
+    expect(view.findAll('[data-test="voice"]').map((b) => b.attributes('aria-label'))).toEqual(['Pas en vocal', 'En vocal'])
+  })
+
   it('offers no hand-over to the other members', async () => {
     vi.mocked(api.lobby).mockResolvedValue(lobby())
     const { view } = await mountAs('bob')

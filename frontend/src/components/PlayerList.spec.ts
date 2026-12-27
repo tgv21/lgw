@@ -29,6 +29,17 @@ describe('PlayerList', () => {
     expect(list.find('[data-player="bob"] img').exists()).toBe(false)
   })
 
+  it('shows who is in voice, dead or alive, and nothing when it is unknown', () => {
+    const list = mount(PlayerList, { props: { game: { ...game, inVoice: ['alice', 'carol'] } } })
+    const badge = (id: string) => list.find(`[data-player="${id}"] [data-test="voice"]`)
+    expect(badge('alice').attributes('aria-label')).toBe('En vocal')
+    expect(badge('bob').attributes('aria-label')).toBe('Pas en vocal')
+    expect(badge('carol').attributes('aria-label')).toBe('En vocal')
+
+    expect(mount(PlayerList, { props: { game } }).find('[data-test="voice"]').exists()).toBe(false)
+    expect(mount(PlayerList, { props: { game: { ...game, inVoice: null } } }).find('[data-test="voice"]').exists()).toBe(false)
+  })
+
   it('lets a werewolf mark at night a player on the same place, after a confirmation', async () => {
     const night: Game = { ...game, phase: 'NIGHT', players: [{ ...game.players[0]!, position: 'well' }, game.players[1]!, game.players[2]!] }
     const list = mount(PlayerList, { props: { game: night, meId: 'alice' } })
