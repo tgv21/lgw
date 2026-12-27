@@ -68,12 +68,14 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    (`GET /api/games/{id}/marks`, asked again after each change of the game): how many marks each player has ("2
    marques (dont la tienne)"), never who marked whom, in the player list, on the map and in the "Marquer" block of the
    role panel. At dawn, the player marked by the most werewolves is devoured (drawn
-   at random on a tie): the log announces it, and the list shows "dévoré pendant la nuit". By day from day 2
-   (day 1 has no vote; "Le vote est ouvert" is announced in the log at each daybreak from day 2), every living
+   at random on a tie): the log announces it, and the list shows "dévoré pendant la nuit". By day
+   (from day 2, "Le vote est ouvert" is announced in the log at each daybreak), every living
    player who can still vote (not the revealed idiot) votes against a living player, wherever they are ("Voter" in the
-   player list; voting again replaces the vote). Votes are secret: the list shows who voted ("a voté") and
-   your own vote. At dusk the result is announced in the log (the eliminated player, or nobody on a tie), and the eliminated player is shown "éliminé par
-   le village". The other roles act from the role panel (a player to choose), the player list, or the card of a
+   player list; voting again replaces the vote). Votes are secret: the list only shows
+   your own vote. At dusk the result is announced in the log (the eliminated player, or nobody on a tie the mayor did not break), and the eliminated player is shown "éliminé par
+   le village". On day 1, the vote elects the **mayor** instead ("Élire maire"), shown by a medal in the list and on the map.
+   `MayorChoice`, above the map, lets them choose who is eliminated on a tie (the others see who is tied), and, once
+   dead and their corpse gone, name the next mayor (click twice to confirm) within 30 s, or one is drawn at random. The other roles act from the role panel (a player to choose), the player list, or the card of a
    player on the map:
    - **Voyante** / **Voyante bavarde**: by day (day 1 included), once per day, "Sonder" on a living player of their place
      shows their role (toast, "Sonder" block, and their role in the list from then on). The role seen by

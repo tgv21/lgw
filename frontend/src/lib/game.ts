@@ -12,12 +12,28 @@ export const MIN_MOVE_COOLDOWN_SECONDS = 1
 /** Shortest day or night the core accepts, in seconds. */
 export const MIN_PHASE_DURATION_SECONDS = 60
 
-/** The village votes from this day on: there is no vote on the first day. */
+/** The vote eliminates a player from this day on: on the first day, it elects the mayor. */
 export const FIRST_VOTE_DAY = 2
 
-/** Whether the village may vote during the current phase: by day, from day 2. */
+/** Whether the village may vote now: by day, until a tie leaves the choice to the mayor. */
 export function isVoteDay(game: Game | null | undefined): boolean {
-  return game?.phase === 'DAY' && (game.day ?? 1) >= FIRST_VOTE_DAY
+  return game?.phase === 'DAY' && !game.mayor?.tied.length
+}
+
+/** Whether the votes of the day elect the mayor, instead of eliminating a player: on the first day. */
+export function isElection(game: Game | null | undefined): boolean {
+  return game?.phase === 'DAY' && (game.day ?? 1) < FIRST_VOTE_DAY
+}
+
+/** Whether the player is the mayor (dead or alive: the dead mayor remains so until they name a successor). */
+export function isMayor(game: Game | null | undefined, playerId: string | null | undefined): boolean {
+  return Boolean(playerId) && game?.mayor?.playerId === playerId
+}
+
+/** What the button to vote for or against a player says. */
+export function voteLabel(game: Game | null | undefined, voterId: string | null | undefined): string {
+  if (isElection(game)) return findPlayer(game, voterId)?.votedFor ? 'Élire plutôt' : 'Élire maire'
+  return findPlayer(game, voterId)?.votedFor ? 'Voter plutôt' : 'Voter'
 }
 
 /**
@@ -177,7 +193,7 @@ export function teamCounts(teams: Record<string, number> | null | undefined): Te
  */
 export const MARK = 'MARK'
 
-/** By day, vote against a living player, wherever they are; the most voted one is eliminated at dusk. */
+/** By day, vote for a living player, wherever they are: at dusk, the most voted one is elected mayor (day 1) or eliminated. */
 export const VOTE = 'VOTE'
 
 /** Passive ability of the werewolves: one more move during the night. */
@@ -601,8 +617,8 @@ export function knownLovers(game: Game | null | undefined, viewerId: string | nu
 }
 
 /**
- * Whether `voterId` can vote against `target` now: by day from day 2, a living player whose role votes (and who did
- * not lose the vote), against another living player (wherever they are). Voting again replaces the vote; voting for
+ * Whether `voterId` can vote for `target` now: by day, a living player whose role votes (and who did
+ * not lose the vote), for another living player (wherever they are). Voting again replaces the vote; voting for
  * the same player again is useless.
  */
 export function canVote(

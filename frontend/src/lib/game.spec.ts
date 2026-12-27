@@ -11,7 +11,9 @@ import {
   lastVoteResult,
   roleHasAbility,
   canMoveTo,
+  isElection,
   isVoteDay,
+  voteLabel,
   describeDuration,
   moveCooldownLeftMs,
   describePlayerCounts,
@@ -240,11 +242,17 @@ describe('vote', () => {
     expect(canVote(voted, 'alice', voted.players[1], roles)).toBe(false) // already their vote
   })
 
-  it('has no vote on the first day', () => {
+  it('elects the mayor on the first day, and eliminates from the second', () => {
     const g = game({ day: 1 })
-    expect(isVoteDay(g)).toBe(false)
-    expect(canVote(g, 'alice', g.players[1], roles)).toBe(false)
+    expect(isElection(g)).toBe(true)
+    expect(canVote(g, 'alice', g.players[1], roles)).toBe(true)
+    expect(voteLabel(g, 'alice')).toBe('Élire maire')
+    expect(isElection(game({ day: 1, phase: 'NIGHT' }))).toBe(false)
+    expect(isElection(game({ day: 2 }))).toBe(false)
+    expect(voteLabel(game({ day: 2 }), 'alice')).toBe('Voter')
     expect(isVoteDay(game({ day: 2 }))).toBe(true)
+    // The votes are closed while the mayor breaks a tie.
+    expect(isVoteDay(game({ day: 2, mayor: { playerId: 'alice', tied: ['alice', 'bob'], successionEndsAt: null } }))).toBe(false)
     expect(isVoteDay(game({ day: 2, phase: 'NIGHT' }))).toBe(false)
   })
 

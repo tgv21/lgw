@@ -296,6 +296,9 @@ export type GameLogType =
   | 'COUPLE_LEFT'
   | 'TELEPORTED'
   | 'PLACES_ENLARGED'
+  | 'MAYOR_ELECTED'
+  | 'TIE_BREAK'
+  | 'MAYOR_NAMED'
 
 /**
  * An announcement of the narrator, the same for every player. The fields that do not apply to its type are
@@ -310,7 +313,8 @@ export interface GameLogEntry {
   day: number
   /**
    * `PLAYER_DIED`: who died; `VOTE_RESULT`: the eliminated player (absent on a tie or without votes);
-   * `IDIOT_REVEALED`: the village idiot spared by the vote.
+   * `IDIOT_REVEALED`: the village idiot spared by the vote. `MAYOR_ELECTED`: the mayor (absent without votes);
+   * `TIE_BREAK`: the mayor who decides; `MAYOR_NAMED`: the new mayor.
    */
   playerId?: string
   /** `PLAYER_DIED`. */
@@ -321,11 +325,14 @@ export interface GameLogEntry {
    */
   role?: string
   team?: string
-  /** `VOTE_RESULT`: number of votes against each player who got some. */
+  /** `VOTE_RESULT`, `MAYOR_ELECTED`: number of votes for each player who got some. */
   votes?: Record<string, number>
-  /** `GAME_ENDED`: the winners (a single one when `team` is `SOLO`). */
+  /**
+   * `GAME_ENDED`: the winners (a single one when `team` is `SOLO`). `TIE_BREAK`: the tied players; `MAYOR_NAMED`: the
+   * previous mayor.
+   */
   players?: string[]
-  /** `GAME_INTERRUPTED`. */
+  /** `GAME_INTERRUPTED`; `MAYOR_NAMED`: `RANDOM` when the new mayor was drawn at random. */
   reason?: string
   /** `PLAYER_DIED`: who reported the corpse, which announced the death. */
   reporterId?: string
@@ -370,6 +377,19 @@ export interface PhaseSkip {
   voted: boolean
 }
 
+/** The mayor, elected on the first day: they decide when a vote is tied, and name their successor once dead. */
+export interface Mayor {
+  /** Still the dead mayor until they have a successor. */
+  playerId: string
+  /** The tied players the mayor chooses from now; empty outside of a tie. */
+  tied: string[]
+  /**
+   * Set when the viewer is the dead mayor, who may name their successor until then (ISO date); one is then drawn at
+   * random.
+   */
+  successionEndsAt: string | null
+}
+
 export interface Game {
   id: string
   status: GameStatus
@@ -384,6 +404,8 @@ export interface Game {
   phaseEndsAt?: string | null
   /** The votes to skip the phase; missing once the game is over, or with an older backend. */
   phaseSkip?: PhaseSkip | null
+  /** `null` before the election, and when nobody voted; missing with an older backend. */
+  mayor?: Mayor | null
   players: Player[]
   /** The vote of each day that ended, oldest first. */
   voteResults?: VoteResult[]

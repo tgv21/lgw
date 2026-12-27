@@ -469,7 +469,7 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
         </p>
         <p class="mt-3 text-sm text-ink" data-test="phase-duration">
           La partie commence de jour ; jour et nuit durent {{ describeDuration(lobby.phaseDurationSeconds) }} chacun.
-          Le village vote le jour pour éliminer un suspect (à partir du jour {{ FIRST_VOTE_DAY }}), les loups-garous dévorent la nuit.
+          Le jour 1, le village élit son maire, qui tranche les égalités ; à partir du jour {{ FIRST_VOTE_DAY }}, il vote pour éliminer un suspect. Les loups-garous dévorent la nuit.
         </p>
         <p class="mt-2 text-sm text-ink" data-test="move-cooldown">
           Après un déplacement, un joueur attend {{ describeDuration(moveCooldown) }} avant le suivant.

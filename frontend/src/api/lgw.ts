@@ -46,6 +46,10 @@ export const api = {
   sendCoupleMessage: (gameId: string, text: string) => http.post<Game>(`/api/games/${id(gameId)}/couple-messages`, { text }),
   /** An anonymous vote to skip the rest of the phase (or its withdrawal): it takes every living player. */
   skipPhase: (gameId: string, skip: boolean) => http.post<Game>(`/api/games/${id(gameId)}/phase-skip`, { skip }),
+  /** The mayor chooses which of the tied players is eliminated. */
+  breakTie: (gameId: string, target: string) => http.post<Game>(`/api/games/${id(gameId)}/tie-break`, { target }),
+  /** The dead mayor names the living player who takes their place. */
+  nameSuccessor: (gameId: string, target: string) => http.post<Game>(`/api/games/${id(gameId)}/successor`, { target }),
   /** Reports the corpse of `corpse`, lying on the player's place: the death is announced to everybody. */
   report: (gameId: string, corpse: string) => http.post<Game>(`/api/games/${id(gameId)}/reports`, { corpse }),
   /** The marks of the current night: werewolves only (403 for the others). */
