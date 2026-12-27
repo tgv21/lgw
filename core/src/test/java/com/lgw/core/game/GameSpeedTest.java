@@ -48,7 +48,7 @@ class GameSpeedTest {
 
     /** Waits the cooldown, then moves. */
     private EventOutcome moveLater(Game target, PlayerId player, String destination) {
-        clock.advance(MovementRules.MOVE_COOLDOWN);
+        clock.advance(MovementRules.DEFAULT_MOVE_COOLDOWN);
         return target.apply(new MovePlayerEvent(player, destination));
     }
 

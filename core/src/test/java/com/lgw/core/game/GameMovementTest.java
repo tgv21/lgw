@@ -12,6 +12,8 @@ import com.lgw.core.testsupport.MutableClock;
 import com.lgw.core.testsupport.TestGames;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -94,7 +96,7 @@ class GameMovementTest {
     @Test
     void aPlaceIsFreedWhenItsOccupantLeaves() {
         move(V1, "b");
-        clock.advance(MovementRules.MOVE_COOLDOWN);
+        clock.advance(MovementRules.DEFAULT_MOVE_COOLDOWN);
         move(V1, "c");
 
         assertTrue(move(V2, "b").accepted());
@@ -135,15 +137,38 @@ class GameMovementTest {
     }
 
     @Test
-    void theCooldownIsTwentySeconds() {
-        assertEquals(Duration.ofSeconds(20), MovementRules.MOVE_COOLDOWN);
+    void theDefaultCooldownIsTwentySeconds() {
+        assertEquals(Duration.ofSeconds(20), MovementRules.DEFAULT_MOVE_COOLDOWN);
+        assertEquals(Duration.ofSeconds(20), game.moveCooldown());
+    }
+
+    @Test
+    void theDefaultCooldownNeverExceedsThePhase() {
+        assertEquals(Duration.ofSeconds(20), MovementRules.defaultCooldown(Duration.ofSeconds(60)));
+        assertEquals(Duration.ofSeconds(20), MovementRules.defaultCooldown(Duration.ofSeconds(20)));
+        assertEquals(Duration.ofSeconds(5), MovementRules.defaultCooldown(Duration.ofSeconds(5)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 7, 45, 60})
+    void waitsTheCooldownChosenForTheGame(int seconds) {
+        game = TestGames.game(GameId.of("g1"), Map.of(V1, StandardRoles.VILLAGER, W1, StandardRoles.WEREWOLF),
+                Map.of(V1, "a", W1, "a"), clock, Duration.ofSeconds(seconds));
+        assertEquals(Duration.ofSeconds(seconds), game.start().moveCooldown());
+        assertTrue(move(V1, "b").accepted());
+
+        assertEquals(EventOutcome.rejected("player v1 can move again in " + seconds * 1000 + " ms"), move(V1, "c"));
+        clock.advance(Duration.ofSeconds(seconds).minusMillis(1));
+        assertEquals(EventOutcome.rejected("player v1 can move again in 1 ms"), move(V1, "c"));
+        clock.advance(Duration.ofMillis(1));
+        assertTrue(move(V1, "c").accepted());
     }
 
     @Test
     void theCooldownIsPerPlayer() {
         move(V1, "b");
 
-        clock.advance(MovementRules.MOVE_COOLDOWN);
+        clock.advance(MovementRules.DEFAULT_MOVE_COOLDOWN);
         move(V1, "c");
 
         assertTrue(move(W1, "b").accepted(), "W1 never moved: no cooldown");

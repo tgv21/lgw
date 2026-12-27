@@ -56,6 +56,15 @@ class GameFactoryTest {
     }
 
     @Test
+    void givesTheChosenMoveCooldownOrTheDefaultOne() {
+        Map<String, Integer> roles = Map.of("villager", 3, "werewolf", 2);
+
+        assertEquals(Duration.ofSeconds(20), factory.create(configuration("village", roles)).moveCooldown());
+        assertEquals(Duration.ofSeconds(7), factory.create(
+                new GameConfiguration(GameId.of("g1"), "village", PLAYERS, roles, 45, 7)).moveCooldown());
+    }
+
+    @Test
     void refusesAnUnknownMap() {
         assertThrows(IllegalArgumentException.class,
                 () -> factory.create(configuration("atlantis", Map.of("villager", 3, "werewolf", 2))));

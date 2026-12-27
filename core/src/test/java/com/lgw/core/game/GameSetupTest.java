@@ -84,4 +84,17 @@ class GameSetupTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new GameSetup(G1, roles, LINE, positions, Duration.ofSeconds(-1)));
     }
+
+    @Test
+    void requiresAMoveCooldownWithinThePhase() {
+        Map<PlayerId, Role> roles = Map.of(P1, StandardRoles.VILLAGER);
+        Map<PlayerId, String> positions = Map.of(P1, "a");
+
+        assertEquals(PHASE, new GameSetup(G1, roles, LINE, positions, PHASE, PHASE).moveCooldown());
+        assertThrows(NullPointerException.class, () -> new GameSetup(G1, roles, LINE, positions, PHASE, null));
+        for (Duration refused : List.of(Duration.ZERO, Duration.ofSeconds(-1), PHASE.plusMillis(1))) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new GameSetup(G1, roles, LINE, positions, PHASE, refused));
+        }
+    }
 }

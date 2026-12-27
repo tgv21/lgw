@@ -26,6 +26,9 @@ class GameConfigurationTest {
         assertEquals(List.of(PlayerId.of("p1")), configuration.players());
         assertEquals(Map.of("villager", 1), configuration.roleComposition());
         assertEquals(30, configuration.phaseDurationSeconds());
+        assertNull(configuration.moveCooldownSeconds(), "the default one");
+        assertEquals(5, new GameConfiguration(GameId.of("g1"), "village", List.of(PlayerId.of("p1")),
+                Map.of("villager", 1), 30, 5).moveCooldownSeconds());
     }
 
     @Test

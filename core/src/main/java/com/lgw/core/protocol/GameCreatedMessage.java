@@ -14,8 +14,10 @@ import java.util.Map;
  * @param phase                phase at the start ({@code DAY})
  * @param day                  number of the day at the start (1)
  * @param phaseDurationSeconds duration of a day and of a night, in seconds
+ * @param moveCooldownSeconds  minimum delay between two moves of the same player, in seconds
  */
 public record GameCreatedMessage(String gameId, String map, Map<String, String> roles, Map<String, String> teams,
-                                 Map<String, Integer> speeds, Map<String, String> positions, String phase, int day, long phaseDurationSeconds)
+                                 Map<String, Integer> speeds, Map<String, String> positions, String phase, int day,
+                                 long phaseDurationSeconds, long moveCooldownSeconds)
         implements OutgoingMessage {
 }

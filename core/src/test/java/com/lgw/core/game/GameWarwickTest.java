@@ -71,7 +71,7 @@ class GameWarwickTest {
         assertEquals(List.of(new GameUpdate.LonersSpotted(WARWICK, List.of("a", "b", "c"))), spot().updates(),
                 "Warwick counts himself when alone");
 
-        clock.advance(MovementRules.MOVE_COOLDOWN);
+        clock.advance(MovementRules.DEFAULT_MOVE_COOLDOWN);
         assertTrue(game.apply(new MovePlayerEvent(V2, "c")).accepted());
         assertEquals(List.of(new GameUpdate.LonersSpotted(WARWICK, List.of("a"))), spot().updates());
     }
@@ -79,7 +79,7 @@ class GameWarwickTest {
     @Test
     void anEmptyListWhenNobodyIsAlone() {
         game.advancePhase();
-        clock.advance(MovementRules.MOVE_COOLDOWN);
+        clock.advance(MovementRules.DEFAULT_MOVE_COOLDOWN);
         assertTrue(game.apply(new MovePlayerEvent(V2, "a")).accepted());
         game.apply(new KillPlayerEvent(V3));
 

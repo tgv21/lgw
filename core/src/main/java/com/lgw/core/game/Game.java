@@ -55,7 +55,7 @@ import java.util.random.RandomGenerator;
  * event and every phase change, so a change of team made outside an event is taken into account at the
  * next one. Every living player stands on a place of the map; dead players leave the map, and most
  * deaths leave a {@link Corpse} on the place for one day ({@link DeathCause#leavesCorpse()}). A player may move at most {@linkplain Player#speed() speed} times per phase,
- * and at most once every {@link MovementRules#MOVE_COOLDOWN}. Abilities are limited by the
+ * and at most once every {@linkplain GameSetup#moveCooldown() move cooldown}. Abilities are limited by the
  * {@link com.lgw.core.role.UsageLimit} their role grants them with; what each ability does is defined by
  * its {@link AbilityRules rule}, and the game calls the hooks of the {@link PassiveAbility passive} ones.
  * During each day but the first, the players able to {@link Ability#VOTE} vote in secret; when the day
@@ -92,7 +92,7 @@ public final class Game {
     private GameResult result;
 
     /**
-     * @param setup roles, map, starting places and phase duration
+     * @param setup roles, map, starting places, phase duration and move cooldown
      * @param clock  time source of the movement cooldown
      * @param random draws the victim of the werewolves among the most marked players on a tie
      */
@@ -134,11 +134,18 @@ public final class Game {
     }
 
     /**
+     * @return minimum delay between two moves of the same player
+     */
+    public Duration moveCooldown() {
+        return setup.moveCooldown();
+    }
+
+    /**
      * @return roles, teams, speeds and starting places, phase at the start
      */
     public GameStart start() {
         return new GameStart(id(), map().name(), setup.roles(), teams(), speeds(), setup.positions(), Phase.DAY, 1,
-                phaseDuration());
+                phaseDuration(), moveCooldown());
     }
 
     /**
@@ -420,7 +427,7 @@ public final class Game {
         Instant now = clock.instant();
         Instant last = lastMoves.get(player.id());
         if (last != null) {
-            Duration wait = Duration.between(now, last.plus(MovementRules.MOVE_COOLDOWN));
+            Duration wait = Duration.between(now, last.plus(moveCooldown()));
             if (wait.isPositive()) {
                 return EventOutcome.rejected("player " + player.id() + " can move again in "
                         + Math.max(1, wait.toMillis()) + " ms");

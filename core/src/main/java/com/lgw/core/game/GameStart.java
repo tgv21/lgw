@@ -21,7 +21,9 @@ import java.util.Map;
  * @param phase         phase at the start ({@link Phase#DAY})
  * @param day           number of the day at the start (1)
  * @param phaseDuration duration of a day and of a night
+ * @param moveCooldown  minimum delay between two moves of the same player
  */
 public record GameStart(GameId gameId, String mapName, Map<PlayerId, Role> roles, Map<PlayerId, Team> teams,
-                        Map<PlayerId, Integer> speeds, Map<PlayerId, String> positions, Phase phase, int day, Duration phaseDuration) {
+                        Map<PlayerId, Integer> speeds, Map<PlayerId, String> positions, Phase phase, int day,
+                        Duration phaseDuration, Duration moveCooldown) {
 }

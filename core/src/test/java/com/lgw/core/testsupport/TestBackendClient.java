@@ -65,8 +65,19 @@ public final class TestBackendClient implements Closeable {
 
     public void createGame(String gameId, String map, List<String> players, Map<String, Integer> roles,
                            int phaseDurationSeconds) throws IOException {
+        createGame(gameId, map, players, roles, phaseDurationSeconds, null);
+    }
+
+    /**
+     * @param moveCooldownSeconds {@code null}: not sent
+     */
+    public void createGame(String gameId, String map, List<String> players, Map<String, Integer> roles,
+                           int phaseDurationSeconds, Integer moveCooldownSeconds) throws IOException {
         ObjectNode message = MAPPER.createObjectNode().put("type", "CREATE_GAME").put("gameId", gameId)
                 .put("map", map).put("phaseDurationSeconds", phaseDurationSeconds);
+        if (moveCooldownSeconds != null) {
+            message.put("moveCooldownSeconds", moveCooldownSeconds);
+        }
         message.set("players", MAPPER.valueToTree(players));
         message.set("roles", MAPPER.valueToTree(roles));
         sendLine(message.toString());

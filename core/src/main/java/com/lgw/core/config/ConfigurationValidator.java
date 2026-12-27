@@ -27,6 +27,8 @@ import java.util.Set;
  *       own;</li>
  *   <li>the composition accounts for exactly as many players as provided;</li>
  *   <li>the phase duration is at least {@value #MIN_PHASE_DURATION_SECONDS} seconds (by default);</li>
+ *   <li>the move cooldown, if chosen, is between {@value #MIN_MOVE_COOLDOWN_SECONDS} second and the
+ *       phase duration;</li>
  *   <li>the map set exists and has spawn points for this number of players.</li>
  * </ul>
  */
@@ -36,6 +38,9 @@ public final class ConfigurationValidator {
 
     /** Shortest allowed duration of a day and of a night, in seconds. */
     public static final int MIN_PHASE_DURATION_SECONDS = 60;
+
+    /** Shortest allowed delay between two moves of a player, in seconds. */
+    public static final int MIN_MOVE_COOLDOWN_SECONDS = 1;
 
     private final MapCatalog maps;
     private final RoleCatalog roles;
@@ -76,6 +81,7 @@ public final class ConfigurationValidator {
                     + " players but " + providedPlayers + " players were provided");
         }
         validatePhaseDuration(configuration.phaseDurationSeconds());
+        validateMoveCooldown(configuration.moveCooldownSeconds(), configuration.phaseDurationSeconds());
         validateMap(configuration.mapName(), providedPlayers);
     }
 
@@ -135,6 +141,18 @@ public final class ConfigurationValidator {
         if (seconds < minPhaseDurationSeconds) {
             throw new InvalidConfigurationException("phase duration must be at least "
                     + minPhaseDurationSeconds + " seconds");
+        }
+    }
+
+    private static void validateMoveCooldown(Integer seconds, int phaseDurationSeconds)
+            throws InvalidConfigurationException {
+        if (seconds == null) {
+            return; // the default one
+        }
+        if (seconds < MIN_MOVE_COOLDOWN_SECONDS || seconds > phaseDurationSeconds) {
+            throw new InvalidConfigurationException("move cooldown must be between "
+                    + MIN_MOVE_COOLDOWN_SECONDS + " and " + phaseDurationSeconds
+                    + " seconds (the phase duration)");
         }
     }
 

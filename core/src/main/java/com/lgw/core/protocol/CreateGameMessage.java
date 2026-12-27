@@ -12,7 +12,16 @@ import java.util.Map;
  * @param roles                number of players per role name, e.g. {@code {"villager": 3, "werewolf": 2}}
  *                             (see {@code LIST_ROLES})
  * @param phaseDurationSeconds duration of a day and of a night, in seconds (at least 60)
+ * @param moveCooldownSeconds  minimum delay between two moves of the same player, in seconds (from 1 to
+ *                             {@code phaseDurationSeconds}); optional, 20 by default
  */
 public record CreateGameMessage(String gameId, String map, List<String> players, Map<String, Integer> roles,
-                                Integer phaseDurationSeconds) implements IncomingMessage {
+                                Integer phaseDurationSeconds, Integer moveCooldownSeconds)
+        implements IncomingMessage {
+
+    /** With the default move cooldown. */
+    public CreateGameMessage(String gameId, String map, List<String> players, Map<String, Integer> roles,
+                             Integer phaseDurationSeconds) {
+        this(gameId, map, players, roles, phaseDurationSeconds, null);
+    }
 }

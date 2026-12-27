@@ -21,14 +21,23 @@ import java.util.Map;
  * @param players              unique ids of the players taking part in the game
  * @param roleComposition      number of players per role name (e.g. villager=3, werewolf=2)
  * @param phaseDurationSeconds duration of a day and of a night, in seconds (at least 60)
+ * @param moveCooldownSeconds  minimum delay between two moves of the same player, in seconds (from 1 to
+ *                             {@code phaseDurationSeconds}), or {@code null} for the default one (20)
  */
 public record GameConfiguration(GameId gameId, String mapName, List<PlayerId> players,
-                                Map<String, Integer> roleComposition, Integer phaseDurationSeconds) {
+                                Map<String, Integer> roleComposition, Integer phaseDurationSeconds,
+                                Integer moveCooldownSeconds) {
 
     public GameConfiguration {
         players = players == null ? null : Collections.unmodifiableList(new ArrayList<>(players));
         roleComposition = roleComposition == null
                 ? null
                 : Collections.unmodifiableMap(new LinkedHashMap<>(roleComposition));
+    }
+
+    /** With the default move cooldown. */
+    public GameConfiguration(GameId gameId, String mapName, List<PlayerId> players,
+                             Map<String, Integer> roleComposition, Integer phaseDurationSeconds) {
+        this(gameId, mapName, players, roleComposition, phaseDurationSeconds, null);
     }
 }

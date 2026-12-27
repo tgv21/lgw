@@ -219,6 +219,23 @@ class CommandHandlerTest {
     }
 
     @Test
+    void passesTheMoveCooldownToTheGame() {
+        create("g1", PLAYERS, ROLES);
+        handler.handle(new CreateGameMessage("g2", TestMaps.LINE, PLAYERS, ROLES, PHASE, 5));
+
+        assertEquals(Duration.ofSeconds(20), listener.awaitStarted(GameId.of("g1")).start().moveCooldown());
+        assertEquals(Duration.ofSeconds(5), listener.awaitStarted(GameId.of("g2")).start().moveCooldown());
+    }
+
+    @Test
+    void rejectsAGameWithAMoveCooldownOutOfBounds() {
+        for (int seconds : new int[] {0, PHASE + 1}) {
+            assertGameRejected(handler.handle(new CreateGameMessage("g1", TestMaps.LINE, PLAYERS, ROLES, PHASE, seconds)),
+                    "g1", "move cooldown must be between 1 and " + PHASE + " seconds (the phase duration)");
+        }
+    }
+
+    @Test
     void forwardsAMarksRequestToTheGame() {
         create("g1", PLAYERS, ROLES);
         listener.awaitStarted(GameId.of("g1"));

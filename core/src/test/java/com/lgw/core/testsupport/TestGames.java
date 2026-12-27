@@ -45,4 +45,13 @@ public final class TestGames {
                             InstantSource clock, RandomGenerator random) {
         return new Game(new GameSetup(id, roles, TestMaps.line(), positions, PHASE), clock, random);
     }
+
+    /**
+     * @param moveCooldown minimum delay between two moves of a player
+     */
+    public static Game game(GameId id, Map<PlayerId, Role> roles, Map<PlayerId, String> positions,
+                            InstantSource clock, Duration moveCooldown) {
+        return new Game(new GameSetup(id, roles, TestMaps.line(), positions, PHASE, moveCooldown), clock,
+                new Random(0));
+    }
 }

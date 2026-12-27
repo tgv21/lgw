@@ -110,6 +110,7 @@ class CoreServerIntegrationTest {
         assertEquals("DAY", created.get("phase").asText());
         assertEquals(1, created.get("day").asInt());
         assertEquals(75, created.get("phaseDurationSeconds").asLong());
+        assertEquals(20, created.get("moveCooldownSeconds").asLong(), "the default one");
         assertEquals(5, created.get("speeds").size());
         PLAYERS.forEach(player -> assertEquals(2, created.get("speeds").get(player).asInt()));
         scheduler.awaitScheduled(1);
@@ -355,7 +356,7 @@ class CoreServerIntegrationTest {
         spotted.get("places").forEach(place -> places.add(place.asText()));
         assertEquals(List.of("barn", "orchard", "chapel"), places);
 
-        clock.advance(MovementRules.MOVE_COOLDOWN);
+        clock.advance(MovementRules.DEFAULT_MOVE_COOLDOWN);
         backend.movePlayer("g1", warwick, "well");
         backend.receive("PLAYER_MOVED");
         backend.useAbility("g1", warwick, "SPOT_LONERS", null);
@@ -646,6 +647,32 @@ class CoreServerIntegrationTest {
     }
 
     @Test
+    void theMoveCooldownIsChosenWithTheGame() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "village", PLAYERS, ROLES, 60, 61);
+        assertEquals("move cooldown must be between 1 and 60 seconds (the phase duration)",
+                backend.receive("GAME_REJECTED").get("reason").asText());
+        backend.createGame("g1", "village", PLAYERS, ROLES, 60, 0);
+        assertEquals("move cooldown must be between 1 and 60 seconds (the phase duration)",
+                backend.receive("GAME_REJECTED").get("reason").asText());
+
+        backend.createGame("g1", "village", PLAYERS, ROLES, 60, 3);
+        JsonNode created = backend.receive("GAME_CREATED");
+        assertEquals(3, created.get("moveCooldownSeconds").asLong());
+        String from = created.get("positions").get("p1").asText();
+        String to = MAPS.find("village").orElseThrow().graph().neighbours(from).iterator().next();
+        backend.movePlayer("g1", "p1", to);
+        backend.receive("PLAYER_MOVED");
+
+        backend.movePlayer("g1", "p1", from);
+        assertEquals("player p1 can move again in 3000 ms",
+                backend.receive("EVENT_REJECTED").get("reason").asText());
+        clock.advance(Duration.ofSeconds(3));
+        backend.movePlayer("g1", "p1", from);
+        assertEquals(from, backend.receive("PLAYER_MOVED").get("to").asText());
+    }
+
+    @Test
     void theWerewolfMovesOneMoreTimeAtNight() throws Exception {
         TestBackendClient backend = connectBackend();
         backend.createGame("g1", "hamlet", List.of("p1", "p2", "p3"), Map.of("villager", 2, "werewolf", 1));
@@ -659,11 +686,11 @@ class CoreServerIntegrationTest {
         // On the hamlet, the well is next to every spawn point: go back and forth.
         List<String> path = List.of("well", start, "well", start);
         for (String place : path.subList(0, 3)) {
-            clock.advance(MovementRules.MOVE_COOLDOWN);
+            clock.advance(MovementRules.DEFAULT_MOVE_COOLDOWN);
             backend.movePlayer("g1", werewolf, place);
             assertEquals(place, backend.receive("PLAYER_MOVED").get("to").asText());
         }
-        clock.advance(MovementRules.MOVE_COOLDOWN);
+        clock.advance(MovementRules.DEFAULT_MOVE_COOLDOWN);
         backend.movePlayer("g1", werewolf, path.get(3));
         assertEquals("player " + werewolf + " has no move left this phase (speed: 3)",
                 backend.receive("EVENT_REJECTED").get("reason").asText());

@@ -180,6 +180,26 @@ class ConfigurationValidatorTest {
                 () -> new ConfigurationValidator(TestMaps.catalog(), RoleCatalog.standard(), -1));
     }
 
+    private static GameConfiguration withCooldown(int phase, Integer cooldown) {
+        return new GameConfiguration(G1, "line", players(2), roles(1, 1), phase, cooldown);
+    }
+
+    @Test
+    void acceptsAMoveCooldownFromOneSecondToThePhaseDuration() {
+        for (Integer seconds : new Integer[] {null, 1, 20, 119, 120}) {
+            assertDoesNotThrow(() -> validator.validate(withCooldown(120, seconds)));
+        }
+    }
+
+    @Test
+    void rejectsAMoveCooldownOutOfBounds() {
+        for (int seconds : new int[] {-5, 0, 121, Integer.MAX_VALUE}) {
+            assertRejected(withCooldown(120, seconds),
+                    "move cooldown must be between 1 and 120 seconds (the phase duration)");
+        }
+        assertRejected(withCooldown(60, 61), "move cooldown must be between 1 and 60 seconds (the phase duration)");
+    }
+
     @Test
     void rejectsMissingMap() {
         assertRejected(new GameConfiguration(G1, null, players(5), roles(3, 2), PHASE), "map is missing");

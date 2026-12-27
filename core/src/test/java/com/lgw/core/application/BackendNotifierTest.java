@@ -82,7 +82,7 @@ class BackendNotifierTest {
         positions.put(PlayerId.of("p2"), "farm");
 
         notifier.onGameStarted(new GameStart(GAME_ID, "village", roles, teams, speeds, positions, Phase.DAY, 1,
-                Duration.ofSeconds(90)));
+                Duration.ofSeconds(90), Duration.ofSeconds(15)));
 
         Map<String, String> expectedRoles = new LinkedHashMap<>();
         expectedRoles.put("p1", "werewolf");
@@ -98,7 +98,7 @@ class BackendNotifierTest {
         expectedPositions.put("p2", "farm");
         assertEquals(List.of(new GameCreatedMessage("g1", "village", expectedRoles, expectedTeams, expectedSpeeds,
                 expectedPositions,
-                "DAY", 1, 90)), sent);
+                "DAY", 1, 90, 15)), sent);
         GameCreatedMessage created = (GameCreatedMessage) sent.getFirst();
         assertEquals(List.of("p1", "p2"), List.copyOf(created.roles().keySet()));
         assertEquals(List.of("p1", "p2"), List.copyOf(created.teams().keySet()));

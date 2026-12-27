@@ -55,6 +55,10 @@ public final class GameFactory {
         Map<PlayerId, Role> playerRoles = roleAssigner.assign(configuration.players(), composition);
         Map<PlayerId, String> positions = spawnAssigner.assign(map, configuration.players());
         Duration phaseDuration = Duration.ofSeconds(configuration.phaseDurationSeconds());
-        return new Game(new GameSetup(configuration.gameId(), playerRoles, map, positions, phaseDuration), clock, random);
+        Duration moveCooldown = configuration.moveCooldownSeconds() == null
+                ? MovementRules.defaultCooldown(phaseDuration)
+                : Duration.ofSeconds(configuration.moveCooldownSeconds());
+        return new Game(new GameSetup(configuration.gameId(), playerRoles, map, positions, phaseDuration, moveCooldown),
+                clock, random);
     }
 }

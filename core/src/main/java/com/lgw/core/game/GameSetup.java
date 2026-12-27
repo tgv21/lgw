@@ -19,9 +19,11 @@ import java.util.Objects;
  * @param map           map set of the game
  * @param positions     starting place of each player (same players as {@code roles})
  * @param phaseDuration duration of a day and of a night (strictly positive)
+ * @param moveCooldown  minimum delay between two moves of the same player (strictly positive, at most
+ *                      {@code phaseDuration})
  */
 public record GameSetup(GameId gameId, Map<PlayerId, Role> roles, MapDefinition map,
-                        Map<PlayerId, String> positions, Duration phaseDuration) {
+                        Map<PlayerId, String> positions, Duration phaseDuration, Duration moveCooldown) {
 
     public GameSetup {
         Objects.requireNonNull(gameId, "gameId");
@@ -29,6 +31,7 @@ public record GameSetup(GameId gameId, Map<PlayerId, Role> roles, MapDefinition 
         Objects.requireNonNull(map, "map");
         Objects.requireNonNull(positions, "positions");
         Objects.requireNonNull(phaseDuration, "phaseDuration");
+        Objects.requireNonNull(moveCooldown, "moveCooldown");
         if (roles.isEmpty()) {
             throw new IllegalArgumentException("a game needs at least one player");
         }
@@ -38,11 +41,20 @@ public record GameSetup(GameId gameId, Map<PlayerId, Role> roles, MapDefinition 
         if (!phaseDuration.isPositive()) {
             throw new IllegalArgumentException("phase duration must be strictly positive");
         }
+        if (!moveCooldown.isPositive() || moveCooldown.compareTo(phaseDuration) > 0) {
+            throw new IllegalArgumentException("move cooldown must be strictly positive and at most the phase duration");
+        }
         Map<PlayerId, String> ordered = new LinkedHashMap<>();
         for (PlayerId player : roles.keySet()) {
             ordered.put(player, positions.get(player));
         }
         roles = Collections.unmodifiableMap(new LinkedHashMap<>(roles));
         positions = Collections.unmodifiableMap(ordered);
+    }
+
+    /** With the {@linkplain MovementRules#defaultCooldown(Duration) default move cooldown}. */
+    public GameSetup(GameId gameId, Map<PlayerId, Role> roles, MapDefinition map, Map<PlayerId, String> positions,
+                     Duration phaseDuration) {
+        this(gameId, roles, map, positions, phaseDuration, MovementRules.defaultCooldown(phaseDuration));
     }
 }

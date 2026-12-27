@@ -65,7 +65,7 @@ com.lgw.core
 │   ├── NightState       # all that is recorded for the end of the night (marks, protections, infections, dawn kills)
 │   ├── DeathResolver    # a death and what follows (corpse, grief, couple, death abilities), revival
 │   ├── VictoryRules     # sides, end of the game and winners
-│   ├── MovementRules    # movement constants (20 s cooldown)
+│   ├── MovementRules    # movement constants (shortest and default cooldown)
 │   ├── Corpse           # what a dead player leaves where they died, for one day
 │   ├── GameStart        # roles, teams, starting places, phase
 │   ├── GameResult       # winning team + winners (a SOLO player wins alone; none for a draw)
@@ -96,8 +96,8 @@ reads the map files).
 ### Game lifecycle
 
 1. The backend may first ask which map sets and roles exist (`LIST_MAPS`, `GET_MAP`, `LIST_ROLES`).
-2. The backend sends `CREATE_GAME` with the map, the players, the role composition and the phase
-   duration.
+2. The backend sends `CREATE_GAME` with the map, the players, the role composition, the phase
+   duration and, optionally, the move cooldown.
 3. `ConfigurationValidator` checks it; if illegal → `GAME_REJECTED`, nothing is started.
 4. `GameFactory` gives a role to each player, sets their team to the base team of the role, and
    places them on the spawn points of the map; a `GameSession` thread named `game-<id>` starts and
@@ -386,8 +386,8 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
   destination is unknown, not adjacent to the current place (staying is not a move), full, if the
   player already moved as many times as their **speed** during the current phase (`player <id> has
   no move left this phase (speed: <n>)`; the count starts again with every day and every night), or
-  if the player moved less than **20 s** ago (`MovementRules.MOVE_COOLDOWN`, whatever the speed,
-  also across a phase change). The first move of a player needs no wait; a rejected move costs no
+  if the player moved less than the **move cooldown** ago (`moveCooldownSeconds` of the game, 20 s by
+  default, from 1 s to the phase duration; whatever the speed, also across a phase change). The first move of a player needs no wait; a rejected move costs no
   move and does not start the cooldown.
 
 ## Map sets
@@ -424,7 +424,7 @@ are dropped).
 
 | type          | fields                                                        |
 |---------------|---------------------------------------------------------------|
-| `CREATE_GAME` | `gameId`, `map`, `players` (string[]), `roles` (role name → count), `phaseDurationSeconds` (int ≥ 60) |
+| `CREATE_GAME` | `gameId`, `map`, `players` (string[]), `roles` (role name → count), `phaseDurationSeconds` (int ≥ 60), `moveCooldownSeconds` (optional int, 1 to `phaseDurationSeconds`, default 20) |
 | `MOVE_PLAYER` | `gameId`, `playerId`, `destination`                           |
 | `USE_ABILITY` | `gameId`, `playerId`, `ability`, `target` (optional), `secondTarget` (optional, `PAIR`), `role` (optional, `GUESS`) |
 | `SEND_COUPLE_MESSAGE` | `gameId`, `playerId` (a lover), `text`                |
@@ -438,7 +438,7 @@ are dropped).
 {"type":"LIST_MAPS"}
 {"type":"GET_MAP","map":"village"}
 {"type":"LIST_ROLES"}
-{"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3","p4","p5"],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}
+{"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3","p4","p5"],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120,"moveCooldownSeconds":15}
 {"type":"MOVE_PLAYER","gameId":"g1","playerId":"p1","destination":"square"}
 {"type":"USE_ABILITY","gameId":"g1","playerId":"p4","ability":"MARK","target":"p1"}
 {"type":"GET_MARKS","gameId":"g1"}
@@ -459,7 +459,7 @@ Team names: `VILLAGER`, `WEREWOLF`, `SOLO`, `COUPLE`. Ability names: `MARK`, `VO
 
 | type             | fields                                              | when                                   |
 |------------------|-----------------------------------------------------|----------------------------------------|
-| `GAME_CREATED`   | `gameId`, `map`, `roles` (player id → role name), `teams` (player id → team name), `speeds` (player id → speed), `positions` (player id → place), `phase`, `day`, `phaseDurationSeconds` | game thread started |
+| `GAME_CREATED`   | `gameId`, `map`, `roles` (player id → role name), `teams` (player id → team name), `speeds` (player id → speed), `positions` (player id → place), `phase`, `day`, `phaseDurationSeconds`, `moveCooldownSeconds` | game thread started |
 | `GAME_REJECTED`  | `gameId`, `reason`                                  | illegal configuration                  |
 | `PLAYER_KILLED`  | `gameId`, `playerId`, `infected` (boolean: the dead player had been infected, even if revived since), `killerId` (the assassin / hunter / Kira / white werewolf for `ASSASSIN` / `HUNTER` / `KIRA` / `WHITE_WEREWOLF`, otherwise `null`), `cause` (`ADMIN`/`WEREWOLVES`/`VOTE`/`ASSASSIN`/`LOVE`/`HUNTER`/`KIRA`/`WHITE_WEREWOLF`) | a player died (not sent for a protected or infected victim nor for the first elimination of the idiot) |
 | `DEATH_ABILITY_AVAILABLE` | `gameId`, `playerId`, `ability` (e.g. `SHOOT`) | right after the death of a player who may still use an ability — for that player only |

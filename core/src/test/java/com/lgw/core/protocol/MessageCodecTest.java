@@ -34,6 +34,15 @@ class MessageCodecTest {
     }
 
     @Test
+    void decodesTheMoveCooldownOfCreateGame() throws ProtocolException {
+        CreateGameMessage message = (CreateGameMessage) codec.decode(
+                "{\"type\":\"CREATE_GAME\",\"phaseDurationSeconds\":120,\"moveCooldownSeconds\":15}");
+
+        assertEquals(120, message.phaseDurationSeconds());
+        assertEquals(15, message.moveCooldownSeconds());
+    }
+
+    @Test
     void decodesUseAbility() throws ProtocolException {
         IncomingMessage message = codec.decode("""
                 {"type":"USE_ABILITY","gameId":"g1","playerId":"p1","ability":"MARK","target":"p2"}""");
@@ -108,6 +117,7 @@ class MessageCodecTest {
         assertNull(message.players());
         assertNull(message.roles());
         assertNull(message.phaseDurationSeconds());
+        assertNull(message.moveCooldownSeconds());
     }
 
     @ParameterizedTest
@@ -127,7 +137,8 @@ class MessageCodecTest {
             "[1,2,3]",
             "{\"type\":\"CREATE_GAME\",\"players\":\"p1\"}",
             "{\"type\":\"CREATE_GAME\",\"roles\":{\"villager\":\"many\"}}",
-            "{\"type\":\"CREATE_GAME\",\"phaseDurationSeconds\":\"long\"}"
+            "{\"type\":\"CREATE_GAME\",\"phaseDurationSeconds\":\"long\"}",
+            "{\"type\":\"CREATE_GAME\",\"moveCooldownSeconds\":\"short\"}"
     })
     void rejectsMalformedMessages(String line) {
         ProtocolException error = assertThrows(ProtocolException.class, () -> codec.decode(line));
@@ -156,7 +167,7 @@ class MessageCodecTest {
         positions.put("p2", "farm");
 
         JsonNode json = encode(new GameCreatedMessage("g1", "village", roles, teams, speeds, positions, "DAY", 1,
-                300));
+                300, 15));
 
         assertEquals("GAME_CREATED", json.get("type").asText());
         assertEquals("g1", json.get("gameId").asText());
@@ -170,6 +181,7 @@ class MessageCodecTest {
         assertEquals("DAY", json.get("phase").asText());
         assertEquals(1, json.get("day").asInt());
         assertEquals(300, json.get("phaseDurationSeconds").asLong());
+        assertEquals(15, json.get("moveCooldownSeconds").asLong());
         assertEquals("church", json.get("positions").get("p1").asText());
         assertEquals("farm", json.get("positions").get("p2").asText());
     }
