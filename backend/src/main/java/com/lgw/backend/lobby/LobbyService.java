@@ -164,6 +164,18 @@ public class LobbyService implements AutoCloseable {
                 .toList();
     }
 
+    /**
+     * The lobbies whose members still gather (waiting for players, or starting), most recent first. Unlike
+     * {@link #list}, forgets nothing.
+     */
+    public List<LobbyView> gathering() {
+        return lobbies.values().stream()
+                .map(this::view)
+                .filter(view -> view.status() == LobbyStatus.WAITING || view.status() == LobbyStatus.STARTING)
+                .sorted(Comparator.comparing(LobbyView::createdAt).reversed())
+                .toList();
+    }
+
     public LobbyView get(String lobbyId) {
         return view(find(lobbyId));
     }

@@ -455,6 +455,15 @@ public class GameService implements CoreEventListener {
         return map;
     }
 
+    /** Who hears whom in each running game, most recent game first. */
+    public List<VoiceGroups> voiceGroups() {
+        return games.values().stream()
+                .filter(game -> game.status() == GameStatus.RUNNING)
+                .sorted(Comparator.comparing(Game::createdAt).reversed())
+                .map(Game::voiceGroups)
+                .toList();
+    }
+
     /** Every game known by the backend, most recent first. */
     public List<GameView> listGames() {
         return games.values().stream()

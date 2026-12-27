@@ -46,6 +46,10 @@ yet: it keeps retrying in the background.
 | `BACKEND_PORT`          | `8080`                  | HTTP port                                 |
 | `FRONTEND_URL`          | `http://localhost:5173` | Redirect after login, allowed CORS origin |
 | `CORE_SOCKET_HOST`      | `localhost`             | Host of the core                          |
+| `DISCORD_BOT_TOKEN`     | — (no voice)            | Token of the Discord bot of the proximity voice (see Proximity voice) |
+| `DISCORD_GUILD_ID`      | — (no voice)            | Id of the Discord server holding the voice channels |
+| `DISCORD_VOICE_CATEGORY_ID` | — (no voice)        | Id of the category holding every voice channel of the game; it must exist |
+| `DISCORD_VOICE_HUB`     | `Rejoindre le jeu`      | Name of the voice channel to join to play |
 | `LGW_ADMINS`            | — (nobody)              | Discord ids of the administrators, comma-separated (admin kill) |
 | `LGW_PHASE_DURATION_SECONDS` | `120`              | Duration of a day and of a night when the lobby does not choose one |
 | `LGW_LOBBY_ABSENCE_GRACE` | `20s`                 | How long a member may no longer have the lobby open before leaving it |
@@ -427,6 +431,42 @@ data:lobby:…
 open streams per lobby or game and sends, on a single thread, each subscriber its own view. Behind a proxy,
 turn its buffering off for these routes (nginx: `proxy_buffering off`), or the events arrive late.
 
+## Proximity voice
+
+With `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID` and `DISCORD_VOICE_CATEGORY_ID`, a Discord bot moves the players between voice channels so that they
+hear who is around them. Without them, or while Discord does not answer, the game works as usual, without voice.
+
+A player joins the hub channel ("Rejoindre le jeu") once; the bot then does everything. All the channels are in the
+configured category:
+
+| Channel | Who is in it |
+|---|---|
+| Hub (`DISCORD_VOICE_HUB`) | whoever is neither in a lobby nor in a running game. The only one players join by themselves; back there when the game ends |
+| `🐺 Salon de <host>` | the members of a lobby, until its game starts. Seen by everybody, locked: the bot lets the members in |
+| `<uuid>` | in a game, a group of players who hear each other. Hidden: the list of channels would tell who is with whom |
+
+- **Groups**: the living players of a place are a group, a player alone too (they hear nobody). The dead who see the
+  whole map share one group; a dead player whose corpse is still on the map is alone (they may be brought back to life).
+- **As few channels as possible**: a channel belongs to a group, not to a place, and is reused by any group of any
+  game. A group keeps the channel where most of it already is. A channel (of a lobby or a group) is created when
+  somebody has to go there, and deleted as soon as nobody is in it; only the hub stays.
+- **The rest of the server is left alone**: the bot creates and deletes channels in the category only, and only deletes
+  those it made (recognized by their name and the permissions it gave itself on them). Other channels may live in the
+  category too.
+- A player who is not in these channels (not in voice, or in another channel of the server) is never moved.
+- Two versions of the backend side by side each manage their own channels, and share the hub. The empty channels a
+  crashed backend left behind are deleted at the next start; whoever is still in one has to join the hub again.
+
+Setup: in the Discord developer portal, open the app used for the login → Bot, copy the token, then invite the bot with
+`https://discord.com/oauth2/authorize?client_id=<DISCORD_CLIENT_ID>&scope=bot&permissions=17826832` (View Channels, Manage
+Channels, Connect, Move Members), create the category and put its id in `backend/.env`. If the category is private, give
+the bot these permissions on it. No privileged intent is needed. The players are recognized by their Discord login, so
+they need the same account on the site and in voice; with the dev login, use a Discord user id as player name.
+
+`VoicePlan` says who should be together, `VoiceRooms` compares it with where everybody is after each change and moves the
+differences, `JdaVoiceServer` talks to Discord. Discord limits how fast members are moved: a large game may take a few
+seconds to settle when everybody moves at once (start of the game).
+
 ## Core socket
 
 Protocol: see `core/README.md` ("Socket protocol"). Newline-delimited JSON in UTF-8, one JSON object
@@ -491,7 +531,8 @@ backend/
 │   ├── live/      # Server-Sent Events: LiveUpdates (streams per lobby or game)
 │   ├── lobby/     # lobbies: REST API, LobbyService (members, settings, start)
 │   ├── map/       # map sets: REST API, MapService (copy of the core's map sets)
-│   └── role/      # roles: REST API, RoleService (copy of the core's roles)
+│   ├── role/      # roles: REST API, RoleService (copy of the core's roles)
+│   └── voice/     # proximity voice: Discord bot moving the players between voice channels
 ├── src/main/resources/application.yml
 ├── src/test/      # unit, Spring slice and end-to-end tests
 └── http/games.http  # manual test of a game
