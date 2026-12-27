@@ -27,7 +27,7 @@ const game: Game = {
   ],
 }
 
-const mountBoard = (props: Partial<{ game: Game; cooldownLeft: number; movesLeft: number | null }> = {}) => mount(MapBoard, { props: { map, game, meId: 'alice', ...props } })
+const mountBoard = (props: Partial<{ game: Game; cooldownLeft: number; movesLeft: number | null; now: number }> = {}) => mount(MapBoard, { props: { map, game, meId: 'alice', ...props } })
 
 describe('MapBoard', () => {
   it('draws every place, path and living player', () => {
@@ -395,6 +395,30 @@ describe('MapBoard', () => {
     await board.find('[data-test="token-assassinate"]').trigger('click')
     expect(board.emitted('assassinate')).toEqual([['bob']])
   })
+  it('counts down on hover before a corpse may be reported, while the witch may already bring the player back', async () => {
+    const reportableAt = '2026-12-22T22:00:10Z'
+    const fresh: Game = {
+      ...game,
+      players: [
+        { ...game.players[0]!, role: 'witch', team: 'VILLAGER' },
+        game.players[1]!,
+        { id: 'carol', name: 'Carol', role: null, team: null, alive: false, position: null },
+      ],
+      corpses: [{ playerId: 'carol', place: 'barn', reportableAt }],
+    }
+    const board = mountBoard({ game: fresh, now: Date.parse(reportableAt) - 6500 })
+    await board.find('[data-corpse="carol"]').trigger('mouseenter')
+    const report = board.find('[data-test="corpse-report"]')
+    expect(report.text()).toBe('Signaler dans 0:07')
+    expect(report.attributes('disabled')).toBeDefined()
+    expect(board.find('[data-test="corpse-resurrect"]').attributes('disabled')).toBeUndefined()
+
+    await board.setProps({ now: Date.parse(reportableAt) })
+    expect(report.text()).toBe('Signaler')
+    await report.trigger('click')
+    expect(board.emitted('report')).toEqual([['carol']])
+  })
+
   it('opens the menu of a corpse on hover, closes it when the mouse leaves, and keeps it once clicked', async () => {
     vi.useFakeTimers()
     try {

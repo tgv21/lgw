@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import CoupleChat from './CoupleChat.vue'
 import PlayerList from './PlayerList.vue'
@@ -167,6 +167,20 @@ describe('the chat of the lovers', () => {
     await chat.find('textarea').setValue('  oui  ')
     await chat.find('[data-test="couple-form"]').trigger('submit')
     expect(chat.emitted('send')).toEqual([['oui']])
+  })
+
+  it('opens on the latest messages', () => {
+    const scrollTo = vi.fn()
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900)
+    const original = HTMLElement.prototype.scrollTo
+    HTMLElement.prototype.scrollTo = scrollTo
+    try {
+      mount(CoupleChat, { props: { game: couple(), meId: 'me' } })
+      expect(scrollTo).toHaveBeenCalledWith({ top: 900 })
+    } finally {
+      HTMLElement.prototype.scrollTo = original
+      height.mockRestore()
+    }
   })
 
   it('no longer writes once the couple is broken', () => {

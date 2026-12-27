@@ -43,6 +43,7 @@ import {
   PAIR,
   pendingShot,
   phaseLeftMs,
+  reportCountdown,
   ROLES,
   SENSE_MARKS,
   SHOOT,
@@ -395,6 +396,7 @@ const corpsesHere = computed(() => {
       id: corpse.playerId,
       name: player?.name ?? corpse.playerId,
       reportable: canReport(props.game, props.meId, corpse),
+      reportIn: reportCountdown(corpse, props.now),
       resurrectable: canResurrect(props.game, props.meId, player, props.roles),
     }
   })
@@ -705,11 +707,11 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
             v-if="corpse.reportable"
             class="px-3 py-1 text-xs"
             :class="confirming === `report:${corpse.id}` ? 'btn-danger' : 'btn-ghost'"
-            :disabled="busy"
+            :disabled="busy || corpse.reportIn !== null"
             data-test="corpse-report"
             @click="confirmCorpse('report', corpse.id)"
           >
-            <template v-if="confirming === `report:${corpse.id}`">Confirmer ?</template><template v-else><Icon name="bell" /> Signaler</template>
+            <template v-if="confirming === `report:${corpse.id}`">Confirmer ?</template><template v-else><Icon name="bell" /> Signaler<span v-if="corpse.reportIn" class="tabular-nums"> dans {{ corpse.reportIn }}</span></template>
           </button>
           <button
             v-if="corpse.resurrectable"

@@ -32,6 +32,7 @@ import {
   isHidden,
   knownRoleLabel,
   protectionOf,
+  reportCountdown,
   roleColor,
   type MarksByTarget,
   VOTE,
@@ -233,12 +234,12 @@ function markedBy(player: Player): string | null {
             v-if="canReport(game, meId, corpseOf(game, player.id))"
             class="px-3 py-1.5 text-xs"
             :class="isConfirming('report', player) ? 'btn-danger' : 'btn-ghost'"
-            :disabled="busy"
+            :disabled="busy || reportCountdown(corpseOf(game, player.id), now) !== null"
             data-test="report"
             @click="confirmThen('report', player)"
             @blur="confirming = null"
           >
-            <template v-if="isConfirming('report', player)">Confirmer ?</template><template v-else><Icon name="bell" /> Signaler</template>
+            <template v-if="isConfirming('report', player)">Confirmer ?</template><template v-else><Icon name="bell" /> Signaler<span v-if="reportCountdown(corpseOf(game, player.id), now)" class="tabular-nums"> dans {{ reportCountdown(corpseOf(game, player.id), now) }}</span></template>
           </button>
           <button
             v-if="canResurrect(game, meId, player, roles)"

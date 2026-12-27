@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The chat of a couple: what the two lovers wrote to each other (only them see it), the latest at the bottom, and a
 // box to write to the other one while both are alive and the couple stands (500 characters at most).
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { Game } from '../api/types'
 import { canWriteToPartner, findPlayer, MAX_COUPLE_MESSAGE_LENGTH, mySecrets } from '../lib/game'
 import { formatTime } from '../lib/log'
@@ -26,13 +26,16 @@ function send() {
 /** Empties the box once the message is in the chat (the parent shows the new state). */
 const sentCount = ref(messages.value.length)
 const list = ref<HTMLElement | null>(null)
+const scrollToLatest = () => list.value?.scrollTo?.({ top: list.value.scrollHeight })
+// The chat opens on the latest messages.
+onMounted(scrollToLatest)
 watch(
   () => messages.value.length,
   (length) => {
     const mine = messages.value[length - 1]?.playerId === props.meId
     if (length > sentCount.value && mine) text.value = ''
     sentCount.value = length
-    nextTick(() => list.value?.scrollTo({ top: list.value.scrollHeight }))
+    nextTick(scrollToLatest)
   },
 )
 

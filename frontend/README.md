@@ -140,7 +140,8 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    list, and the "Corps sur ton lieu" panel. Hovering the skull opens its menu, like the card of a player (a click
    locks it). Anyone there may "Signaler" it (corpse menu on the map, the panel
    or the list; two clicks outside the map): the death is announced to everybody, with the role, and the corpse
-   is taken away. A corpse takes no room on its place.
+   is taken away. Not during the first 10 s, when the button shows a countdown ("Signaler dans 0:07"): the witch may
+   already bring the player back. A corpse takes no room on its place.
 
    **Full places**: a place next to the player's that is full shows "plein" with a red border (the backend tells
    it without saying who is there); the player cannot go there.
