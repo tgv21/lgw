@@ -56,6 +56,7 @@ import java.util.Set;
  * @param extraCapacity        seats every place gained since the start, on top of the capacities of the map
  * @param serverTime           when the backend sent this state: the clock of the browser may differ from the one of the
  *                             other dates by several seconds
+ * @param phaseSkip            the anonymous votes to skip the current phase; {@code null} once the game is over
  */
 public record GameView(
         String id,
@@ -86,7 +87,8 @@ public record GameView(
         boolean teamsVisible,
         Map<String, Integer> teamsInPlay,
         int extraCapacity,
-        Instant serverTime) {
+        Instant serverTime,
+        PhaseSkip phaseSkip) {
 
     /** Team whose members see each other while the game runs. */
     static final String WEREWOLF = "WEREWOLF";
@@ -112,7 +114,17 @@ public record GameView(
         this(id, status, map, phase, day, phaseDurationSeconds, MoveCooldown.DEFAULT_SECONDS, phaseEndsAt, players,
                 voteResults, compositionVisible,
                 rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log, secrets, corpses,
-                List.of(), List.of(), 0, Secrecy.NONE, null, false, null, 0, null);
+                List.of(), List.of(), 0, Secrecy.NONE, null, false, null, 0, null, null);
+    }
+
+    /**
+     * The votes to skip the current phase: it ends at once when every living player voted. Nobody is told who voted, nor
+     * how many votes are missing (it would betray the deaths not announced yet).
+     *
+     * @param votes number of votes
+     * @param voted whether the viewer voted
+     */
+    public record PhaseSkip(int votes, boolean voted) {
     }
 
     /**
@@ -126,9 +138,11 @@ public record GameView(
      *                     werewolf or an infected player in a couple)
      * @param coupleSight  for each member of a couple, the lovers of their couple: they see their team ({@code COUPLE})
      * @param departures   the last moves, with who saw them
+     * @param skipVoters   who voted to skip the current phase
      */
     public record Secrecy(Map<String, Set<String>> hiddenDeaths, Map<String, List<String>> fullAround, Set<String> pack,
-                          Map<String, Set<String>> coupleSight, List<WitnessedDeparture> departures) {
+                          Map<String, Set<String>> coupleSight, List<WitnessedDeparture> departures,
+                          Set<String> skipVoters) {
 
         public static final Secrecy NONE = new Secrecy(Map.of(), Map.of());
 
@@ -138,11 +152,12 @@ public record GameView(
             pack = pack == null ? Set.of() : Set.copyOf(pack);
             coupleSight = coupleSight == null ? Map.of() : coupleSight;
             departures = departures == null ? List.of() : departures;
+            skipVoters = skipVoters == null ? Set.of() : skipVoters;
         }
 
         /** Without pack nor couples: the werewolves are the players of the werewolf team. */
         public Secrecy(Map<String, Set<String>> hiddenDeaths, Map<String, List<String>> fullAround) {
-            this(hiddenDeaths, fullAround, null, null, null);
+            this(hiddenDeaths, fullAround, null, null, null, null);
         }
     }
 
@@ -204,6 +219,7 @@ public record GameView(
      *       places next to theirs are full;</li>
      *   <li>a living player who saw someone leave their place learns where they went ({@link #departures()});</li>
      *   <li>against whom a player voted today is secret, except for the voter (everybody sees who voted);</li>
+     *   <li>who voted to skip the phase is secret: a player only knows how many did, and whether they did;</li>
      *   <li>the speed, moves left and end of the wait after the last move are secret, except for the player;</li>
      *   <li>the roles still in play are hidden if the composition is not visible, and so is the size of the teams
      *       unless {@code teamsVisible}.</li>
@@ -293,7 +309,8 @@ public record GameView(
                 winningTeam, winners, interruptionReason, createdBy, createdAt, heard,
                 viewerSecrets == null ? Map.of() : Map.of(viewerId, viewerSecrets), found, full, seenLeaving, revision,
                 Secrecy.NONE, inVoice, teamsVisible, compositionVisible || teamsVisible ? teamsInPlay : null,
-                extraCapacity, serverTime);
+                extraCapacity, serverTime,
+                phaseSkip == null ? null : new PhaseSkip(phaseSkip.votes(), secrecy.skipVoters().contains(viewerId)));
     }
 
     /** The state as sent to a browser at {@code now}, with who is in voice. */
@@ -303,7 +320,7 @@ public record GameView(
                 compositionVisible, rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log,
                 secrets, corpses, fullPlaces, departures, revision, secrecy,
                 voice.among(players.stream().map(PlayerView::id).toList()), teamsVisible, teamsInPlay, extraCapacity,
-                now);
+                now, phaseSkip);
     }
 
     /**

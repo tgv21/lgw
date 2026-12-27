@@ -381,6 +381,23 @@ public class GameService implements CoreEventListener {
     }
 
     /**
+     * A living player votes to skip the rest of the current phase, or withdraws their vote. When every living player
+     * voted, the core ends the phase at once ({@code PHASE_CHANGED} follows).
+     *
+     * @return the game once the core accepted the vote
+     * @throws NotAllowedException      if they are not a player of the game
+     * @throws EventRejectedException   if the player is dead or the game is over
+     * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
+     */
+    public GameView voteToSkipPhase(String gameId, String playerId, boolean skip) {
+        if (!find(gameId).hasPlayer(playerId)) {
+            throw new NotAllowedException("you are not a player of this game");
+        }
+        return submitEvent(gameId, new PendingEvent(CoreEvent.SKIP_PHASE, playerId),
+                new CoreCommand.SkipPhase(gameId, playerId, skip));
+    }
+
+    /**
      * {@code reporterId} reports the corpse of {@code dead}, lying on their place: the death is announced to everybody
      * with the role, and the corpse is taken away. Handled by the backend alone (the core does not know reports).
      *
@@ -576,6 +593,7 @@ public class GameService implements CoreEventListener {
             case CoreEvent.PlayerMoved moved -> onPlayerMoved(moved);
             case CoreEvent.PhaseChanged changed -> onPhaseChanged(changed);
             case CoreEvent.VoteCast cast -> onVoteCast(cast);
+            case CoreEvent.PhaseSkipVoted voted -> onPhaseSkipVoted(voted);
             case CoreEvent.VoteResult result -> onVoteResult(result);
             case CoreEvent.RoleSeen seen -> onRoleSeen(seen);
             case CoreEvent.RoleAnnounced announced -> onRoleAnnounced(announced);
@@ -766,6 +784,20 @@ public class GameService implements CoreEventListener {
         if (pending != null) {
             pending.result().complete(game.view());
         }
+    }
+
+    /** Anonymous: the log does not name the voter either. */
+    private void onPhaseSkipVoted(CoreEvent.PhaseSkipVoted event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Vote to skip the phase in unknown game {}", event.gameId());
+            return;
+        }
+        game.voteToSkip(event.playerId(), event.skip());
+        changed(event.gameId());
+        log.info("Game {}: a vote to skip the phase was {}", event.gameId(), event.skip() ? "cast" : "withdrawn");
+        completeEvent(event.gameId(), game, pending ->
+                pending.type().equals(CoreEvent.SKIP_PHASE) && pending.player().equals(event.playerId()));
     }
 
     private void onVoteResult(CoreEvent.VoteResult event) {

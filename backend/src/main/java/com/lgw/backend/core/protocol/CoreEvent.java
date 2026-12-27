@@ -55,7 +55,8 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreEvent.PreyChosen.class, name = "PREY_CHOSEN"),
         @JsonSubTypes.Type(value = CoreEvent.InfectionArmed.class, name = "INFECTION_ARMED"),
         @JsonSubTypes.Type(value = CoreEvent.PlayerInfected.class, name = "PLAYER_INFECTED"),
-        @JsonSubTypes.Type(value = CoreEvent.InfectionAnnounced.class, name = "INFECTION_ANNOUNCED")
+        @JsonSubTypes.Type(value = CoreEvent.InfectionAnnounced.class, name = "INFECTION_ANNOUNCED"),
+        @JsonSubTypes.Type(value = CoreEvent.PhaseSkipVoted.class, name = "PHASE_SKIP_VOTED")
 })
 public sealed interface CoreEvent {
 
@@ -67,6 +68,8 @@ public sealed interface CoreEvent {
     String USE_ABILITY = "USE_ABILITY";
     /** Protocol name of the {@code SEND_COUPLE_MESSAGE} event, as found in {@link EventRejected#eventType()}. */
     String SEND_COUPLE_MESSAGE = "SEND_COUPLE_MESSAGE";
+    /** Protocol name of the {@code SKIP_PHASE} event, as found in {@link EventRejected#eventType()}. */
+    String SKIP_PHASE = "SKIP_PHASE";
     /** Protocol name of the {@code GET_MARKS} query, as found in {@link QueryRejected#query()}. */
     String GET_MARKS = "GET_MARKS";
 
@@ -232,6 +235,16 @@ public sealed interface CoreEvent {
      * @param playerId the player who voted
      */
     record VoteCast(String gameId, String playerId) implements CoreEvent {
+    }
+
+    /**
+     * {@code PHASE_SKIP_VOTED}: a player voted to skip the phase, or withdrew their vote ({@code SKIP_PHASE}). When
+     * it was the last vote missing, the end of the phase follows ({@link PhaseChanged}...).
+     *
+     * @param playerId the voter: anonymous, never told to the other players
+     * @param skip     whether they now want to skip the phase
+     */
+    record PhaseSkipVoted(String gameId, String playerId, boolean skip) implements CoreEvent {
     }
 
     /**

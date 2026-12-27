@@ -58,6 +58,8 @@ final class Game {
     private final List<GameView.LogEntry> log = new ArrayList<>();
     /** Players killed because they left the game: their admin kill is sent, its answer not received yet. */
     private final Set<String> leaving = new HashSet<>();
+    /** Who voted to skip the current phase (kept if they die: a drop would betray a secret death). Anonymous. */
+    private final Set<String> skipVoters = new HashSet<>();
     /** Speed of each player given by the core at the start (moves allowed per phase), when it said it. */
     private final Map<String, Integer> speeds = new LinkedHashMap<>();
     /** Players who move one more time during the night ({@code NIGHT_SPEED}: from their role, or an infection). */
@@ -485,6 +487,24 @@ final class Game {
         votes.put(voter, target);
     }
 
+    /** The player voted to skip the current phase, or withdrew their vote ({@code PHASE_SKIP_VOTED}). */
+    synchronized void voteToSkip(String voter, boolean skip) {
+        if (skip) {
+            skipVoters.add(voter);
+        } else {
+            skipVoters.remove(voter);
+        }
+    }
+
+    /** The votes to skip the phase, without those of the players whose death was announced. */
+    private GameView.PhaseSkip phaseSkip() {
+        if (status != GameStatus.RUNNING) {
+            return null;
+        }
+        long votes = skipVoters.stream().filter(voter -> isAlive(voter) || hiddenDeaths.containsKey(voter)).count();
+        return new GameView.PhaseSkip((int) votes, false);
+    }
+
     /** The day is over: its votes are revealed, and the next day starts without votes. */
     synchronized void endVote(int day, Map<String, Integer> counts, String eliminated, Instant at) {
         Map<String, Integer> copy = Collections.unmodifiableMap(new LinkedHashMap<>(counts == null ? Map.of() : counts));
@@ -825,6 +845,7 @@ final class Game {
         movesThisPhase.clear();
         // Votes only last a day (VOTE_RESULT already cleared them, unless it was lost).
         votes.clear();
+        skipVoters.clear();
         // The places of the loners are only worth the night they were asked.
         loners.clear();
         log.add(GameView.LogEntry.of(at, GameView.LogEntry.PHASE_CHANGED, phase, day));
@@ -896,8 +917,8 @@ final class Game {
                 winners, interruptionReason, createdBy, createdAt, List.copyOf(log), secrets(),
                 corpses.entrySet().stream().map(entry -> new GameView.Corpse(entry.getKey(), entry.getValue())).toList(),
                 fullPlaces(), List.of(), revision, new GameView.Secrecy(copyOfHiddenDeaths(), fullAround(), pack,
-                        coupleSight(), List.copyOf(departures.values())), null, teamsVisible, teamsInPlay(),
-                extraCapacity, null);
+                        coupleSight(), List.copyOf(departures.values()), Set.copyOf(skipVoters)), null, teamsVisible, teamsInPlay(),
+                extraCapacity, null, phaseSkip());
     }
 
     /** For each member of a couple, its lovers. */
