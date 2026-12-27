@@ -192,7 +192,7 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 | `POST /api/games/{id}/phase-skip` | `{"skip":true}` (`false`: withdraw)                | 200 + game: the logged-in player votes to skip the rest of the phase, which ends at once when every living player voted. 403 if they are not a player of the game, 409 if they are dead or the game is over |
 | `POST /api/games/{id}/tie-break` | `{"target":"a"}`                                     | 200 + game: the logged-in player, the mayor, chooses who is eliminated among the tied players. 403 if they are not a player of the game, 409 if they are not the mayor, there is no tie or the target is not tied |
 | `POST /api/games/{id}/successor` | `{"target":"a"}`                                     | 200 + game: the logged-in player, the dead mayor whose corpse is gone, makes a living player the new mayor. 403 if they are not a player of the game, 409 if the referee refuses |
-| `POST /api/games/{id}/reports`   | `{"corpse":"a"}`                                     | 200 + game: the logged-in player reports the corpse of `a`, lying on their place: the death is announced to everybody (decided by the backend, which then tells the core that the corpse is gone: `REMOVE_CORPSE`). 403 for `"playerId"` of someone else, 409 if the game is over, the player is dead, or no corpse of `a` lies on their place |
+| `POST /api/games/{id}/reports`   | `{"corpse":"a"}`                                     | 200 + game: the logged-in player reports the corpse of `a`, lying on their place: the death is announced to everybody (decided by the backend, which then tells the core that the corpse is gone: `REMOVE_CORPSE`). 403 for `"playerId"` of someone else, 409 if the game is over, the player is dead, no corpse of `a` lies on their place, or it appeared less than 10 s ago |
 | `GET /api/games/{id}/marks`      |                                                      | the marks of the current night, asked to the core (`GET_MARKS`): `{"gameId":"g1","phase":"NIGHT","day":1,"marks":{"a":["w1","w2"]}}` (marked player → werewolves who marked them; only marked players). Werewolves only (dead or alive), 403 for the other players. 409 once the game is over, 404 if unknown |
 | `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game: **administration**, kills `target` whatever the phase (`killedBy` stays null). Administrators only (`LGW_ADMINS`), 403 for the other players. 409 if the referee refuses (unknown or dead target, game over) |
 
@@ -309,10 +309,12 @@ alone, or nothing):
   players, the victim is still alive (`alive` `true`, no `deathCause`, no place, no role, still counted in
   `rolesInPlay`); only the victim, the werewolves (or the assassin), and whoever found the corpse know it. The
   werewolves' victim leaves a corpse where they died (`CORPSE_APPEARED`; the assassin's leaves none, and the
-  backend keeps no corpse of an announced death). `corpses` lists them, `[{"playerId":"a","place":"mill"}]`, but
+  backend keeps no corpse of an announced death). `corpses` lists them, `[{"playerId":"a","place":"mill","reportableAt":"…"}]`, but
   a living player only sees those of their own place: being there when it appears, or getting there, is finding
   it. Anyone alive on that place may report it (`POST /api/games/{id}/reports`): the death is announced (public
-  `PLAYER_DIED` with the role and `reporterId`), and the corpse is taken away. Unreported, a corpse goes away one
+  `PLAYER_DIED` with the role and `reporterId`), and the corpse is taken away. Not during the first 10 s
+  (`reportableAt`, 409 before): the witch has that time to bring the player back, and the delay is the same without a
+  witch, not to tell whether there is one. Unreported, a corpse goes away one
   day later (`CORPSE_REMOVED`), and the death stays secret. A corpse takes no room on its place.
 - `ASSASSINATE` (assassin): at night, a living player on the same place; once a night, never two nights in a row.
   The answer comes with the death (`PLAYER_KILLED`, `deathCause` `ASSASSIN`, `killedBy` the assassin), secret: only

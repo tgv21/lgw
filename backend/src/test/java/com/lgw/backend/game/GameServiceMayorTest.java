@@ -10,10 +10,9 @@ import com.lgw.backend.game.GameExceptions.EventRejectedException;
 import com.lgw.backend.game.GameExceptions.NotAllowedException;
 import com.lgw.backend.map.MapService;
 import com.lgw.backend.testsupport.FakeCore;
-import java.time.Clock;
+import com.lgw.backend.testsupport.MutableClock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,7 +24,7 @@ import org.junit.jupiter.api.Test;
 class GameServiceMayorTest {
 
     private final FakeCore core = new FakeCore();
-    private final Clock clock = Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC);
+    private final MutableClock clock = new MutableClock(Instant.parse("2026-12-20T12:00:00Z"));
     private final MapService maps = new MapService(core, Duration.ofMillis(500));
     private final GameService service = new GameService(core, maps, Duration.ofMillis(500), clock, () -> "g1");
 
@@ -116,6 +115,7 @@ class GameServiceMayorTest {
         assertThat(seenBy("a").successionEndsAt()).isNull();
         assertThat(seenBy("w")).as("the secret death does not show").isEqualTo(new GameView.Mayor("a", List.of(), null));
 
+        clock.advance(Game.REPORT_DELAY);
         service.reportCorpse("g1", "h", "a");
         assertThat(core.commands).contains(new CoreCommand.RemoveCorpse("g1", "a"));
         core.push(new CoreEvent.CorpseRemoved("g1", "a", "mill"), new CoreEvent.SuccessionOpened("g1", "a", 30));

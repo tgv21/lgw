@@ -8,10 +8,9 @@ import com.lgw.backend.core.protocol.CoreCommand;
 import com.lgw.backend.core.protocol.CoreEvent;
 import com.lgw.backend.map.MapService;
 import com.lgw.backend.testsupport.FakeCore;
-import java.time.Clock;
+import com.lgw.backend.testsupport.MutableClock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,7 +32,7 @@ class GameServiceCorpsesAndSoloTest {
 
     private final FakeCore core = new FakeCore();
     private final AtomicInteger ids = new AtomicInteger();
-    private final Clock clock = Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC);
+    private final MutableClock clock = new MutableClock(Instant.parse("2026-12-20T12:00:00Z"));
     private final MapService maps = new MapService(core, Duration.ofMillis(500));
     private final GameService service = new GameService(core, maps, Duration.ofMillis(500), clock,
             () -> "g" + ids.incrementAndGet());
@@ -87,6 +86,7 @@ class GameServiceCorpsesAndSoloTest {
                 Map.entry("place:mill", Set.of("ana", "vic")), Map.entry("place:square", Set.of("wendy")),
                 Map.entry("place:well", Set.of("wolf")), Map.entry("alone:val", Set.of("val")));
 
+        clock.advance(Game.REPORT_DELAY);
         service.reportCorpse(game.id(), "wendy", "val");
         assertThat(service.voiceGroups().getFirst().inPlay()).doesNotContainValue(Set.of("val"));
         assertThat(service.voiceGroups().getFirst().dead()).containsExactly("val");
@@ -116,10 +116,12 @@ class GameServiceCorpsesAndSoloTest {
         assertThat(now.visibleTo("wolf").log()).anyMatch(entry -> "val".equals(entry.playerId())
                 && Boolean.TRUE.equals(entry.secret()) && entry.role() == null);
         GameView wendy = now.visibleTo("wendy");
-        assertThat(wendy.corpses()).containsExactly(new GameView.Corpse("val", "square"));
+        assertThat(wendy.corpses()).containsExactly(new GameView.Corpse("val", "square",
+                clock.instant().plus(Game.REPORT_DELAY)));
         assertThat(player(wendy, "val").alive()).isFalse();
         assertThat(player(wendy, "val").role()).isNull();
 
+        clock.advance(Game.REPORT_DELAY);
         GameView reported = service.reportCorpse(game.id(), "wendy", "val");
 
         assertThat(reported.corpses()).isEmpty();
@@ -154,6 +156,34 @@ class GameServiceCorpsesAndSoloTest {
         assertThat(player(service.getGame(game.id()).visibleTo("ana"), "val").alive()).isFalse();
         core.push(new CoreEvent.CorpseRemoved(game.id(), "val", "square"));
         assertThat(service.getGame(game.id()).corpses()).isEmpty();
+    }
+
+    @Test
+    void aCorpseCannotBeReportedAtOnceButTheWitchMayAlreadyBringThePlayerBack() throws Exception {
+        GameView game = startGame();
+        core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1),
+                new CoreEvent.PlayerKilled(game.id(), "val", null, "WEREWOLVES"));
+        clock.advance(Duration.ofSeconds(1));
+        // The same corpse, told by the core a little later: the delay still runs from the death.
+        core.push(new CoreEvent.CorpseAppeared(game.id(), "val", "square"));
+        clock.advance(Game.REPORT_DELAY.minusSeconds(1).minusMillis(1));
+
+        assertThatThrownBy(() -> service.reportCorpse(game.id(), "wendy", "val"))
+                .isInstanceOf(GameExceptions.EventRejectedException.class).hasMessageContaining("yet");
+        assertThat(service.getGame(game.id()).corpses()).hasSize(1);
+        assertThat(core.commands).noneMatch(CoreCommand.RemoveCorpse.class::isInstance);
+
+        GameView revived = service.useAbility(game.id(), "wendy", "RESURRECT", "val");
+        assertThat(player(revived, "val").alive()).isTrue();
+
+        // Dead again: a new corpse, a new delay.
+        core.push(new CoreEvent.PlayerKilled(game.id(), "val", null, "WEREWOLVES"),
+                new CoreEvent.CorpseAppeared(game.id(), "val", "square"));
+        clock.advance(Duration.ofMillis(1));
+        assertThatThrownBy(() -> service.reportCorpse(game.id(), "wendy", "val"))
+                .isInstanceOf(GameExceptions.EventRejectedException.class);
+        clock.advance(Game.REPORT_DELAY);
+        assertThat(service.reportCorpse(game.id(), "wendy", "val").corpses()).isEmpty();
     }
 
     @Test

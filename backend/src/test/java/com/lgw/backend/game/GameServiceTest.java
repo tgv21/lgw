@@ -15,12 +15,10 @@ import com.lgw.backend.map.GameMap;
 import com.lgw.backend.map.MapService;
 import com.lgw.backend.role.GameRole;
 import com.lgw.backend.testsupport.FakeCore;
+import com.lgw.backend.testsupport.MutableClock;
 import java.io.IOException;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -906,33 +904,5 @@ class GameServiceTest {
         service.createGame(MAP, PLAYERS, ROLES, PHASE, null);
 
         assertThat(service.listGames()).extracting(GameView::id).containsExactly("g3", "g2", "g1");
-    }
-
-    /** A clock the test moves forward. */
-    private static final class MutableClock extends Clock {
-        private volatile Instant now;
-
-        MutableClock(Instant start) {
-            now = start;
-        }
-
-        void advance(Duration duration) {
-            now = now.plus(duration);
-        }
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return this;
-        }
     }
 }
