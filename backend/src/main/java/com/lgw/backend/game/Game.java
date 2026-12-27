@@ -58,7 +58,7 @@ final class Game {
     private final List<GameView.LogEntry> log = new ArrayList<>();
     /** Players killed because they left the game: their admin kill is sent, its answer not received yet. */
     private final Set<String> leaving = new HashSet<>();
-    /** Who voted to skip the current phase (kept if they die: a drop would betray a secret death). Anonymous. */
+    /** Who voted to skip the current phase. Anonymous: each player is only told about their own vote. */
     private final Set<String> skipVoters = new HashSet<>();
     /** Speed of each player given by the core at the start (moves allowed per phase), when it said it. */
     private final Map<String, Integer> speeds = new LinkedHashMap<>();
@@ -509,15 +509,6 @@ final class Game {
         }
     }
 
-    /** The votes to skip the phase, without those of the players whose death was announced. */
-    private GameView.PhaseSkip phaseSkip() {
-        if (status != GameStatus.RUNNING) {
-            return null;
-        }
-        long votes = skipVoters.stream().filter(voter -> isAlive(voter) || hiddenDeaths.containsKey(voter)).count();
-        return new GameView.PhaseSkip((int) votes, false);
-    }
-
     /** The day is over: its votes are revealed, and the next day starts without votes. */
     synchronized void endVote(int day, Map<String, Integer> counts, String eliminated, Instant at) {
         Map<String, Integer> copy = Collections.unmodifiableMap(new LinkedHashMap<>(counts == null ? Map.of() : counts));
@@ -965,7 +956,7 @@ final class Game {
                 corpses.entrySet().stream().map(entry -> new GameView.Corpse(entry.getKey(), entry.getValue())).toList(),
                 fullPlaces(), List.of(), revision, new GameView.Secrecy(copyOfHiddenDeaths(), fullAround(), pack,
                         coupleSight(), List.copyOf(departures.values()), Set.copyOf(skipVoters)), null, teamsVisible, teamsInPlay(),
-                extraCapacity, null, phaseSkip(),
+                extraCapacity, null, status == GameStatus.RUNNING ? new GameView.PhaseSkip(false) : null,
                 mayor == null ? null : new GameView.Mayor(mayor, tied, status == GameStatus.RUNNING ? successionEndsAt : null));
     }
 

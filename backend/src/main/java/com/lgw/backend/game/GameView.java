@@ -121,12 +121,11 @@ public record GameView(
 
     /**
      * The votes to skip the current phase: it ends at once when every living player voted. Nobody is told who voted, nor
-     * how many votes are missing (it would betray the deaths not announced yet).
+     * how many players did (it would help to guess how many are alive).
      *
-     * @param votes number of votes
      * @param voted whether the viewer voted
      */
-    public record PhaseSkip(int votes, boolean voted) {
+    public record PhaseSkip(boolean voted) {
     }
 
     /**
@@ -327,7 +326,7 @@ public record GameView(
                 viewerSecrets == null ? Map.of() : Map.of(viewerId, viewerSecrets), found, full, seenLeaving, revision,
                 Secrecy.NONE, inVoice, teamsVisible, compositionVisible || teamsVisible ? teamsInPlay : null,
                 extraCapacity, serverTime,
-                phaseSkip == null ? null : new PhaseSkip(phaseSkip.votes(), secrecy.skipVoters().contains(viewerId)),
+                phaseSkip == null ? null : new PhaseSkip(secrecy.skipVoters().contains(viewerId)),
                 mayor == null ? null
                         : new Mayor(mayor.playerId(), mayor.tied(),
                                 mayor.playerId().equals(viewerId) ? mayor.successionEndsAt() : null));
