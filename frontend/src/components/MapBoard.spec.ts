@@ -40,6 +40,25 @@ describe('MapBoard', () => {
     expect(board.find('[data-place="barn"]').text()).toContain('1/2')
   })
 
+  it('shows on each token whether the player is in voice, and nothing when it is unknown', () => {
+    const board = mountBoard({ game: { ...game, inVoice: ['bob'] } })
+    expect(board.find('[data-token="bob"] [data-test="token-voice"]').attributes('data-connected')).toBe('true')
+    expect(board.find('[data-token="bob"]').attributes('aria-label')).toBe('Bob, en vocal')
+    expect(board.find('[data-token="alice"] [data-test="token-voice"]').attributes('data-connected')).toBe('false')
+    expect(board.find('[data-token="alice"]').attributes('aria-label')).toBe('Alice, pas en vocal')
+
+    expect(mountBoard().find('[data-test="token-voice"]').exists()).toBe(false)
+  })
+
+  it('leaves the bottom right corner to the shield of the bodyguard', () => {
+    const place = (g: Game) => mountBoard({ game: g }).find('[data-token="alice"] [data-test="token-voice"]').attributes('transform')
+    const voice: Game = { ...game, inVoice: ['alice'] }
+    const guarded: Game = { ...voice, secrets: { alice: { seenRoles: [], protections: [{ day: 2, playerId: 'alice' }], loners: null } } }
+
+    expect(mountBoard({ game: guarded }).find('[data-token="alice"] [data-test="token-guarded"]').exists()).toBe(true)
+    expect(place(guarded)).not.toBe(place(voice))
+  })
+
   it('asks to move to a linked place', async () => {
     const board = mountBoard()
 

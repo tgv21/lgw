@@ -165,6 +165,8 @@ interface Token {
   label: string
   avatar: string | null
   isMe: boolean
+  /** Whether they are in voice on Discord; `null`: unknown, not shown. */
+  inVoice: boolean | null
   /** Whether the viewer voted against them today. */
   myVote: boolean
   /** Whether the pack marked them tonight (only the werewolves know the marks). */
@@ -294,6 +296,7 @@ const tokens = computed<Token[]>(() =>
         label: initials(player.name || player.id),
         avatar: player.avatarUrl && !brokenAvatars.has(player.id) ? player.avatarUrl : null,
         isMe: player.id === props.meId,
+        inVoice: props.game.inVoice?.includes(player.id) ?? null,
         myVote: props.game.status === 'RUNNING' && Boolean(me.value?.votedFor) && me.value?.votedFor === player.id,
         marked: props.game.status === 'RUNNING' && (props.marks?.[player.id]?.length ?? 0) > 0,
         votable: canVote(props.game, props.meId, player, props.roles),
@@ -780,7 +783,7 @@ function onPlaceClick(place: Place) {
         v-for="token in tokens"
         :key="token.player.id"
         :data-token="token.player.id"
-        :aria-label="token.player.name"
+        :aria-label="token.inVoice === null ? token.player.name : `${token.player.name}, ${token.inVoice ? 'en vocal' : 'pas en vocal'}`"
         role="button"
         tabindex="0"
         :class="tokenCursor(token)"
@@ -825,6 +828,17 @@ function onPlaceClick(place: Place) {
         />
         <circle v-if="token.isMe" :cx="token.x" :cy="token.y" :r="TOKEN_R + 2.5" fill="none" stroke="var(--print-dark)" stroke-width="1.500" />
         <circle :cx="token.x" :cy="token.y" :r="TOKEN_R + 8" class="focus-ring" />
+        <!-- In voice on Discord or not: bottom right, or bottom center when the shield of the bodyguard is there. -->
+        <g
+          v-if="token.inVoice !== null"
+          class="pointer-events-none"
+          data-test="token-voice"
+          :data-connected="token.inVoice"
+          :transform="token.guarded ? `translate(${token.x} ${token.y + TOKEN_R + 2})` : `translate(${token.x + TOKEN_R * 0.75} ${token.y + TOKEN_R * 0.75})`"
+        >
+          <circle r="7.5" :fill="token.inVoice ? 'var(--color-voice)' : 'var(--color-wolf-fill)'" stroke="var(--print-dark)" stroke-width="1.500" />
+          <Icon :name="token.inVoice ? 'mic' : 'micOff'" class="text-white" :at="{ x: 0, y: 0, size: 10.5 }" />
+        </g>
         <!-- Badges: the viewer's vote (gold), a mark of the pack (red). -->
         <g v-if="token.myVote" class="pointer-events-none" data-test="token-my-vote">
           <circle :cx="token.x + TOKEN_R * 0.75" :cy="token.y - TOKEN_R * 0.75" r="7" fill="#f4c443" stroke="var(--print-dark)" stroke-width="2" />
