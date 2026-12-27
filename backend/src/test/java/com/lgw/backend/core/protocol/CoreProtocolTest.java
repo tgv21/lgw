@@ -287,6 +287,16 @@ class CoreProtocolTest {
     }
 
     @Test
+    void decodesTheTeleportationsAndTheNewSeats() {
+        assertThat(protocol.decode(json("""
+                {"type":"PLAYER_TELEPORTED","gameId":"g1","playerId":"p1","target":"p2","from":"well","to":"barn"}
+                """))).contains(new CoreEvent.PlayerTeleported("g1", "p1", "p2", "well", "barn"));
+        assertThat(protocol.decode(json("""
+                {"type":"PLACES_ENLARGED","gameId":"g1","extraCapacity":2}
+                """))).contains(new CoreEvent.PlacesEnlarged("g1", 2));
+    }
+
+    @Test
     void decodesTheMessagesOfTheSeersTheBodyguardWarwickAndTheIdiot() {
         assertThat(protocol.decode(json("""
                 {"type":"ROLE_SEEN","gameId":"g1","playerId":"p1","target":"p2","role":"werewolf"}

@@ -122,6 +122,21 @@ class GameServiceCouplesTest {
     }
 
     @Test
+    void theDeadAreNotToldAboutTheCouple() throws Exception {
+        GameView game = pairRomeoAndJuliet(startGame());
+        // Voted out: no corpse to wait for, they watch the whole map.
+        core.push(new CoreEvent.PlayerKilled(game.id(), "bear", null, "VOTE"));
+
+        GameView now = service.getGame(game.id());
+        assertThat(player(now, "bear").alive()).isFalse();
+        assertThat(now.visibleTo("bear").log()).isNotEmpty().noneMatch(entry -> entry.type().startsWith("COUPLE_"));
+        assertThat(now.visibleTo("spectator").log()).noneMatch(entry -> entry.type().startsWith("COUPLE_"));
+        // The lovers and the cupid still are.
+        assertThat(now.visibleTo("romeo").log()).anyMatch(entry -> GameView.LogEntry.COUPLE_FORMED.equals(entry.type()));
+        assertThat(now.visibleTo("cupid").log()).anyMatch(entry -> GameView.LogEntry.COUPLE_JOINED.equals(entry.type()));
+    }
+
+    @Test
     void theLoversWriteToEachOtherAndOnlyThemReadIt() throws Exception {
         GameView game = pairRomeoAndJuliet(startGame());
 

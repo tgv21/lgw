@@ -26,6 +26,11 @@ import java.util.Map;
  * @param createdAt            creation time
  * @param inVoice              ids of the members in the voice channels of the game; {@code null} if unknown (no
  *                             voice), and in the list of the lobbies
+ * @param teamsVisible         whether the players see how many of them each team has, even if the composition is hidden
+ * @param teams                number of players per team, by the team of the roles; {@code null} unless
+ *                             {@code teamsVisible}
+ * @param randomRoles          whether the roles are drawn when the game starts, from {@code teams}: {@code roles} is
+ *                             then {@code null} for everybody, the host included
  */
 public record LobbyView(
         String id,
@@ -41,24 +46,29 @@ public record LobbyView(
         List<String> problems,
         String gameId,
         Instant createdAt,
-        List<String> inVoice) {
+        List<String> inVoice,
+        boolean teamsVisible,
+        Map<String, Integer> teams,
+        boolean randomRoles) {
 
-    /** A lobby whose members in voice are unknown. */
+    /** A lobby whose members in voice are unknown, and whose teams are not shown. */
     public LobbyView(String id, LobbyStatus status, String hostId, String map, Map<String, Integer> roles,
                      boolean customRoles, int phaseDurationSeconds, int moveCooldownSeconds,
                      boolean compositionVisible, List<Member> members, List<String> problems, String gameId, Instant createdAt) {
         this(id, status, hostId, map, roles, customRoles, phaseDurationSeconds, moveCooldownSeconds,
-                compositionVisible, members, problems, gameId, createdAt, null);
+                compositionVisible, members, problems, gameId, createdAt, null, false, null, false);
     }
 
     LobbyView withVoice(VoicePresence voice) {
         return new LobbyView(id, status, hostId, map, roles, customRoles, phaseDurationSeconds, moveCooldownSeconds,
-                compositionVisible, members, problems, gameId, createdAt, voice.among(members.stream().map(Member::id).toList()));
+                compositionVisible, members, problems, gameId, createdAt, voice.among(members.stream().map(Member::id).toList()),
+                teamsVisible, teams, randomRoles);
     }
 
     /**
      * The lobby as a player sees it: when the composition is hidden, only the host sees the roles ({@code roles}
-     * is {@code null} for the others, members or not).
+     * is {@code null} for the others, members or not); {@code teams} still tells the size of the teams, if the host
+     * chose to show it.
      *
      * @param viewerId id of the player looking at the lobby
      */
@@ -67,7 +77,7 @@ public record LobbyView(
             return this;
         }
         return new LobbyView(id, status, hostId, map, null, customRoles, phaseDurationSeconds, moveCooldownSeconds,
-                compositionVisible, members, problems, gameId, createdAt, inVoice);
+                compositionVisible, members, problems, gameId, createdAt, inVoice, teamsVisible, teams, randomRoles);
     }
 
     /**

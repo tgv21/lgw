@@ -49,6 +49,13 @@ import java.util.Set;
  * @param secrecy              what the backend needs to hide while the game runs; never sent
  * @param inVoice ids of the players in the voice channels of the game (not in which one: it would tell who is with
  *                whom); {@code null} if unknown (no voice)
+ * @param teamsVisible         whether the players see {@code teamsInPlay} even if the composition is hidden (a setting
+ *                             of the lobby)
+ * @param teamsInPlay          number of living players of each team, by the team of their role (a couple or an infection
+ *                             does not show); {@code null} while the game runs if it is hidden
+ * @param extraCapacity        seats every place gained since the start, on top of the capacities of the map
+ * @param serverTime           when the backend sent this state: the clock of the browser may differ from the one of the
+ *                             other dates by several seconds
  */
 public record GameView(
         String id,
@@ -75,7 +82,11 @@ public record GameView(
         List<Departure> departures,
         long revision,
         @JsonIgnore Secrecy secrecy,
-        List<String> inVoice) {
+        List<String> inVoice,
+        boolean teamsVisible,
+        Map<String, Integer> teamsInPlay,
+        int extraCapacity,
+        Instant serverTime) {
 
     /** Team whose members see each other while the game runs. */
     static final String WEREWOLF = "WEREWOLF";
@@ -101,7 +112,7 @@ public record GameView(
         this(id, status, map, phase, day, phaseDurationSeconds, MoveCooldown.DEFAULT_SECONDS, phaseEndsAt, players,
                 voteResults, compositionVisible,
                 rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log, secrets, corpses,
-                List.of(), List.of(), 0, Secrecy.NONE, null);
+                List.of(), List.of(), 0, Secrecy.NONE, null, false, null, 0, null);
     }
 
     /**
@@ -194,7 +205,8 @@ public record GameView(
      *   <li>a living player who saw someone leave their place learns where they went ({@link #departures()});</li>
      *   <li>against whom a player voted today is secret, except for the voter (everybody sees who voted);</li>
      *   <li>the speed, moves left and end of the wait after the last move are secret, except for the player;</li>
-     *   <li>the roles still in play are hidden if the composition is not visible.</li>
+     *   <li>the roles still in play are hidden if the composition is not visible, and so is the size of the teams
+     *       unless {@code teamsVisible}.</li>
      * </ul>
      * Once the game is over, everything is shown.
      *
@@ -260,7 +272,8 @@ public record GameView(
                 })
                 .toList();
         List<LogEntry> heard = log.stream()
-                .filter(entry -> seesEveryPlace || entry.audience() == null || entry.audience().contains(viewerId))
+                .filter(entry -> entry.audience() == null || entry.audience().contains(viewerId)
+                        || (seesEveryPlace && !entry.personal()))
                 .map(entry -> entry.heardBy(viewerId))
                 .toList();
         List<Corpse> found = corpses.stream()
@@ -279,15 +292,18 @@ public record GameView(
                 compositionVisible, compositionVisible ? rolesInPlay : null,
                 winningTeam, winners, interruptionReason, createdBy, createdAt, heard,
                 viewerSecrets == null ? Map.of() : Map.of(viewerId, viewerSecrets), found, full, seenLeaving, revision,
-                Secrecy.NONE, inVoice);
+                Secrecy.NONE, inVoice, teamsVisible, compositionVisible || teamsVisible ? teamsInPlay : null,
+                extraCapacity, serverTime);
     }
 
-    GameView withVoice(VoicePresence voice) {
+    /** The state as sent to a browser at {@code now}, with who is in voice. */
+    GameView sent(VoicePresence voice, Instant now) {
         return new GameView(id, status, map, phase, day, phaseDurationSeconds, moveCooldownSeconds, phaseEndsAt, players,
                 voteResults,
                 compositionVisible, rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log,
                 secrets, corpses, fullPlaces, departures, revision, secrecy,
-                voice.among(players.stream().map(PlayerView::id).toList()));
+                voice.among(players.stream().map(PlayerView::id).toList()), teamsVisible, teamsInPlay, extraCapacity,
+                now);
     }
 
     /**
@@ -341,12 +357,14 @@ public record GameView(
      * @param infected    the night the werewolves infected them, {@code null} if never
      * @param pairing     the lovers they paired ({@code PAIR}: cupid), {@code null} if not yet
      * @param couple      the couple they are in (or were in, once broken), {@code null} if none
+     * @param teleports   the players they teleported ({@code TELEPORT}: trickster werewolf), oldest first; not where
+     *                    they landed
      */
     public record PlayerSecrets(List<RoleSight> seenRoles, List<Protection> protections, Loners loners,
                                 List<AbilityUse> kills, List<AbilityUse> revivals, List<MarkSense> sensedMarks,
                                 DeathAbility deathAbility, List<AbilityUse> shots, List<RoleSight> guesses,
                                 List<AbilityUse> preys, Integer infection, Integer infected, Pairing pairing,
-                                CoupleSecrets couple) {
+                                CoupleSecrets couple, List<AbilityUse> teleports) {
 
         public PlayerSecrets {
             seenRoles = seenRoles == null ? List.of() : List.copyOf(seenRoles);
@@ -357,12 +375,13 @@ public record GameView(
             shots = shots == null ? List.of() : List.copyOf(shots);
             guesses = guesses == null ? List.of() : List.copyOf(guesses);
             preys = preys == null ? List.of() : List.copyOf(preys);
+            teleports = teleports == null ? List.of() : List.copyOf(teleports);
         }
 
         /** Without the abilities of the roles added with the couples. */
         public PlayerSecrets(List<RoleSight> seenRoles, List<Protection> protections, Loners loners,
                              List<AbilityUse> kills, List<AbilityUse> revivals) {
-            this(seenRoles, protections, loners, kills, revivals, null, null, null, null, null, null, null, null, null);
+            this(seenRoles, protections, loners, kills, revivals, null, null, null, null, null, null, null, null, null, null);
         }
 
         /** Without kills nor revivals. */
@@ -532,6 +551,9 @@ public record GameView(
      *   <li>{@link #IDIOT_REVEALED}: the vote designated {@code playerId}, the village idiot ({@code role},
      *       {@code team}): they survive but lose their vote;</li>
      *   <li>{@link #PLAYER_REVIVED}: {@code playerId} is alive again, secret: told to them and to the witch only;</li>
+     *   <li>{@link #TELEPORTED}: a trickster werewolf sent {@code playerId} to {@code place}, secret: told to them
+     *       only (not by whom);</li>
+     *   <li>{@link #PLACES_ENLARGED}: every place holds one more player, {@code count} more than at the start;</li>
      *   <li>{@link #GAME_ENDED}: {@code team} won ({@code SOLO}: a solo player won alone), {@code players} the
      *       winners;</li>
      *   <li>{@link #GAME_INTERRUPTED}: the game stopped, {@code reason}.</li>
@@ -604,6 +626,27 @@ public record GameView(
         public static final String COUPLE_FORMED = "COUPLE_FORMED";
         public static final String COUPLE_JOINED = "COUPLE_JOINED";
         public static final String COUPLE_LEFT = "COUPLE_LEFT";
+        public static final String TELEPORTED = "TELEPORTED";
+        public static final String PLACES_ENLARGED = "PLACES_ENLARGED";
+
+        /** The secret entries that speak to one player about themselves: nobody else is told, not even the dead. */
+        private static final Set<String> PERSONAL = Set.of(COUPLE_FORMED, COUPLE_JOINED, COUPLE_LEFT, MARKS_SENSED,
+                DEATH_ABILITY, TELEPORTED);
+
+        /** Whether only its audience is ever told while the game runs, even among those who watch the whole map. */
+        boolean personal() {
+            return PERSONAL.contains(type);
+        }
+
+        /** {@code playerId} was teleported to {@code place}: only told to them. */
+        static LogEntry teleported(Instant at, Phase phase, int day, String playerId, String place) {
+            return told(at, TELEPORTED, phase, day, playerId, null, null, place, null, null, Set.of(playerId));
+        }
+
+        /** Every place holds {@code extraCapacity} more players than at the start. Public. */
+        static LogEntry placesEnlarged(Instant at, Phase phase, int day, int extraCapacity) {
+            return told(at, PLACES_ENLARGED, phase, day, null, null, null, null, extraCapacity, null, null);
+        }
 
         /**
          * The entry as {@code viewerId} hears it while the game runs: everybody hears the bear growl, but only its

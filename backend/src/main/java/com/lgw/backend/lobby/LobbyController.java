@@ -56,15 +56,23 @@ public class LobbyController {
      *                             omitted or {@code null}: the default one
      * @param compositionVisible   whether the players see the roles still in play during the game; omitted or
      *                             {@code null}: visible
+     * @param teamsVisible         whether they see how many players each team has, even if the composition is hidden;
+     *                             omitted or {@code null}: no
+     * @param randomTeams          players per team ({@code VILLAGER}, {@code WEREWOLF}, {@code SOLO}), to draw the roles
+     *                             at the start without telling anybody, not even the host; omitted or {@code null}: not
+     *                             drawn
      */
     public record SettingsRequest(@NotBlank String map, Map<@NotBlank String, @NotNull Integer> roles,
                                   @Min(value = GameService.MIN_PHASE_DURATION_SECONDS,
                                           message = "must be at least 60 seconds") Integer phaseDurationSeconds,
                                   Integer moveCooldownSeconds,
-                                  Boolean compositionVisible) {
+                                  Boolean compositionVisible,
+                                  Boolean teamsVisible,
+                                  Map<@NotBlank String, @NotNull Integer> randomTeams) {
 
         Lobby.Settings toSettings() {
-            return new Lobby.Settings(map, roles, phaseDurationSeconds, moveCooldownSeconds, compositionVisible);
+            return new Lobby.Settings(map, roles, phaseDurationSeconds, moveCooldownSeconds, compositionVisible,
+                    teamsVisible, randomTeams);
         }
     }
 

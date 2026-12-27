@@ -1,6 +1,7 @@
 package com.lgw.backend.game;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -27,6 +28,7 @@ import com.lgw.backend.game.GameExceptions.GameNotFoundException;
 import com.lgw.backend.game.GameExceptions.GameRejectedException;
 import com.lgw.backend.map.GameMap;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -512,7 +514,9 @@ class GameControllerTest {
         ArgumentCaptor<Supplier> snapshot = ArgumentCaptor.forClass(Supplier.class);
         verify(live).subscribe(eq("game:g1"), snapshot.capture());
         GameView seen = ((Optional<GameView>) snapshot.getValue().get()).orElseThrow();
-        assertThat(seen).isEqualTo(RUNNING.visibleTo("alice"));
+        // Sent with the time of the server, for the countdowns of the browser.
+        assertThat(seen.serverTime()).isCloseTo(Instant.now(), within(1, ChronoUnit.MINUTES));
+        assertThat(seen).usingRecursiveComparison().ignoringFields("serverTime").isEqualTo(RUNNING.visibleTo("alice"));
         assertThat(seen.players().get(1).role()).isNull(); // carol's role stays secret
     }
 

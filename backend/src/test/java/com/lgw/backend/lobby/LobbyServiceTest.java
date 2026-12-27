@@ -467,6 +467,69 @@ class LobbyServiceTest {
     }
 
     @Test
+    void theHostShowsTheTeamsOfAHiddenComposition() {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, settings("duo", roles(1, 1)));
+        lobbies.join("l1", BOB);
+
+        LobbyView lobby = lobbies.updateSettings("l1", ALICE,
+                new Lobby.Settings("duo", roles(1, 1), null, null, false, true));
+        assertThat(lobby.visibleTo("bob").roles()).isNull();
+        assertThat(lobby.visibleTo("bob").teams()).isEqualTo(Map.of("VILLAGER", 1, "WEREWOLF", 1));
+        LobbyView started = lobbies.start("l1", ALICE);
+
+        assertThat(games.getGame(started.gameId()).visibleTo("bob").teamsVisible()).isTrue();
+    }
+
+    private static Lobby.Settings drawn(Map<String, Integer> teams) {
+        return new Lobby.Settings("duo", null, null, null, true, false, teams);
+    }
+
+    @Test
+    void theRolesDrawnAtRandomAreHiddenFromTheHostToo() {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, settings("duo", null));
+        lobbies.join("l1", BOB);
+
+        LobbyView lobby = lobbies.updateSettings("l1", ALICE, drawn(Map.of("VILLAGER", 0, "WEREWOLF", 1, "SOLO", 1)));
+
+        LobbyView host = lobby.visibleTo("alice");
+        assertThat(host.problems()).isEmpty();
+        assertThat(host.randomRoles()).isTrue();
+        assertThat(host.roles()).isNull();
+        assertThat(host.compositionVisible()).isFalse();
+        assertThat(host.teams()).isEqualTo(Map.of("VILLAGER", 0, "WEREWOLF", 1, "SOLO", 1));
+
+        LobbyView started = lobbies.start("l1", ALICE);
+
+        assertThat(started.visibleTo("alice").roles()).isNull();
+        // The only werewolf and solo roles of the fake core.
+        assertThat(core.commandsOf(CoreCommand.CreateGame.class).getFirst().roles())
+                .isEqualTo(Map.of("werewolf", 1, "assassin", 1));
+        GameView game = games.getGame(started.gameId()).visibleTo("alice");
+        assertThat(game.rolesInPlay()).isNull();
+        assertThat(game.teamsInPlay()).isNotNull();
+    }
+
+    @Test
+    void theTeamsToDrawMustMatchThePlayers() {
+        loadMaps();
+        lobbies.create(ALICE, settings("duo", null));
+        lobbies.join("l1", BOB);
+
+        assertThat(lobbies.updateSettings("l1", ALICE, drawn(Map.of("VILLAGER", 2, "WEREWOLF", 1))).problems())
+                .containsExactly("the teams account for 3 players, there are 2");
+        assertThat(lobbies.updateSettings("l1", ALICE, drawn(Map.of("VILLAGER", 2))).problems())
+                .containsExactly("the roles must make at least 2 teams");
+        assertThat(lobbies.updateSettings("l1", ALICE, drawn(Map.of("VILLAGER", 1, "ALIEN", 1))).problems())
+                .contains("unknown team ALIEN");
+        assertThat(lobbies.updateSettings("l1", ALICE, drawn(Map.of("VILLAGER", 3, "WEREWOLF", -1))).problems())
+                .containsExactly("a team cannot have a negative number of players");
+    }
+
+    @Test
     void everySoloPlayerIsASideOfTheirOwn() {
         loadMaps();
         lobbies.create(ALICE, settings("duo", Map.of("assassin", 2)));

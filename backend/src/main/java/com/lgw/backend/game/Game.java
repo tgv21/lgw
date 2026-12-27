@@ -48,6 +48,12 @@ final class Game {
     private final Duration moveCooldown;
     /** Whether the players see the roles still in play while the game runs (a setting of the backend only). */
     private final boolean compositionVisible;
+    /** Whether the players see how many of them each team still has, even if the composition is hidden. */
+    private final boolean teamsVisible;
+    /** Team of each player at the start (that of their role), unlike {@link #teams}. */
+    private final Map<String, String> baseTeams;
+    /** Seats every place gained since the start, on top of its capacity on the map. */
+    private int extraCapacity;
     /** The announcements of the narrator, oldest first. */
     private final List<GameView.LogEntry> log = new ArrayList<>();
     /** Players killed because they left the game: their admin kill is sent, its answer not received yet. */
@@ -80,6 +86,8 @@ final class Game {
     private final Map<String, List<GameView.RoleSight>> guesses = new HashMap<>();
     /** Preys chosen by each white werewolf ({@code DEVOUR}), oldest first. */
     private final Map<String, List<GameView.AbilityUse>> preys = new HashMap<>();
+    /** Players teleported by each trickster werewolf ({@code TELEPORT}), oldest first. */
+    private final Map<String, List<GameView.AbilityUse>> teleports = new HashMap<>();
     /** Moves accepted for each player during the current phase. */
     private final Map<String, Integer> movesThisPhase = new HashMap<>();
     /** When the backend learnt the last accepted move of each player. */
@@ -156,11 +164,14 @@ final class Game {
      * @param start       roles, teams, starting places and phase given by the core
      * @param profiles    how each player is shown (may be {@code null} or partial: the id is shown)
      * @param compositionVisible whether the players see the roles still in play while the game runs
+     * @param teamsVisible whether they see how many players each team still has, even without the composition
      */
     Game(String id, String createdBy, Instant createdAt, GameMap map, List<String> playerOrder, Start start,
-         Map<String, PlayerProfile> profiles, boolean compositionVisible) {
+         Map<String, PlayerProfile> profiles, boolean compositionVisible, boolean teamsVisible) {
         this.id = id;
         this.compositionVisible = compositionVisible;
+        this.teamsVisible = teamsVisible;
+        this.baseTeams = new HashMap<>(start.teams());
         this.createdBy = createdBy;
         this.createdAt = createdAt;
         this.mapName = start.map();
@@ -194,6 +205,12 @@ final class Game {
             }
         });
         log.add(GameView.LogEntry.of(createdAt, GameView.LogEntry.GAME_STARTED, phase, day));
+    }
+
+    /** A game whose teams are not counted for the players when the composition is hidden. */
+    Game(String id, String createdBy, Instant createdAt, GameMap map, List<String> playerOrder, Start start,
+         Map<String, PlayerProfile> profiles, boolean compositionVisible) {
+        this(id, createdBy, createdAt, map, playerOrder, start, profiles, compositionVisible, false);
     }
 
     /**
@@ -717,15 +734,42 @@ final class Game {
             witnessDeparture(player, from, to, at);
             // The lists of Warwick are stale until the core answers again: the two places are counted again now.
             updateLoners(from, to);
-            // Whoever reaches a corpse finds it.
-            corpses.forEach((dead, place) -> {
-                if (place.equals(to) && hiddenDeaths.containsKey(dead)) {
-                    hiddenDeaths.get(dead).add(player);
-                }
-            });
+            findCorpses(player, to);
             movesThisPhase.merge(player, 1, Integer::sum);
             lastMoves.put(player, at);
         }
+    }
+
+    /** Whoever reaches a corpse finds it. */
+    private void findCorpses(String player, String to) {
+        corpses.forEach((dead, place) -> {
+            if (place.equals(to) && hiddenDeaths.containsKey(dead)) {
+                hiddenDeaths.get(dead).add(player);
+            }
+        });
+    }
+
+    /**
+     * The trickster werewolf sent {@code player} to a random place ({@code PLAYER_TELEPORTED}). It is not one of their
+     * moves, and they vanish: nobody sees where they went.
+     */
+    synchronized void teleport(String trickster, String player, String to, Instant at) {
+        if (!Boolean.TRUE.equals(alive.get(player))) {
+            return;
+        }
+        String from = positions.put(player, to);
+        // Where they were last seen going is no longer where they are.
+        departures.remove(player);
+        updateLoners(from, to);
+        findCorpses(player, to);
+        teleports.computeIfAbsent(trickster, key -> new ArrayList<>()).add(new GameView.AbilityUse(day, player));
+        log.add(GameView.LogEntry.teleported(at, phase, day, player, to));
+    }
+
+    /** Every place gained seats: {@code extraCapacity} since the start ({@code PLACES_ENLARGED}). */
+    synchronized void enlargePlaces(int extraCapacity, Instant at) {
+        this.extraCapacity = extraCapacity;
+        log.add(GameView.LogEntry.placesEnlarged(at, phase, day, extraCapacity));
     }
 
     /** The living players of {@code from} see where {@code player} goes, until {@code player} may move again. */
@@ -852,7 +896,8 @@ final class Game {
                 winners, interruptionReason, createdBy, createdAt, List.copyOf(log), secrets(),
                 corpses.entrySet().stream().map(entry -> new GameView.Corpse(entry.getKey(), entry.getValue())).toList(),
                 fullPlaces(), List.of(), revision, new GameView.Secrecy(copyOfHiddenDeaths(), fullAround(), pack,
-                        coupleSight(), List.copyOf(departures.values())), null);
+                        coupleSight(), List.copyOf(departures.values())), null, teamsVisible, teamsInPlay(),
+                extraCapacity, null);
     }
 
     /** For each member of a couple, its lovers. */
@@ -906,13 +951,13 @@ final class Game {
         return Collections.unmodifiableMap(copy);
     }
 
-    /** The places of the map holding as many living players as their capacity, in map order. */
+    /** The places of the map holding as many living players as they can for now, in map order. */
     private List<String> fullPlaces() {
         if (map == null || map.nodes() == null) {
             return List.of();
         }
         return map.nodes().stream()
-                .filter(node -> occupancy(node.name()) >= node.capacity())
+                .filter(node -> occupancy(node.name()) >= node.capacity() + extraCapacity)
                 .map(GameMap.Node::name)
                 .toList();
     }
@@ -955,15 +1000,17 @@ final class Game {
             List<GameView.AbilityUse> shot = shots.get(player);
             List<GameView.RoleSight> guessed = guesses.get(player);
             List<GameView.AbilityUse> preyed = preys.get(player);
+            List<GameView.AbilityUse> teleported = teleports.get(player);
             Integer armed = armedInfections.get(player);
             Integer infected = infections.get(player);
             GameView.Pairing pairing = pairings.get(player);
             GameView.CoupleSecrets couple = coupleSecretsOf(player);
             if (seen != null || guarded != null || spotted != null || killed != null || revived != null
                     || sensed != null || deathAbility != null || shot != null || guessed != null || preyed != null
-                    || armed != null || infected != null || pairing != null || couple != null) {
+                    || armed != null || infected != null || pairing != null || couple != null
+                    || teleported != null) {
                 result.put(player, new GameView.PlayerSecrets(seen, guarded, spotted, killed, revived, sensed,
-                        deathAbility, shot, guessed, preyed, armed, infected, pairing, couple));
+                        deathAbility, shot, guessed, preyed, armed, infected, pairing, couple, teleported));
             }
         });
         return Collections.unmodifiableMap(result);
@@ -976,6 +1023,21 @@ final class Game {
             return null;
         }
         return phase == Phase.NIGHT && nightRunners.contains(player) ? speed + 1 : speed;
+    }
+
+    /**
+     * Number of living players of each team, the teams sorted by name, by the team of their role: a couple or an
+     * infection does not show, and neither does a secret death.
+     */
+    private Map<String, Integer> teamsInPlay() {
+        Map<String, Integer> counts = new TreeMap<>();
+        roles.keySet().forEach(player -> {
+            String team = baseTeams.get(player);
+            if (team != null && (Boolean.TRUE.equals(alive.get(player)) || hiddenDeaths.containsKey(player))) {
+                counts.merge(team, 1, Integer::sum);
+            }
+        });
+        return Collections.unmodifiableMap(counts);
     }
 
     /** Number of living players of each role, the roles sorted by name (a role nobody alive has is left out). */

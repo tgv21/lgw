@@ -29,6 +29,8 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreEvent.RoleSeen.class, name = "ROLE_SEEN"),
         @JsonSubTypes.Type(value = CoreEvent.RoleAnnounced.class, name = "ROLE_ANNOUNCED"),
         @JsonSubTypes.Type(value = CoreEvent.PlayerProtected.class, name = "PLAYER_PROTECTED"),
+        @JsonSubTypes.Type(value = CoreEvent.PlayerTeleported.class, name = "PLAYER_TELEPORTED"),
+        @JsonSubTypes.Type(value = CoreEvent.PlacesEnlarged.class, name = "PLACES_ENLARGED"),
         @JsonSubTypes.Type(value = CoreEvent.IdiotRevealed.class, name = "IDIOT_REVEALED"),
         @JsonSubTypes.Type(value = CoreEvent.LonersSpotted.class, name = "LONERS_SPOTTED"),
         @JsonSubTypes.Type(value = CoreEvent.CorpseAppeared.class, name = "CORPSE_APPEARED"),
@@ -276,6 +278,27 @@ public sealed interface CoreEvent {
      * @param target   the protected player (the bodyguard may protect themselves)
      */
     record PlayerProtected(String gameId, String playerId, String target) implements CoreEvent {
+    }
+
+    /**
+     * {@code PLAYER_TELEPORTED}: the referee accepted a {@code TELEPORT} (trickster werewolf): the target now stands
+     * on a random place. Private to the target, who is not told who did it.
+     *
+     * @param playerId the trickster werewolf
+     * @param target   the teleported player
+     * @param from     the place they left
+     * @param to       the place they are now on
+     */
+    record PlayerTeleported(String gameId, String playerId, String target, String from, String to)
+            implements CoreEvent {
+    }
+
+    /**
+     * {@code PLACES_ENLARGED}: every place of the map holds one more player from now on (every two days). Public.
+     *
+     * @param extraCapacity how many seats every place gained since the start of the game
+     */
+    record PlacesEnlarged(String gameId, int extraCapacity) implements CoreEvent {
     }
 
     /**
