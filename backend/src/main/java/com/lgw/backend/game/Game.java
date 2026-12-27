@@ -106,8 +106,13 @@ final class Game {
     private final Set<String> revealed = new HashSet<>();
     /** Abilities each player lost during the game (the revealed idiot loses {@code VOTE}). */
     private final Map<String, List<String>> lostAbilities = new HashMap<>();
-    /** Place of each corpse not reported yet (of a secret death), in the order they appeared. */
-    private final Map<String, String> corpses = new LinkedHashMap<>();
+    /**
+     * How long a corpse cannot be reported after it appeared: the witch has that time to bring the player back. The same
+     * in every game, with or without a witch, not to tell whether there is one.
+     */
+    static final Duration REPORT_DELAY = Duration.ofSeconds(10);
+    /** Each corpse not reported yet (of a secret death), by dead player, in the order they appeared. */
+    private final Map<String, GameView.Corpse> corpses = new LinkedHashMap<>();
     /**
      * The dead players whose death was not announced yet, and who knows it: the victim, the assassin or the pack, and
      * the players who saw the corpse.
@@ -408,7 +413,7 @@ final class Game {
             if (!ASSASSIN.equals(cause) && place != null) {
                 // The corpse is there from now on (CORPSE_APPEARED follows): the dead player must not watch the whole
                 // map in between.
-                addCorpse(player, place);
+                addCorpse(player, place, at);
             }
         } else {
             // The other deaths are announced at once, with the role of the dead player.
@@ -461,8 +466,9 @@ final class Game {
      * {@code reporter} reports the corpse of {@code dead}, which lies on their place: the death is announced to
      * everybody, with the role, and the corpse is taken away (it can no longer be brought back to life).
      *
-     * @throws GameExceptions.EventRejectedException if the game is over, the reporter is dead, or there is no corpse of
-     *                                               {@code dead} on their place
+     * @throws GameExceptions.EventRejectedException if the game is over, the reporter is dead, there is no corpse of
+     *                                               {@code dead} on their place, or it appeared less than
+     *                                               {@link #REPORT_DELAY} ago
      */
     synchronized void report(String reporter, String dead, Instant at) {
         if (status != GameStatus.RUNNING) {
@@ -471,9 +477,12 @@ final class Game {
         if (!Boolean.TRUE.equals(alive.get(reporter))) {
             throw new GameExceptions.EventRejectedException("dead players cannot report a corpse");
         }
-        String place = corpses.get(dead);
-        if (place == null || !place.equals(positions.get(reporter))) {
+        GameView.Corpse corpse = corpses.get(dead);
+        if (corpse == null || !corpse.place().equals(positions.get(reporter))) {
             throw new GameExceptions.EventRejectedException("no corpse of this player on your place");
+        }
+        if (at.isBefore(corpse.reportableAt())) {
+            throw new GameExceptions.EventRejectedException("this corpse cannot be reported yet");
         }
         corpses.remove(dead);
         hiddenDeaths.remove(dead);
@@ -551,16 +560,19 @@ final class Game {
 
     /**
      * A dead player left a corpse on {@code place} ({@code CORPSE_APPEARED}). Kept only for a secret death (an
-     * announced one has nothing to report); the players of the place find it at once.
+     * announced one has nothing to report); the players of the place find it at once. A corpse already known keeps the
+     * time it appeared.
      */
-    synchronized void addCorpse(String player, String place) {
+    synchronized void addCorpse(String player, String place, Instant at) {
         Set<String> knowers = hiddenDeaths.get(player);
         if (Boolean.TRUE.equals(alive.get(player)) || knowers == null || place == null) {
             return;
         }
-        corpses.put(player, place);
-        positions.forEach((other, at) -> {
-            if (place.equals(at)) {
+        GameView.Corpse known = corpses.get(player);
+        corpses.put(player, new GameView.Corpse(player, place,
+                known == null ? at.plus(REPORT_DELAY) : known.reportableAt()));
+        positions.forEach((other, position) -> {
+            if (place.equals(position)) {
                 knowers.add(other);
             }
         });
@@ -798,8 +810,8 @@ final class Game {
 
     /** Whoever reaches a corpse finds it. */
     private void findCorpses(String player, String to) {
-        corpses.forEach((dead, place) -> {
-            if (place.equals(to) && hiddenDeaths.containsKey(dead)) {
+        corpses.forEach((dead, corpse) -> {
+            if (corpse.place().equals(to) && hiddenDeaths.containsKey(dead)) {
                 hiddenDeaths.get(dead).add(player);
             }
         });
@@ -953,7 +965,7 @@ final class Game {
                 phaseDuration == null ? 0 : phaseDuration.toSeconds(), moveCooldown.toSeconds(), phaseEndsAt,
                 List.copyOf(players), List.copyOf(voteResults), compositionVisible, rolesInPlay(), winningTeam,
                 winners, interruptionReason, createdBy, createdAt, List.copyOf(log), secrets(),
-                corpses.entrySet().stream().map(entry -> new GameView.Corpse(entry.getKey(), entry.getValue())).toList(),
+                List.copyOf(corpses.values()),
                 fullPlaces(), List.of(), revision, new GameView.Secrecy(copyOfHiddenDeaths(), fullAround(), pack,
                         coupleSight(), List.copyOf(departures.values()), Set.copyOf(skipVoters)), null, teamsVisible, teamsInPlay(),
                 extraCapacity, null, status == GameStatus.RUNNING ? new GameView.PhaseSkip(false) : null,

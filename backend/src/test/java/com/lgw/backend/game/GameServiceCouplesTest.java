@@ -10,10 +10,9 @@ import com.lgw.backend.game.GameExceptions.EventRejectedException;
 import com.lgw.backend.game.GameExceptions.NotAllowedException;
 import com.lgw.backend.map.MapService;
 import com.lgw.backend.testsupport.FakeCore;
-import java.time.Clock;
+import com.lgw.backend.testsupport.MutableClock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,7 +40,7 @@ class GameServiceCouplesTest {
 
     private final FakeCore core = new FakeCore();
     private final AtomicInteger ids = new AtomicInteger();
-    private final Clock clock = Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC);
+    private final MutableClock clock = new MutableClock(Instant.parse("2026-12-20T12:00:00Z"));
     private final MapService maps = new MapService(core, Duration.ofMillis(500));
     private final GameService service = new GameService(core, maps, Duration.ofMillis(500), clock,
             () -> "g" + ids.incrementAndGet());
@@ -192,7 +191,8 @@ class GameServiceCouplesTest {
         // No place, no role, no secret death of the others: only their own corpse.
         assertThat(romeo.players()).filteredOn(p -> !p.id().equals("romeo")).allMatch(p -> p.position() == null);
         assertThat(player(romeo, "wolf").role()).isNull();
-        assertThat(romeo.corpses()).containsExactly(new GameView.Corpse("romeo", "square"));
+        assertThat(romeo.corpses()).containsExactly(new GameView.Corpse("romeo", "square",
+                clock.instant().plus(Game.REPORT_DELAY)));
         assertThat(romeo.fullPlaces()).isEmpty();
 
         core.push(new CoreEvent.CorpseRemoved(game.id(), "romeo", "square"));
@@ -209,7 +209,8 @@ class GameServiceCouplesTest {
 
         GameView romeo = service.getGame(game.id()).visibleTo("romeo");
         assertThat(player(romeo, "wolf").position()).isNull();
-        assertThat(romeo.corpses()).containsExactly(new GameView.Corpse("romeo", "square"));
+        assertThat(romeo.corpses()).containsExactly(new GameView.Corpse("romeo", "square",
+                clock.instant().plus(Game.REPORT_DELAY)));
     }
 
     // --- Hunter ---
@@ -362,6 +363,7 @@ class GameServiceCouplesTest {
         core.push(new CoreEvent.PhaseChanged(game.id(), "DAY", 2),
                 new CoreEvent.PlayerMoved(game.id(), "kira", "mill", "square"));
 
+        clock.advance(Game.REPORT_DELAY);
         GameView reported = service.reportCorpse(game.id(), "kira", "romeo");
 
         assertThat(reported.visibleTo("wolf").log()).anyMatch(entry -> "romeo".equals(entry.playerId())

@@ -453,8 +453,8 @@ public class GameService implements CoreEventListener {
      * @return the game with the announcement
      * @throws GameNotFoundException  if the game is unknown
      * @throws NotAllowedException    if the reporter is not a player of the game
-     * @throws EventRejectedException if the game is over, the reporter is dead, or no corpse of {@code dead} lies on
-     *                                their place
+     * @throws EventRejectedException if the game is over, the reporter is dead, no corpse of {@code dead} lies on
+     *                                their place, or it appeared too recently ({@link Game#REPORT_DELAY})
      */
     public GameView reportCorpse(String gameId, String reporterId, String dead) {
         Game game = find(gameId);
@@ -969,7 +969,7 @@ public class GameService implements CoreEventListener {
             log.warn("Corpse in unknown game {}", event.gameId());
             return;
         }
-        game.addCorpse(event.playerId(), event.place());
+        game.addCorpse(event.playerId(), event.place(), clock.instant());
         changed(event.gameId());
         log.info("Game {}: corpse of {} on {}", event.gameId(), event.playerId(), event.place());
     }

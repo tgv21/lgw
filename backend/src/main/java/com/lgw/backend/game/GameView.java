@@ -345,10 +345,11 @@ public record GameView(
     /**
      * A corpse lying on the map, not reported yet: only seen by the players of its place.
      *
-     * @param playerId the dead player
-     * @param place    where they died
+     * @param playerId     the dead player
+     * @param place        where they died
+     * @param reportableAt from when it may be reported; the witch may bring the player back before that
      */
-    public record Corpse(String playerId, String place) {
+    public record Corpse(String playerId, String place, Instant reportableAt) {
     }
 
     /**
