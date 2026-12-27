@@ -64,6 +64,7 @@ import {
   lonelyPlaces,
   protectionOf,
   recentDepartures,
+  reportCountdown,
   seesPlace,
   type MoveCheck,
 } from '../lib/game'
@@ -144,8 +145,10 @@ interface CorpseMark {
   y: number
   /** Whether the viewer (the witch) can bring the player back to life now. */
   resurrectable: boolean
-  /** Whether the viewer can report it now (alive, on its place). */
+  /** Whether the viewer can report it (alive, on its place), once `reportIn` is over. */
   reportable: boolean
+  /** The time left before it may be reported, `null` once it may. */
+  reportIn: string | null
 }
 
 /** A player who left the viewer's place, drawn where they went. */
@@ -383,6 +386,7 @@ const corpseMarks = computed<CorpseMark[]>(() =>
         y: place.y + place.r * Math.sin(angle),
         resurrectable: canResurrect(props.game, props.meId, player, props.roles),
         reportable: canReport(props.game, props.meId, corpse),
+        reportIn: reportCountdown(corpse, props.now),
       }
     }),
   ),
@@ -396,7 +400,7 @@ const openCorpse = computed(() => corpseMarks.value.find((c) => c.playerId === o
 const corpseCard = ref<HTMLElement | null>(null)
 
 /** Whether the viewer can do something with the corpse now. */
-const usable = (corpse: CorpseMark) => corpse.reportable || corpse.resurrectable
+const usable = (corpse: CorpseMark) => (corpse.reportable && !corpse.reportIn) || corpse.resurrectable
 
 function openCorpseMenu(corpse: CorpseMark) {
   clearTimeout(corpseHideTimer)
@@ -909,15 +913,15 @@ function onPlaceClick(place: Place) {
     >
       <p class="whitespace-nowrap font-bold text-ink"><Icon name="skull" /> Corps de {{ openCorpse.name }}</p>
       <p class="mt-0.5 whitespace-nowrap text-xs text-ink-soft">Personne n'a encore signalé sa mort.</p>
-      <div v-if="usable(openCorpse)" class="mt-2 flex gap-2">
+      <div v-if="openCorpse.reportable || openCorpse.resurrectable" class="mt-2 flex gap-2">
         <button
           v-if="openCorpse.reportable"
           class="btn-ghost whitespace-nowrap px-3 py-1 text-xs"
-          :disabled="busy"
+          :disabled="busy || openCorpse.reportIn !== null"
           data-test="corpse-report"
           @click.stop="onCorpseAction('report', openCorpse)"
         >
-          <Icon name="bell" /> Signaler
+          <Icon name="bell" /> Signaler<span v-if="openCorpse.reportIn" class="tabular-nums"> dans {{ openCorpse.reportIn }}</span>
         </button>
         <button
           v-if="openCorpse.resurrectable"

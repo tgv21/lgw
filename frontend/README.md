@@ -75,7 +75,7 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    your own vote. At dusk the result is announced in the log (the eliminated player, or nobody on a tie the mayor did not break), and the eliminated player is shown "éliminé par
    le village". On day 1, the vote elects the **mayor** instead ("Élire maire"), shown by a medal in the list and on the map.
    `MayorChoice`, above the map, lets them choose who is eliminated on a tie (the others see who is tied), and, once
-   dead and their corpse gone, name the next mayor (click twice to confirm) within 30 s, or one is drawn at random. The other roles act from the role panel (a player to choose), the player list, or the card of a
+   dead and their corpse gone, name the next mayor (click twice to confirm; also "Nommer maire" in the player list) within 30 s, or one is drawn at random. The other roles act from the role panel (a player to choose), the player list, or the card of a
    player on the map:
    - **Voyante** / **Voyante bavarde**: by day (day 1 included), once per day, "Sonder" on a living player of their place
      shows their role (toast, "Sonder" block, and their role in the list from then on). The role seen by
@@ -140,7 +140,8 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    list, and the "Corps sur ton lieu" panel. Hovering the skull opens its menu, like the card of a player (a click
    locks it). Anyone there may "Signaler" it (corpse menu on the map, the panel
    or the list; two clicks outside the map): the death is announced to everybody, with the role, and the corpse
-   is taken away. A corpse takes no room on its place.
+   is taken away. Not during the first 10 s, when the button shows a countdown ("Signaler dans 0:07"): the witch may
+   already bring the player back. A corpse takes no room on its place.
 
    **Full places**: a place next to the player's that is full shows "plein" with a red border (the backend tells
    it without saying who is there); the player cannot go there.

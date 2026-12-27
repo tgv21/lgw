@@ -504,7 +504,7 @@ async function nameSuccessor(target: string) {
               <RolesInPlay :game="game" :roles="roles" />
               <div>
                 <h2 class="heading">Joueurs</h2>
-                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" :now="now" @shoot="shoot" @devour="devour" @mark="mark" @vote="vote" @see="see" @protect="protect" @teleport="teleport" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
+                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" :now="now" @shoot="shoot" @devour="devour" @mark="mark" @vote="vote" @see="see" @protect="protect" @teleport="teleport" @assassinate="assassinate" @resurrect="resurrect" @report="report" @successor="nameSuccessor" />
               </div>
             </div>
             <CoupleChat v-else-if="currentTab === 'couple'" :game="game" :me-id="meId" :busy="busy" @send="sendCoupleMessage" />

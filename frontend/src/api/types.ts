@@ -278,6 +278,8 @@ export interface Departure {
 export interface Corpse {
   playerId: string
   place: string
+  /** From when it may be reported (ISO date); the witch may bring the player back before that. */
+  reportableAt?: string
 }
 
 /**

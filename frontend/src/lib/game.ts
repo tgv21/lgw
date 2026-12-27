@@ -30,6 +30,13 @@ export function isMayor(game: Game | null | undefined, playerId: string | null |
   return Boolean(playerId) && game?.mayor?.playerId === playerId
 }
 
+/** Whether the viewer, the dead mayor, can name `player` their successor now: a living player, while the time lasts. */
+export function canNameSuccessor(game: Game | null | undefined, viewerId: string | null | undefined, player: Player): boolean {
+  return Boolean(
+    game?.status === 'RUNNING' && isMayor(game, viewerId) && game.mayor?.successionEndsAt && player.alive && player.id !== viewerId,
+  )
+}
+
 /** What the button to vote for or against a player says. */
 export function voteLabel(game: Game | null | undefined, voterId: string | null | undefined): string {
   if (isElection(game)) return findPlayer(game, voterId)?.votedFor ? 'Élire plutôt' : 'Élire maire'
@@ -434,10 +441,19 @@ export function isNewer(current: Game | null | undefined, next: Game): boolean {
   return (next.revision ?? 0) >= (current.revision ?? 0)
 }
 
-/** Whether `playerId` can report `corpse` now: alive in a running game, on the place of the corpse. */
+/**
+ * Whether `playerId` can report `corpse`: alive in a running game, on the place of the corpse. They may still have to
+ * wait, see `reportCountdown`.
+ */
 export function canReport(game: Game | null | undefined, playerId: string | null | undefined, corpse: Corpse | null | undefined): boolean {
   const me = findPlayer(game, playerId)
   return Boolean(game?.status === 'RUNNING' && me?.alive && corpse && me.position && corpse.place === me.position)
+}
+
+/** The time left before `corpse` may be reported ("0:07"), `null` once it may. */
+export function reportCountdown(corpse: Corpse | null | undefined, now: number): string | null {
+  const left = phaseLeftMs(corpse?.reportableAt, now)
+  return left > 0 ? formatCountdown(left) : null
 }
 
 /** The corpses lying on `place`. */
