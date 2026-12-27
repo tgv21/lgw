@@ -12,6 +12,7 @@ lgw:
       # Village
       villager: 1
       idiot: 2
+      little_girl: 3
       bear_tamer: 4
       bodyguard: 4
       hunter: 4

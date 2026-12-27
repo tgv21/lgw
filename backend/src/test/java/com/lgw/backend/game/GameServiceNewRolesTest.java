@@ -179,6 +179,35 @@ class GameServiceNewRolesTest {
     }
 
     @Test
+    void thePlayersAreCountedForTheLittleGirlOnTheirOwnAtNight() throws Exception {
+        core.script = command -> switch (command) {
+            case CoreCommand.CreateGame create -> List.of(new CoreEvent.GameCreated(create.gameId(), MAP,
+                    Map.of("sam", "little_girl", "vic", "villager"), Map.of("sam", "VILLAGER", "vic", "VILLAGER"),
+                    Map.of("sam", "square", "vic", "well"), "DAY", 1, 60));
+            case CoreCommand.UseAbility use when "COUNT_PLAYERS".equals(use.ability()) ->
+                    List.of(new CoreEvent.PlayersCounted(use.gameId(), use.playerId(), Map.of("square", 1, "well", 1)));
+            default -> List.of();
+        };
+        GameView game = service.createGame(MAP, List.of("sam", "vic"), Map.of("little_girl", 1, "villager", 1), 60, null);
+
+        core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1));
+        long deadline = System.nanoTime() + 2_000_000_000L;
+        while (service.getGame(game.id()).secrets().isEmpty() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+
+        GameView night = service.getGame(game.id());
+        assertThat(night.visibleTo("sam").secrets().get("sam").headcount().counts())
+                .isEqualTo(Map.of("square", 1, "well", 1));
+        assertThat(night.visibleTo("vic").secrets()).isEmpty();
+        assertThat(core.commands).filteredOn(command -> command instanceof CoreCommand.UseAbility)
+                .containsOnly(new CoreCommand.UseAbility("g1", "sam", "COUNT_PLAYERS", null));
+
+        core.push(new CoreEvent.PhaseChanged(game.id(), "DAY", 2));
+        assertThat(service.getGame(game.id()).secrets()).isEmpty();
+    }
+
+    @Test
     void nothingIsAskedByDayNorForADeadWarwick() throws Exception {
         GameView game = startGame();
 

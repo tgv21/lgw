@@ -55,6 +55,29 @@ class GameLonersAndFullPlacesTest {
     }
 
     @Test
+    void theHeadcountOfTheLittleGirlFollowsTheMovesAndDeathsOfTheNight() {
+        Game game = game(Map.of("wick", "barn", "vic", "barn", "val", "well", "vera", "chapel"));
+        game.countPlayers("val", Map.of("well", 1, "barn", 2, "orchard", 0, "chapel", 1), AT);
+
+        game.move("vic", "orchard", AT);
+        game.kill("vera", null, "ADMIN", AT);
+
+        GameView view = game.view();
+        assertThat(view.visibleTo("val").secrets().get("val").headcount().counts())
+                .isEqualTo(Map.of("well", 1, "barn", 1, "orchard", 1, "chapel", 0));
+        assertThat(view.visibleTo("wick").secrets()).isEmpty();
+
+        // Once dead, or by day, she counts nobody.
+        game.kill("val", null, "ADMIN", AT);
+        game.countPlayers("val", Map.of("well", 0), AT);
+        assertThat(game.view().secrets()).isEmpty();
+        game.countPlayers("vic", Map.of("well", 0), AT);
+        game.changePhase(Phase.DAY, 2, AT);
+        game.countPlayers("vic", Map.of("well", 0), AT);
+        assertThat(game.view().secrets()).isEmpty();
+    }
+
+    @Test
     void aLivingPlayerOnlyLearnsWhichPlacesNextToTheirsAreFull() {
         Game game = game(Map.of("wick", "barn", "vic", "barn", "val", "chapel", "vera", "chapel"));
 

@@ -53,7 +53,7 @@ import org.slf4j.LoggerFactory;
  *   <li>an event waits for its outcome ({@code PLAYER_KILLED} of its target with cause {@code ADMIN} for an admin
  *       kill, {@code PLAYER_MARKED} of its player for a mark, {@code VOTE_CAST} of its player for a vote,
  *       {@code ROLE_SEEN} for {@code SEE}, {@code PLAYER_PROTECTED} for {@code PROTECT}, {@code LONERS_SPOTTED} for
- *       {@code SPOT_LONERS}, {@code PLAYER_KILLED} with cause {@code ASSASSIN} of its killer for {@code ASSASSINATE},
+ *       {@code SPOT_LONERS}, {@code PLAYERS_COUNTED} for {@code COUNT_PLAYERS}, {@code PLAYER_KILLED} with cause {@code ASSASSIN} of its killer for {@code ASSASSINATE},
  *       {@code PLAYER_REVIVED} of its witch for {@code RESURRECT}, {@code PLAYER_MOVED} of its player), or the next {@code EVENT_REJECTED} of its type in
  *       its game: the core
  *       answers the events of a game in the order it received them;</li>
@@ -66,7 +66,8 @@ import org.slf4j.LoggerFactory;
  * {@code CORE_SHUTDOWN}) update the games as they come.
  *
  * <p>At night, after each move, death and at nightfall, the backend asks the core again where a single player
- * stands ({@code SPOT_LONERS}) for each living Warwick, so their list follows the night on its own.
+ * stands ({@code SPOT_LONERS}) for each living Warwick, and how many players stand on each place
+ * ({@code COUNT_PLAYERS}) for each living little girl, so what they know follows the night on its own.
  *
  * <p>Every change of a game (creation, move, mark, kill, phase, end, interruption) is announced to the change
  * listeners ({@link #addChangeListener}), e.g. to push it to the players.
@@ -119,6 +120,13 @@ public class GameService implements CoreEventListener {
     static final String PROTECT = "PROTECT";
     /** The ability of Warwick, whose acceptance is answered by {@code LONERS_SPOTTED}. */
     static final String SPOT_LONERS = "SPOT_LONERS";
+    /** The ability of the little girl, whose acceptance is answered by {@code PLAYERS_COUNTED}. */
+    static final String COUNT_PLAYERS = "COUNT_PLAYERS";
+    /**
+     * The abilities the backend uses by itself during the night, for the players whose role has them, with the role
+     * known to have each one when the stored roles do not tell.
+     */
+    private static final Map<String, String> NIGHT_SENSES = Map.of(SPOT_LONERS, "warwick", COUNT_PLAYERS, "little_girl");
     /** The ability of the assassin, whose acceptance is answered by {@code PLAYER_KILLED} with cause {@code ASSASSIN}. */
     static final String ASSASSINATE = "ASSASSINATE";
     /** The ability of the witch, whose acceptance is answered by {@code PLAYER_REVIVED}. */
@@ -569,30 +577,32 @@ public class GameService implements CoreEventListener {
     }
 
     /**
-     * At night, asks the core again where a single player stands ({@code SPOT_LONERS}) for every living player whose
-     * role has it (Warwick), so that their list follows the moves and deaths of the night without them asking. Sent
-     * on its own thread: never from the thread reading the core's messages.
+     * At night, uses the {@link #NIGHT_SENSES} again for every living player whose role has one (Warwick, the little
+     * girl), so that what they know follows the moves and deaths of the night without them asking. Sent on its own
+     * thread: never from the thread reading the core's messages.
      */
-    private void refreshLoners(String gameId) {
+    private void refreshNightSenses(String gameId) {
         Game game = games.get(gameId);
         if (game == null || game.status() != GameStatus.RUNNING || game.phase() != Phase.NIGHT) {
             return;
         }
-        List<String> spotters = game.livingRoles().entrySet().stream()
-                .filter(entry -> spotsLoners(entry.getValue()))
-                .map(Map.Entry::getKey)
+        List<CoreCommand.UseAbility> uses = game.livingRoles().entrySet().stream()
+                .flatMap(entry -> NIGHT_SENSES.keySet().stream()
+                        .filter(ability -> hasNightSense(entry.getValue(), ability))
+                        .map(ability -> new CoreCommand.UseAbility(gameId, entry.getKey(), ability, null)))
                 .toList();
-        if (spotters.isEmpty()) {
+        if (uses.isEmpty()) {
             return;
         }
-        Thread.ofVirtual().name("loners-" + gameId).start(() -> spotters.forEach(player ->
-                sendUnattended(gameId, new PendingEvent(CoreEvent.USE_ABILITY, player, SPOT_LONERS, null,
-                        new CompletableFuture<>(), true), new CoreCommand.UseAbility(gameId, player, SPOT_LONERS, null))));
+        Thread.ofVirtual().name("night-senses-" + gameId).start(() -> uses.forEach(use ->
+                sendUnattended(gameId, new PendingEvent(CoreEvent.USE_ABILITY, use.playerId(), use.ability(), null,
+                        new CompletableFuture<>(), true), use)));
     }
 
-    /** Whether the role has {@code SPOT_LONERS}, as far as the stored roles tell ({@code warwick} without them). */
-    private boolean spotsLoners(String role) {
-        return role != null && roles.apply(role).map(found -> found.has(SPOT_LONERS)).orElse("warwick".equals(role));
+    /** Whether the role has one of the {@link #NIGHT_SENSES}, as far as the stored roles tell. */
+    private boolean hasNightSense(String role, String ability) {
+        return role != null && roles.apply(role).map(found -> found.has(ability))
+                .orElse(NIGHT_SENSES.get(ability).equals(role));
     }
 
     /**
@@ -661,6 +671,7 @@ public class GameService implements CoreEventListener {
             case CoreEvent.PlacesEnlarged enlarged -> onPlacesEnlarged(enlarged);
             case CoreEvent.IdiotRevealed revealed -> onIdiotRevealed(revealed);
             case CoreEvent.LonersSpotted spotted -> onLonersSpotted(spotted);
+            case CoreEvent.PlayersCounted counted -> onPlayersCounted(counted);
             case CoreEvent.CorpseAppeared corpse -> onCorpseAppeared(corpse);
             case CoreEvent.CorpseRemoved corpse -> onCorpseRemoved(corpse);
             case CoreEvent.PlayerRevived revived -> onPlayerRevived(revived);
@@ -755,7 +766,7 @@ public class GameService implements CoreEventListener {
         }
         game.kill(event.playerId(), event.killerId(), event.cause(), Boolean.TRUE.equals(event.infected()), clock.instant());
         changed(event.gameId());
-        refreshLoners(event.gameId());
+        refreshNightSenses(event.gameId());
         if (event.byVote()) {
             // The end of the day eliminates them: no event waits for it.
             log.info("Game {}: player {} eliminated by the vote", event.gameId(), event.playerId());
@@ -963,6 +974,18 @@ public class GameService implements CoreEventListener {
         completeAbility(event.gameId(), game, event.playerId(), SPOT_LONERS);
     }
 
+    private void onPlayersCounted(CoreEvent.PlayersCounted event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Players counted in unknown game {}", event.gameId());
+            return;
+        }
+        game.countPlayers(event.playerId(), event.counts(), clock.instant());
+        changed(event.gameId());
+        log.info("Game {}: {} counted the players: {}", event.gameId(), event.playerId(), event.counts());
+        completeAbility(event.gameId(), game, event.playerId(), COUNT_PLAYERS);
+    }
+
     private void onCorpseAppeared(CoreEvent.CorpseAppeared event) {
         Game game = games.get(event.gameId());
         if (game == null) {
@@ -993,7 +1016,7 @@ public class GameService implements CoreEventListener {
         }
         game.revive(event.reviverId(), event.playerId(), event.place(), clock.instant());
         changed(event.gameId());
-        refreshLoners(event.gameId());
+        refreshNightSenses(event.gameId());
         log.info("Game {}: {} brought {} back to life on {}", event.gameId(), event.reviverId(), event.playerId(),
                 event.place());
         if (event.reviverId() != null) {
@@ -1135,7 +1158,7 @@ public class GameService implements CoreEventListener {
         }
         game.teleport(event.playerId(), event.target(), event.to(), clock.instant());
         changed(event.gameId());
-        refreshLoners(event.gameId());
+        refreshNightSenses(event.gameId());
         log.info("Game {}: {} teleported {} from {} to {}", event.gameId(), event.playerId(), event.target(),
                 event.from(), event.to());
         completeAbility(event.gameId(), game, event.playerId(), TELEPORT);
@@ -1165,7 +1188,7 @@ public class GameService implements CoreEventListener {
         }
         game.changePhase(phase, event.day(), clock.instant());
         changed(event.gameId());
-        refreshLoners(event.gameId());
+        refreshNightSenses(event.gameId());
         log.info("Game {}: {} {}", event.gameId(), phase, event.day());
     }
 
@@ -1177,7 +1200,7 @@ public class GameService implements CoreEventListener {
         }
         game.move(event.playerId(), event.to(), clock.instant());
         changed(event.gameId());
-        refreshLoners(event.gameId());
+        refreshNightSenses(event.gameId());
         log.info("Game {}: player {} moved from {} to {}", event.gameId(), event.playerId(), event.from(), event.to());
         completeEvent(event.gameId(), game, pending ->
                 pending.type().equals(CoreEvent.MOVE_PLAYER) && pending.player().equals(event.playerId()));

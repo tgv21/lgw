@@ -313,6 +313,9 @@ class CoreProtocolTest {
         assertThat(protocol.decode(json("""
                 {"type":"LONERS_SPOTTED","gameId":"g1","playerId":"p5","places":["mill","well"]}
                 """))).contains(new CoreEvent.LonersSpotted("g1", "p5", List.of("mill", "well")));
+        assertThat(protocol.decode(json("""
+                {"type":"PLAYERS_COUNTED","gameId":"g1","playerId":"p6","counts":{"mill":2,"well":0}}
+                """))).contains(new CoreEvent.PlayersCounted("g1", "p6", Map.of("mill", 2, "well", 0)));
     }
 
     @Test

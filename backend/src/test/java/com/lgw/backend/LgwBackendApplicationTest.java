@@ -28,7 +28,7 @@ class LgwBackendApplicationTest {
     /** The packaged composition.yml: the underscores of the names are kept, and every role of the core has a weight. */
     @Test
     void theWeightsOfTheRolesAreRead() {
-        assertThat(composition.weights()).containsOnlyKeys("villager", "idiot", "cupid", "bear_tamer", "bodyguard",
+        assertThat(composition.weights()).containsOnlyKeys("villager", "idiot", "little_girl", "cupid", "bear_tamer", "bodyguard",
                 "hunter", "witch", "chatty_seer", "seer", "werewolf", "trickster_werewolf", "warwick", "infect_father",
                 "assassin", "kira", "white_werewolf");
         assertThat(composition.weights()).containsEntry("chatty_seer", BigDecimal.valueOf(5))
