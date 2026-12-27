@@ -28,6 +28,8 @@ import {
   canShoot,
   corpseOf,
   corpsesOn,
+  DEFAULT_MOVE_COOLDOWN_SECONDS,
+  describeDuration,
   DEVOUR,
   findPlayer,
   formatCountdown,
@@ -177,7 +179,7 @@ const description = computed(() => {
 
 /**
  * "Tu te déplaces 2 fois par jour et 3 fois par nuit, avec 20 s d'attente entre deux déplacements.", from the
- * speed of the player (the one of the current phase) and whether their role is faster at night; `null` if unknown.
+ * settings of the game, the speed of the player (the one of the current phase) and whether their role is faster at night; `null` if unknown.
  */
 const speedText = computed(() => {
   const speed = me.value?.speed
@@ -186,7 +188,8 @@ const speedText = computed(() => {
   const byDay = night.value ? speed - nightBonus : speed
   const byNight = byDay + nightBonus
   const perPhase = byDay === byNight ? `${byDay} fois par jour et par nuit` : `${byDay} fois par jour et ${byNight} fois par nuit`
-  return `Tu te déplaces ${perPhase}, avec 20 s d'attente entre deux déplacements.`
+  const wait = describeDuration(props.game.moveCooldownSeconds ?? DEFAULT_MOVE_COOLDOWN_SECONDS)
+  return `Tu te déplaces ${perPhase}, avec ${wait} d'attente entre deux déplacements.`
 })
 
 // --- Marks of the pack ---

@@ -58,7 +58,8 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    action ("Protéger, jour 2") and only what is needed to use it (whom to choose, what is still possible, what
    was done). The flair of Warwick (on the map), the vote (in the log) and your place (on the map) are not there.
    Where the viewer knows a player's side but not the exact role, the list and the map show the side.
-   Click a place in dotted lines (linked to yours) to go there, then wait 20 s before the next move. A player
+   Click a place in dotted lines (linked to yours) to go there, then wait before the next move (`moveCooldownSeconds` of the game, chosen
+   by the host in the lobby, from 1 s to the length of a phase; 20 s by default). A player
    moves at most `speed` times per day and per night (2, Warwick and the assassin 3; one more at night for the werewolves): the role panel tells it, and
    the line above the map counts the moves left this phase (`movesLeft`) and the wait (`nextMoveAt`). At
    night, a living werewolf marks players on the same place ("Marquer" in the player list, click twice to
@@ -139,7 +140,7 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    it without saying who is there); the player cannot go there.
 
    **Departures**: when a player leaves the viewer's place, their faded token and a dashed arrow show where they
-   went, for 20 s at most (`departures`, until `until`: the earliest they may move again). Only those who were on
+   went, for the wait between two moves at most (`departures`, until `until`: the earliest they may move again). Only those who were on
    the place are told.
 
    **Latest state**: the game carries a `revision`; an answer to an action older than the last live update (e.g.

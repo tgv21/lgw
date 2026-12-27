@@ -61,6 +61,8 @@ export interface LobbySettings {
   roles: Roles | null
   /** Length of a day and of a night; `null`: the server's default. */
   phaseDurationSeconds: number | null
+  /** Minimum time between two moves of a player, from 1 s to the length of a phase; `null`: the server's default. */
+  moveCooldownSeconds?: number | null
   /** Whether the players see the roles still in play during the game; `null` or omitted: visible. */
   compositionVisible?: boolean | null
 }
@@ -85,6 +87,8 @@ export interface Lobby {
   customRoles: boolean
   /** Length of a day and of a night. */
   phaseDurationSeconds: number
+  /** Minimum time between two moves of a player; omitted by an older backend: 20. */
+  moveCooldownSeconds?: number
   /** Whether the players will see the roles still in play during the game. */
   compositionVisible: boolean
   members: LobbyMember[]
@@ -127,7 +131,7 @@ export interface Player {
   speed?: number | null
   /** Moves the player has left this phase; `null` like `speed`. */
   movesLeft?: number | null
-  /** When the 20 s wait after the last move ends (ISO date, may be past); `null` if never moved, or hidden. */
+  /** When the wait after the last move ends (ISO date, may be past); `null` if never moved, or hidden. */
   nextMoveAt?: string | null
   /** The role of this living player was announced to everybody (the village idiot spared by the vote). */
   roleRevealed?: boolean
@@ -350,6 +354,8 @@ export interface Game {
   phase: Phase
   day: number
   phaseDurationSeconds: number
+  /** Minimum time between two moves of a player; omitted by an older backend: 20. */
+  moveCooldownSeconds?: number
   /** End of the current phase (ISO date) while the game runs. */
   phaseEndsAt?: string | null
   players: Player[]

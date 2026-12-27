@@ -3,8 +3,11 @@
 
 import type { Corpse, Departure, Game, GameMap, GameRole, Phase, Player, PlayerSecrets, Protection, RoleSight, VoteResult } from '../api/types'
 
-/** Time between two moves of a player, whatever their speed, as enforced by the core. */
-export const MOVE_COOLDOWN_MS = 20000
+/** Time between two moves of a player, in seconds, when the backend does not say the one of the game. */
+export const DEFAULT_MOVE_COOLDOWN_SECONDS = 20
+
+/** Shortest time between two moves the core accepts, in seconds; the longest is the length of a phase. */
+export const MIN_MOVE_COOLDOWN_SECONDS = 1
 
 /** Shortest day or night the core accepts, in seconds. */
 export const MIN_PHASE_DURATION_SECONDS = 60
@@ -20,12 +23,27 @@ export function isVoteDay(game: Game | null | undefined): boolean {
 /**
  * Time before `player` may move again, in ms, never negative: from the end of the wait sent by the backend
  * (`nextMoveAt`) and from the last move made on this page (`lastMoveAt`, epoch ms), whichever ends later.
+ *
+ * @param cooldownSeconds time between two moves in this game (`moveCooldownSeconds`)
  */
-export function moveCooldownLeftMs(player: Player | null | undefined, now: number, lastMoveAt = 0): number {
+export function moveCooldownLeftMs(
+  player: Player | null | undefined,
+  now: number,
+  lastMoveAt = 0,
+  cooldownSeconds = DEFAULT_MOVE_COOLDOWN_SECONDS,
+): number {
   const next = player?.nextMoveAt ? Date.parse(player.nextMoveAt) : NaN
   const fromServer = Number.isNaN(next) ? 0 : next - now
-  const fromPage = lastMoveAt ? lastMoveAt + MOVE_COOLDOWN_MS - now : 0
+  const fromPage = lastMoveAt ? lastMoveAt + cooldownSeconds * 1000 - now : 0
   return Math.max(0, fromServer, fromPage)
+}
+
+/** "2 min", "1 min 30 s", "45 s". */
+export function describeDuration(seconds: number): string {
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  if (!minutes) return `${rest} s`
+  return rest ? `${minutes} min ${rest} s` : `${minutes} min`
 }
 
 export interface TeamInfo {

@@ -18,6 +18,14 @@ const game: Game = {
 }
 
 describe('RolePanel', () => {
+  it('tells the wait between two moves of the game, 20 s when unknown', () => {
+    const moving: Game = { ...game, players: [{ ...game.players[0]!, speed: 2 }, ...game.players.slice(1)] }
+
+    const text = (g: Game) => mount(RolePanel, { props: { game: g, meId: 'sam' } }).text()
+    expect(text(moving)).toContain("avec 20 s d'attente entre deux déplacements")
+    expect(text({ ...moving, moveCooldownSeconds: 5 })).toContain("avec 5 s d'attente entre deux déplacements")
+  })
+
   it('lets the seer choose whom to see from the panel', async () => {
     const panel = mount(RolePanel, { props: { game, meId: 'sam' } })
 

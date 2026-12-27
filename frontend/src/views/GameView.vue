@@ -97,7 +97,7 @@ onBeforeUnmount(() => clearInterval(clock))
 const meId = computed(() => session.user?.id ?? null)
 const me = computed(() => findPlayer(game.value, meId.value))
 const running = computed(() => game.value?.status === 'RUNNING')
-const cooldownLeft = computed(() => moveCooldownLeftMs(me.value, now.value, lastMoveAt.value))
+const cooldownLeft = computed(() => moveCooldownLeftMs(me.value, now.value, lastMoveAt.value, game.value?.moveCooldownSeconds))
 const night = computed(() => game.value?.phase === 'NIGHT')
 /** Moves the player has left this phase; `null` when the backend does not say. */
 const movesLeft = computed(() => me.value?.movesLeft ?? null)

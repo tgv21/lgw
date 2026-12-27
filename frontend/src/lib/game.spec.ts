@@ -12,6 +12,7 @@ import {
   roleHasAbility,
   canMoveTo,
   isVoteDay,
+  describeDuration,
   moveCooldownLeftMs,
   describePlayerCounts,
   formatCountdown,
@@ -101,12 +102,24 @@ describe('moveCooldownLeftMs', () => {
   const now = Date.parse('2026-12-20T12:00:00Z')
   const alice = { id: 'alice', name: 'Alice', role: null, team: null, alive: true, position: 'barn' }
 
-  it('waits until the end given by the backend, or 20 s after a move made on this page', () => {
+  it('waits until the end given by the backend, or 20 s (by default) after a move made on this page', () => {
     expect(moveCooldownLeftMs(alice, now)).toBe(0)
     expect(moveCooldownLeftMs({ ...alice, nextMoveAt: '2026-12-20T12:00:15Z' }, now)).toBe(15000)
     expect(moveCooldownLeftMs({ ...alice, nextMoveAt: '2026-12-20T11:59:00Z' }, now)).toBe(0) // past
     expect(moveCooldownLeftMs(alice, now, now - 5000)).toBe(15000)
     expect(moveCooldownLeftMs({ ...alice, nextMoveAt: '2026-12-20T12:00:05Z' }, now, now - 5000)).toBe(15000)
+  })
+
+  it('follows the wait of the game', () => {
+    expect(moveCooldownLeftMs(alice, now, now - 5000, 6)).toBe(1000)
+    expect(moveCooldownLeftMs(alice, now, now - 5000, 1)).toBe(0)
+    expect(moveCooldownLeftMs(alice, now, now - 5000, 120)).toBe(115000)
+  })
+})
+
+describe('describeDuration', () => {
+  it('says the minutes and the seconds that count', () => {
+    expect([1, 45, 60, 90, 120].map(describeDuration)).toEqual(['1 s', '45 s', '1 min', '1 min 30 s', '2 min'])
   })
 })
 

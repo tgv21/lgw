@@ -38,6 +38,7 @@ const lobby = (overrides: Partial<Lobby> = {}): Lobby => ({
   roles: { villager: 1, werewolf: 1 },
   customRoles: false,
   phaseDurationSeconds: 120,
+  moveCooldownSeconds: 20,
   compositionVisible: true,
   members: [
     { id: 'alice', name: 'Alice', avatarUrl: null },
@@ -139,7 +140,7 @@ describe('LobbyView', () => {
     await view.find('button[aria-label="Un Simple Villageois de plus"]').trigger('click')
     await flushPromises()
 
-    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: { villager: 2, werewolf: 1 }, phaseDurationSeconds: 120, compositionVisible: true })
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: { villager: 2, werewolf: 1 }, phaseDurationSeconds: 120, moveCooldownSeconds: 20, compositionVisible: true })
     expect(view.find('[data-role="villager"]').text()).toBe('2')
   })
 
@@ -195,7 +196,7 @@ describe('LobbyView', () => {
     await view.find('#lobby-phase').setValue('90')
     await flushPromises()
 
-    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 90, compositionVisible: true })
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 90, moveCooldownSeconds: 20, compositionVisible: true })
     expect(view.find('[data-test="phase-duration"]').text()).toContain('1 min 30 s')
   })
 
@@ -240,7 +241,76 @@ describe('LobbyView', () => {
     await view.find('#lobby-composition').setValue(true)
     await flushPromises()
 
-    expect(api.updateLobby).toHaveBeenCalledWith('l1', expect.objectContaining({ phaseDurationSeconds: null }))
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', expect.objectContaining({ phaseDurationSeconds: null, moveCooldownSeconds: null }))
+  })
+
+  it('lets the host choose the wait between two moves, from a second to a phase', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    vi.mocked(api.updateLobby).mockImplementation(async (_id, settings) => lobby({ moveCooldownSeconds: settings.moveCooldownSeconds! }))
+    const { view } = await mountAs('alice')
+    const input = view.find('#lobby-cooldown')
+    expect((input.element as HTMLInputElement).value).toBe('20')
+    expect(input.attributes('min')).toBe('1')
+    expect(input.attributes('max')).toBe('120')
+
+    for (const [seconds, text] of [['1', '1 s'], ['120', '2 min']] as const) {
+      await input.setValue(seconds)
+      await flushPromises()
+      expect(api.updateLobby).toHaveBeenLastCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 120, moveCooldownSeconds: Number(seconds), compositionVisible: true })
+      expect(view.find('[data-test="move-cooldown"]').text()).toContain(`attend ${text} avant`)
+    }
+  })
+
+  it('refuses a wait out of bounds and says why', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    const { view } = await mountAs('alice')
+    const input = view.find('#lobby-cooldown')
+
+    for (const [typed, reason] of [['0', "0 s, c'est trop court"], ['121', "2 min 1 s, c'est trop long"], ['', 'Durée invalide']] as const) {
+      await input.setValue(typed)
+      await flushPromises()
+      expect((input.element as HTMLInputElement).value).toBe('20')
+      expect(view.find('[data-test="cooldown-notice"]').text()).toBe(
+        `${reason} : l'attente va de 1 s à 2 min, la durée d'un jour ou d'une nuit. Elle reste à 20 s.`,
+      )
+    }
+    expect(api.updateLobby).not.toHaveBeenCalled()
+  })
+
+  it('puts the saved wait back when the server refuses the typed one', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    vi.mocked(api.updateLobby).mockRejectedValue(
+      new ApiError(400, 'Invalid request', 'moveCooldownSeconds must be at most 60 seconds', { moveCooldownSeconds: 'must be at most 60 seconds' }),
+    )
+    const { view } = await mountAs('alice')
+    const input = view.find('#lobby-cooldown')
+
+    await input.setValue('90')
+    await flushPromises()
+
+    expect((input.element as HTMLInputElement).value).toBe('20')
+    expect(view.find('[data-test="cooldown-notice"]').text()).toContain('Elle reste à 20 s.')
+  })
+
+  it('shortens the wait with the phase when it would become longer than it', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby({ moveCooldownSeconds: 100 }))
+    vi.mocked(api.updateLobby).mockResolvedValue(lobby({ phaseDurationSeconds: 60, moveCooldownSeconds: 60 }))
+    const { view } = await mountAs('alice')
+
+    await view.find('#lobby-phase').setValue('60')
+    await flushPromises()
+
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', expect.objectContaining({ phaseDurationSeconds: 60, moveCooldownSeconds: 60 }))
+    expect((view.find('#lobby-cooldown').element as HTMLInputElement).value).toBe('60')
+    expect(view.find('[data-test="cooldown-notice"]').text()).toContain('ramenée à 1 min')
+  })
+
+  it('shows the wait to the other members without letting them change it', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby({ moveCooldownSeconds: 45 }))
+    const { view } = await mountAs('bob')
+
+    expect(view.find('[data-test="move-cooldown"]').text()).toContain('45 s')
+    expect(view.find('#lobby-cooldown').exists()).toBe(false)
   })
 
   it('lets the host hide the composition', async () => {
@@ -253,7 +323,7 @@ describe('LobbyView', () => {
     await view.find('#lobby-composition').setValue(true)
     await flushPromises()
 
-    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 120, compositionVisible: false })
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 120, moveCooldownSeconds: 20, compositionVisible: false })
     expect(view.find('[data-test="composition"]').text()).toContain('les autres joueurs ne la voient pas')
     expect(view.find('[data-role="werewolf"]').exists()).toBe(true) // the host still sees it
   })

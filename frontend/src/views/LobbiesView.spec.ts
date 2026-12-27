@@ -32,6 +32,7 @@ const lobby = (id: string, overrides: Partial<Lobby> = {}): Lobby => ({
   customRoles: false,
   compositionVisible: true,
   phaseDurationSeconds: 120,
+  moveCooldownSeconds: 20,
   members: [{ id: 'alice', name: 'Alice', avatarUrl: null }],
   problems: [],
   gameId: null,

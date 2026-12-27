@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The map of a game: places (circles sized by capacity), paths, and the living players the viewer can see
 // (while the game runs, only those on the viewer's place). The places where the player can go are
-// highlighted; clicking one asks to move there. While the player cannot move (the 20 s wait, or no move left this
+// highlighted; clicking one asks to move there. While the player cannot move (the wait between two moves, or no move left this
 // phase), nothing is highlighted and a badge on their place says why: the same for every role.
 //
 // Hovering a player's token opens their card: name, role when known, vote and marks, and the actions the viewer

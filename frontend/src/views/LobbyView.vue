@@ -6,7 +6,18 @@ import type { GameRole, Lobby, LobbySettings, LobbyStatus, MapSummary } from '..
 import { session } from '../auth/session'
 import { useLive } from '../composables/useLive'
 import { toast, toastError } from '../composables/useToast'
-import { describePlayerCounts, FIRST_VOTE_DAY, groupRolesByTeam, MIN_PHASE_DURATION_SECONDS, roleLabel, ROLES, teamColor } from '../lib/game'
+import {
+  DEFAULT_MOVE_COOLDOWN_SECONDS,
+  describeDuration,
+  describePlayerCounts,
+  FIRST_VOTE_DAY,
+  groupRolesByTeam,
+  MIN_MOVE_COOLDOWN_SECONDS,
+  MIN_PHASE_DURATION_SECONDS,
+  roleLabel,
+  ROLES,
+  teamColor,
+} from '../lib/game'
 import Icon from '../components/Icon.vue'
 import PlayerToken from '../components/PlayerToken.vue'
 import VoiceBadge from '../components/VoiceBadge.vue'
@@ -32,6 +43,7 @@ const lobby = computed<Lobby | null>(() => {
     roles: chosen.roles ?? base.roles,
     customRoles: chosen.roles !== null,
     phaseDurationSeconds: chosen.phaseDurationSeconds ?? base.phaseDurationSeconds,
+    moveCooldownSeconds: chosen.moveCooldownSeconds ?? base.moveCooldownSeconds,
     compositionVisible: chosen.compositionVisible ?? base.compositionVisible,
   }
 })
@@ -137,6 +149,7 @@ watch(
 /**
  * Sends the current settings, with `changes`. A saved duration the server no longer accepts (shorter than a minute)
  * is not sent back: the server's default replaces it, so changing the map or the roles still works.
+ * The wait between two moves follows a phase that becomes shorter than it.
  */
 async function update(changes: Partial<LobbySettings>) {
   const current = lobby.value
@@ -146,8 +159,16 @@ async function update(changes: Partial<LobbySettings>) {
     map: current.map,
     roles: current.customRoles ? current.roles : null,
     phaseDurationSeconds: savedDuration,
+    moveCooldownSeconds: moveCooldown.value,
     compositionVisible: current.compositionVisible,
     ...changes,
+  }
+  const longest = settings.phaseDurationSeconds
+  if (longest === null) {
+    settings.moveCooldownSeconds = null // the server's default phase is not known here: neither is the longest wait
+  } else if (settings.moveCooldownSeconds != null && settings.moveCooldownSeconds > longest) {
+    settings.moveCooldownSeconds = longest
+    showCooldownNotice(`L'attente est ramenée à ${describeDuration(longest)}, la durée d'un jour ou d'une nuit.`)
   }
   // A save already on its way sends these too, once answered: one request at a time, and only the last choices.
   const onItsWay = pending.value !== null
@@ -168,10 +189,13 @@ async function save(): Promise<boolean> {
     } catch (e) {
       // Back to what the backend has.
       pending.value = null
+      cooldownNotice.value = null
       const fields = (e as { fields?: Record<string, string> } | null)?.fields
       if (fields?.phaseDurationSeconds && sent.phaseDurationSeconds !== null) {
         // Refused by the server all the same: the field goes back to the saved duration, said plainly.
         refusePhaseDuration(sent.phaseDurationSeconds)
+      } else if (fields?.moveCooldownSeconds && sent.moveCooldownSeconds != null) {
+        refuseMoveCooldown(sent.moveCooldownSeconds)
       } else {
         toastError(e)
       }
@@ -241,12 +265,57 @@ function commitPhaseDuration() {
   }
 }
 
-/** "2 min", "1 min 30 s", "45 s". */
-function describeDuration(seconds: number): string {
-  const minutes = Math.floor(seconds / 60)
-  const rest = seconds % 60
-  if (!minutes) return `${rest} s`
-  return rest ? `${minutes} min ${rest} s` : `${minutes} min`
+// The wait between two moves: same behaviour as the phase duration, from a second to the length of a phase.
+const moveCooldown = computed(() => lobby.value?.moveCooldownSeconds ?? DEFAULT_MOVE_COOLDOWN_SECONDS)
+const cooldownDraft = ref<number | string>('')
+const editingCooldown = ref(false)
+watch(
+  moveCooldown,
+  (seconds) => {
+    if (!editingCooldown.value) cooldownDraft.value = seconds
+  },
+  { immediate: true },
+)
+
+/** Why the wait is not the one typed, shown under the field; `null` when there is nothing to say. */
+const cooldownNotice = ref<string | null>(null)
+let cooldownNoticeTimer: ReturnType<typeof setTimeout> | undefined
+
+function showCooldownNotice(text: string) {
+  cooldownNotice.value = text
+  clearTimeout(cooldownNoticeTimer)
+  cooldownNoticeTimer = setTimeout(() => (cooldownNotice.value = null), 8000)
+}
+onBeforeUnmount(() => clearTimeout(cooldownNoticeTimer))
+
+/** Puts the saved wait back in the field and says why the typed one (`typed` seconds, if a number) was refused. */
+function refuseMoveCooldown(typed: number | null) {
+  cooldownDraft.value = moveCooldown.value
+  const what =
+    typed == null || !Number.isFinite(typed)
+      ? 'Durée invalide'
+      : `${describeDuration(Math.max(0, typed))}, c'est trop ${typed < MIN_MOVE_COOLDOWN_SECONDS ? 'court' : 'long'}`
+  const longest = describeDuration(lobby.value?.phaseDurationSeconds ?? 0)
+  showCooldownNotice(
+    `${what} : l'attente va de ${MIN_MOVE_COOLDOWN_SECONDS} s à ${longest}, la durée d'un jour ou d'une nuit. Elle reste à ${describeDuration(moveCooldown.value)}.`,
+  )
+}
+
+/** Sends the typed wait (on Enter or when leaving the field), unless it is out of bounds: see `refuseMoveCooldown`. */
+function commitMoveCooldown() {
+  editingCooldown.value = false
+  const text = String(cooldownDraft.value).trim()
+  const seconds = Math.round(Number(text))
+  const longest = lobby.value?.phaseDurationSeconds ?? 0
+  if (text === '' || !Number.isFinite(seconds) || seconds < MIN_MOVE_COOLDOWN_SECONDS || seconds > longest) {
+    refuseMoveCooldown(text === '' ? null : seconds)
+    return
+  }
+  cooldownNotice.value = null
+  cooldownDraft.value = seconds
+  if (seconds !== moveCooldown.value) {
+    update({ moveCooldownSeconds: seconds })
+  }
 }
 
 const statusText: Partial<Record<LobbyStatus, string>> = {
@@ -339,6 +408,9 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
           La partie commence de jour ; jour et nuit durent {{ describeDuration(lobby.phaseDurationSeconds) }} chacun.
           Le village vote le jour pour éliminer un suspect (à partir du jour {{ FIRST_VOTE_DAY }}), les loups-garous dévorent la nuit.
         </p>
+        <p class="mt-2 text-sm text-ink" data-test="move-cooldown">
+          Après un déplacement, un joueur attend {{ describeDuration(moveCooldown) }} avant le suivant.
+        </p>
         <p class="mt-2 text-sm text-ink-soft" data-test="composition">
           <template v-if="lobby.compositionVisible">Pendant la partie, chacun voit combien de joueurs vivants ont chaque rôle.</template>
           <template v-else-if="isHost">Composition cachée : les autres joueurs ne la voient pas, ni ici ni pendant la partie.</template>
@@ -369,6 +441,12 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
           <input id="lobby-phase" type="number" :min="MIN_PHASE_DURATION_SECONDS" step="1" class="input" v-model="phaseDraft" @focus="editingPhase = true" @input="editingPhase = true" @blur="editingPhase = false" @change="commitPhaseDuration" />
           <p v-if="!phaseNotice" class="mt-1 text-xs text-ink-soft">Au moins {{ MIN_PHASE_DURATION_SECONDS }} secondes.</p>
           <p v-if="phaseNotice" class="mt-1 text-xs text-accent" role="status" data-test="phase-notice">{{ phaseNotice }}</p>
+        </div>
+        <div>
+          <label class="label" for="lobby-cooldown">Attente entre deux déplacements, en secondes</label>
+          <input id="lobby-cooldown" type="number" :min="MIN_MOVE_COOLDOWN_SECONDS" :max="lobby.phaseDurationSeconds" step="1" class="input" v-model="cooldownDraft" @focus="editingCooldown = true" @input="editingCooldown = true" @blur="editingCooldown = false" @change="commitMoveCooldown" />
+          <p v-if="!cooldownNotice" class="mt-1 text-xs text-ink-soft">De {{ MIN_MOVE_COOLDOWN_SECONDS }} à {{ lobby.phaseDurationSeconds }} secondes (la durée d'un jour ou d'une nuit).</p>
+          <p v-if="cooldownNotice" class="mt-1 text-xs text-accent" role="status" data-test="cooldown-notice">{{ cooldownNotice }}</p>
         </div>
       </div>
 
