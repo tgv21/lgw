@@ -21,6 +21,8 @@ public final class MapState {
     private final MapGraph graph;
     private final Map<PlayerId, String> positions = new LinkedHashMap<>();
     private final Map<String, Integer> occupancy = new HashMap<>();
+    /** Seats every place gained since the start, on top of its capacity on the map. */
+    private int extraCapacity;
 
     /**
      * @param initialPositions place of every player at the start
@@ -33,9 +35,10 @@ public final class MapState {
 
     private void place(PlayerId player, String node) {
         Objects.requireNonNull(player, "player");
-        MapNode target = graph.node(node)
-                .orElseThrow(() -> new IllegalArgumentException("unknown place: " + node));
-        if (occupancy(node) >= target.capacity()) {
+        if (!graph.contains(node)) {
+            throw new IllegalArgumentException("unknown place: " + node);
+        }
+        if (isFull(node)) {
             throw new IllegalArgumentException("place " + node + " is full");
         }
         positions.put(player, node);
@@ -61,7 +64,16 @@ public final class MapState {
      * @return whether no more player can enter the place (unknown places are considered full)
      */
     public boolean isFull(String node) {
-        return graph.node(node).map(n -> occupancy(node) >= n.capacity()).orElse(true);
+        return graph.node(node).map(n -> occupancy(node) >= n.capacity() + extraCapacity).orElse(true);
+    }
+
+    /**
+     * Every place can hold one more player from now on.
+     *
+     * @return how many seats every place gained since the start
+     */
+    public int enlarge() {
+        return ++extraCapacity;
     }
 
     /**

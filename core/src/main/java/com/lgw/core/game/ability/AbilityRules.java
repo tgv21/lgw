@@ -33,6 +33,7 @@ public final class AbilityRules {
                 case GUESS -> new GuessAbility();
                 case INFECT -> new InfectAbility();
                 case DEVOUR -> new DevourAbility();
+                case TELEPORT -> new TeleportAbility();
                 case SENSE_MARKS -> new SenseMarksAbility();
                 case GROWL -> new GrowlAbility();
             };

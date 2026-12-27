@@ -44,7 +44,7 @@ com.lgw.core
 │   ├── Role             # name + base team + default speed + packages + own abilities (AbilityGrant: ability + usage limit)
 │   ├── UsageLimit       # how often an ability may be used (polymorphic, see below)
 │   ├── StandardRoles    # villager, werewolf, idiot, seer, chatty_seer, bodyguard, warwick, assassin, witch,
-│   │                    #   bear_tamer, hunter, cupid, kira, infect_father, white_werewolf
+│   │                    #   bear_tamer, hunter, cupid, kira, infect_father, trickster_werewolf, white_werewolf
 │   └── RoleCatalog      # every known role, by name
 ├── map/                 # map sets: pure data + rules, no threads, no I/O
 │   ├── MapGraph         # undirected, unweighted, connected graph of places (MapNode + capacity)
@@ -158,6 +158,7 @@ reads the map files).
 | `cupid`       | `VILLAGER` | 2     | `PAIR` (1 per game, first night), `VOTE`                                  |
 | `kira`        | `SOLO`     | 3     | `GUESS` (1 per phase), `VOTE`                                             |
 | `infect_father` | `WEREWOLF` | 2   | `WEREWOLF` package, `INFECT` (1 per game), `VOTE`                         |
+| `trickster_werewolf` | `WEREWOLF` | 2 | `WEREWOLF` package, `TELEPORT` (1 per phase), `VOTE`                 |
 | `white_werewolf` | `SOLO`  | 2     | `WEREWOLF` package, `DEVOUR` (1 per phase, not two days in a row), `VOTE` |
 
 Unless stated, an ability is unlimited. Every role votes.
@@ -308,11 +309,11 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
   eliminated (`PLAYER_KILLED` with `cause` `VOTE`, `killerId` `null`); nobody is eliminated on a tie
   or without votes. The ballots are then cleared for the next day.
   - `SEE` (seer, chatty seer): only during the `DAY` (day 1 included), once per day; needs a
-    target that exists, is not the player themselves and is alive, wherever they stand. The answer
+    target that exists, is not the player themselves, is alive and stands **on the same place**. The answer
     is `ROLE_SEEN` (**for the seer only**: target and role). For the chatty seer (`GOSSIP`), it is
     followed by `ROLE_ANNOUNCED` (**for every player**: the role only, neither the target nor the seer).
   - `PROTECT` (bodyguard): only during the `DAY`, once per day; needs a living target, **the
-    bodyguard included**, wherever they stand. The answer is `PLAYER_PROTECTED` (**for the bodyguard
+    bodyguard included**, **on the same place**. The answer is `PLAYER_PROTECTED` (**for the bodyguard
     only**). The protection holds until the end of the following night. The bodyguard cannot
     protect the same player (themselves included) **two days in a row** (`player <id> cannot be
     protected two days in a row`); after a day without protection, they may again.
@@ -339,6 +340,11 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
     only**), whether right or wrong. If the role name is exactly the role of the target, the target
     dies **when the night ends** (`PLAYER_KILLED` with `cause` `KIRA` and Kira as `killerId`, with a
     corpse), if both are still alive then. The bodyguard does not protect from it.
+  - `TELEPORT` (trickster werewolf): only during the `NIGHT`, once per night; needs a living target, not
+    themselves, **wherever** they stand. The target goes to a random place that is not full, other than theirs,
+    adjacent or not (`every other place is full` if there is none). It is not one of their moves: neither
+    their speed nor their cooldown is touched. The answer is `PLAYER_TELEPORTED` (**for the target**, who is not
+    told who did it; the trickster only learns that it worked).
   - `INFECT` (infect father): only during the `NIGHT`, **once per game**, no target. The answer is
     `INFECTION_ARMED` (**for the infect father only**). When the night ends, if the infect father is
     still alive, the victim of the werewolves is **infected instead of killed**: they join the
@@ -406,6 +412,8 @@ to start, exit code `1`, if one is invalid). Currently: `hamlet` (2–4 players)
 }
 ```
 
+- every two days, when the day starts (day 3, 5, 7…), **every place gains a seat** (`PLACES_ENLARGED`), so that a
+  group cannot block a place for ever;
 - the graph is undirected, unweighted and must be connected; node names are unique, capacities
   strictly positive; no loop, no duplicate edge;
 - for each supported player count `n`, `spawns` lists exactly `n` places (one per player, a place
@@ -450,9 +458,10 @@ are dropped).
 ```
 
 Role names: `villager`, `werewolf`, `idiot`, `seer`, `chatty_seer`, `bodyguard`, `warwick`,
-`assassin`, `witch`, `bear_tamer`, `hunter`, `cupid`, `kira`, `infect_father`, `white_werewolf`.
+`assassin`, `witch`, `bear_tamer`, `hunter`, `cupid`, `kira`, `infect_father`, `trickster_werewolf`,
+`white_werewolf`.
 Team names: `VILLAGER`, `WEREWOLF`, `SOLO`, `COUPLE`. Ability names: `MARK`, `VOTE`, `SEE`, `PROTECT`,
-`ASSASSINATE`, `RESURRECT`, `SPOT_LONERS`, `SHOOT`, `PAIR`, `GUESS`, `INFECT`, `DEVOUR`
+`ASSASSINATE`, `RESURRECT`, `SPOT_LONERS`, `SHOOT`, `PAIR`, `GUESS`, `INFECT`, `TELEPORT`, `DEVOUR`
 (`NIGHT_SPEED`, `GOSSIP`, `VILLAGE_IDIOT`, `SENSE_MARKS` and `GROWL` are passive: they cannot be used).
 
 ### Core → backend
@@ -475,6 +484,8 @@ Team names: `VILLAGER`, `WEREWOLF`, `SOLO`, `COUPLE`. Ability names: `MARK`, `VO
 | `PLAYER_INFECTED` | `gameId`, `playerId`                               | end of the night, instead of the `PLAYER_KILLED` of the victim — for that player only |
 | `INFECTION_ANNOUNCED` | `gameId` (no player)                           | right after `PLAYER_INFECTED` — for every player |
 | `CORPSE_APPEARED` | `gameId`, `playerId`, `place`                      | right after a `PLAYER_KILLED` that leaves a corpse — for the whole village |
+| `PLAYER_TELEPORTED` | `gameId`, `playerId` (the trickster werewolf), `target`, `from`, `to` | `TELEPORT` accepted — for the target, without the trickster |
+| `PLACES_ENLARGED` | `gameId`, `extraCapacity` (seats every place gained since the start) | start of day 3, 5, 7…, right after `PHASE_CHANGED` — for every player |
 | `CORPSE_REMOVED` | `gameId`, `playerId`, `place`                       | one day after the death, right after `PHASE_CHANGED` — for the whole village |
 | `PLAYER_REVIVED` | `gameId`, `reviverId` (the witch), `playerId`, `place` | `RESURRECT` accepted — for the whole village |
 | `PLAYER_MARKED`  | `gameId`, `playerId` (the werewolf), `target`       | mark accepted                          |

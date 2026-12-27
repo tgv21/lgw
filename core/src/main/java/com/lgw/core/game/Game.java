@@ -72,6 +72,9 @@ public final class Game {
     /** First day with a vote: there is no vote on day 1. */
     public static final int FIRST_VOTE_DAY = VoteAbility.FIRST_VOTE_DAY;
 
+    /** Every that many days, at daybreak, every place gains a seat: a group cannot block a place for ever. */
+    public static final int DAYS_BETWEEN_ENLARGEMENTS = 2;
+
     /** Longest message on the chat of a couple, in characters. */
     public static final int MAX_COUPLE_MESSAGE_LENGTH = 500;
 
@@ -94,7 +97,8 @@ public final class Game {
     /**
      * @param setup roles, map, starting places, phase duration and move cooldown
      * @param clock  time source of the movement cooldown
-     * @param random draws the victim of the werewolves among the most marked players on a tie
+     * @param random draws the victim of the werewolves among the most marked players on a tie, and where
+     *               a teleported player lands
      */
     public Game(GameSetup setup, InstantSource clock, RandomGenerator random) {
         this.setup = Objects.requireNonNull(setup, "setup");
@@ -238,9 +242,9 @@ public final class Game {
      * player dies (unless protected, or infected instead), with the victims scheduled for dawn. If a
      * death ends the game, the next phase does not start. Otherwise the passive abilities are told that
      * the new phase started (e.g. {@link Ability#NIGHT_SPEED}), and the corpses lying there for one day
-     * disappear.
+     * disappear. Every {@value #DAYS_BETWEEN_ENLARGEMENTS} days (day 3, 5, 7...), every place gains a seat.
      *
-     * @return what changed (vote result, deaths, corpses, phase change, corpses removed, announcements
+     * @return what changed (vote result, deaths, corpses, phase change, larger places, corpses removed, announcements
      *         of the new phase), or nothing if the game is over
      */
     public List<GameUpdate> advancePhase() {
@@ -265,6 +269,9 @@ public final class Game {
         List<GameUpdate> announcements = startPhase();
         evaluateEnd();
         updates.add(new GameUpdate.PhaseChanged(phase, day));
+        if (phase == Phase.DAY && (day - 1) % DAYS_BETWEEN_ENLARGEMENTS == 0) {
+            updates.add(new GameUpdate.PlacesEnlarged(mapState.enlarge()));
+        }
         updates.addAll(deaths.removeExpiredCorpses(time()));
         updates.addAll(announcements);
         return List.copyOf(updates);
@@ -562,6 +569,21 @@ public final class Game {
         @Override
         public boolean isFull(String place) {
             return mapState.isFull(place);
+        }
+
+        @Override
+        public Optional<String> teleport(PlayerId playerId) {
+            String from = mapState.positionOf(playerId).orElseThrow();
+            List<String> destinations = mapState.graph().nodes().stream()
+                    .map(MapNode::name)
+                    .filter(place -> !place.equals(from) && !mapState.isFull(place))
+                    .toList();
+            if (destinations.isEmpty()) {
+                return Optional.empty();
+            }
+            String destination = destinations.get(random.nextInt(destinations.size()));
+            mapState.move(playerId, destination);
+            return Optional.of(destination);
         }
 
         @Override

@@ -76,6 +76,14 @@ public interface AbilityContext {
     boolean isFull(String place);
 
     /**
+     * Moves a living player to a random place that is not full, other than theirs, adjacent or not. It is not
+     * one of their moves: neither their speed nor their cooldown is touched.
+     *
+     * @return where they are now, empty (and nothing changes) if every other place is full
+     */
+    Optional<String> teleport(PlayerId player);
+
+    /**
      * Kills a living player at once (they leave a corpse if the cause leaves one).
      *
      * @return the updates of the death

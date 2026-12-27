@@ -72,7 +72,7 @@ class AbilityRulesTest {
     void seeRevealsTheRoleOfTheTarget() {
         FakeContext context = new FakeContext();
         Player seer = context.add(new Player(P1, StandardRoles.SEER), "a");
-        context.add(new Player(P2, StandardRoles.WARWICK), "b");
+        context.add(new Player(P2, StandardRoles.WARWICK), "a");
 
         assertEquals(EventOutcome.applied(new GameUpdate.RoleSeen(P1, P2, "warwick")),
                 use(Ability.SEE, context, seer, P2));
@@ -82,7 +82,7 @@ class AbilityRulesTest {
     void protectRecordsTheProtection() {
         FakeContext context = new FakeContext();
         Player bodyguard = context.add(new Player(P1, StandardRoles.BODYGUARD), "a");
-        context.add(new Player(P2, StandardRoles.VILLAGER), "b");
+        context.add(new Player(P2, StandardRoles.VILLAGER), "a");
 
         assertEquals(EventOutcome.applied(new GameUpdate.PlayerProtected(P1, P2)),
                 use(Ability.PROTECT, context, bodyguard, P2));
@@ -95,13 +95,40 @@ class AbilityRulesTest {
     void protectRefusesThePlayerProtectedTheDayBefore() {
         FakeContext context = new FakeContext();
         Player bodyguard = context.add(new Player(P1, StandardRoles.BODYGUARD), "a");
-        context.add(new Player(P2, StandardRoles.VILLAGER), "b");
+        context.add(new Player(P2, StandardRoles.VILLAGER), "a");
         context.protectedTheDayBefore.put(P1, P2);
 
         assertEquals(EventOutcome.rejected("player p2 cannot be protected two days in a row"),
                 use(Ability.PROTECT, context, bodyguard, P2));
         assertEquals(Map.of(), context.protections);
         assertTrue(use(Ability.PROTECT, context, bodyguard, P1).accepted());
+    }
+
+    @Test
+    void seeAndProtectOnlyReachThePlaceOfTheUser() {
+        FakeContext context = new FakeContext();
+        Player seer = context.add(new Player(P1, StandardRoles.SEER), "a");
+        context.add(new Player(P2, StandardRoles.VILLAGER), "b");
+
+        EventOutcome elsewhere = EventOutcome.rejected("player p2 is not on the same place");
+        assertEquals(elsewhere, use(Ability.SEE, context, seer, P2));
+        assertEquals(elsewhere, use(Ability.PROTECT, context, seer, P2));
+        assertEquals(Map.of(), context.protections);
+    }
+
+    @Test
+    void teleportSendsThePlayerElsewhere() {
+        FakeContext context = new FakeContext();
+        context.phase = Phase.NIGHT;
+        context.places.addAll(List.of("a", "b"));
+        Player trickster = context.add(new Player(P1, StandardRoles.TRICKSTER_WEREWOLF), "a");
+        context.add(new Player(P2, StandardRoles.VILLAGER), "a");
+
+        assertEquals(EventOutcome.applied(new GameUpdate.PlayerTeleported(P1, P2, "a", "b")),
+                use(Ability.TELEPORT, context, trickster, P2));
+        context.fullPlaces.add("a");
+        assertEquals(EventOutcome.rejected("every other place is full"),
+                use(Ability.TELEPORT, context, trickster, P2));
     }
 
     @Test
