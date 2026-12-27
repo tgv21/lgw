@@ -2,6 +2,7 @@ package com.lgw.backend.game;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.lgw.backend.live.VoicePresence;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
@@ -45,6 +46,8 @@ import java.util.Set;
  * @param revision             grows with every change of the game: of two states, the one with the higher revision is
  *                             the latest (an answer to a request may arrive after a newer live update)
  * @param secrecy              what the backend needs to hide while the game runs; never sent
+ * @param inVoice ids of the players in the voice channels of the game (not in which one: it would tell who is with
+ *                whom); {@code null} if unknown (no voice)
  */
 public record GameView(
         String id,
@@ -69,7 +72,8 @@ public record GameView(
         List<String> fullPlaces,
         List<Departure> departures,
         long revision,
-        @JsonIgnore Secrecy secrecy) {
+        @JsonIgnore Secrecy secrecy,
+        List<String> inVoice) {
 
     /** Team whose members see each other while the game runs. */
     static final String WEREWOLF = "WEREWOLF";
@@ -94,7 +98,7 @@ public record GameView(
                     List<LogEntry> log, Map<String, PlayerSecrets> secrets, List<Corpse> corpses) {
         this(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, players, voteResults, compositionVisible,
                 rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log, secrets, corpses,
-                List.of(), List.of(), 0, Secrecy.NONE);
+                List.of(), List.of(), 0, Secrecy.NONE, null);
     }
 
     /**
@@ -271,7 +275,14 @@ public record GameView(
                 compositionVisible, compositionVisible ? rolesInPlay : null,
                 winningTeam, winners, interruptionReason, createdBy, createdAt, heard,
                 viewerSecrets == null ? Map.of() : Map.of(viewerId, viewerSecrets), found, full, seenLeaving, revision,
-                Secrecy.NONE);
+                Secrecy.NONE, inVoice);
+    }
+
+    GameView withVoice(VoicePresence voice) {
+        return new GameView(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, players, voteResults,
+                compositionVisible, rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log,
+                secrets, corpses, fullPlaces, departures, revision, secrecy,
+                voice.among(players.stream().map(PlayerView::id).toList()));
     }
 
     /**

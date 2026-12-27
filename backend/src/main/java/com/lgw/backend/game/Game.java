@@ -852,7 +852,7 @@ final class Game {
                 winners, interruptionReason, createdBy, createdAt, List.copyOf(log), secrets(),
                 corpses.entrySet().stream().map(entry -> new GameView.Corpse(entry.getKey(), entry.getValue())).toList(),
                 fullPlaces(), List.of(), revision, new GameView.Secrecy(copyOfHiddenDeaths(), fullAround(), pack,
-                        coupleSight(), List.copyOf(departures.values())));
+                        coupleSight(), List.copyOf(departures.values())), null);
     }
 
     /** For each member of a couple, its lovers. */

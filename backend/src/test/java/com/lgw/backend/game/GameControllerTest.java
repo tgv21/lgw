@@ -1,6 +1,7 @@
 package com.lgw.backend.game;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -27,7 +28,9 @@ import com.lgw.backend.map.GameMap;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import com.lgw.backend.live.LiveUpdates;
+import com.lgw.backend.live.VoicePresence;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
@@ -36,6 +39,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -43,7 +47,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @WebMvcTest(controllers = GameController.class, properties = "lgw.admins=root, moderator")
-@Import({SecurityConfig.class, GameExceptionHandler.class})
+@Import({SecurityConfig.class, GameExceptionHandler.class, VoicePresence.class})
 @ActiveProfiles("test")
 class GameControllerTest {
 
@@ -67,6 +71,9 @@ class GameControllerTest {
     @MockitoBean
     private LiveUpdates live;
 
+    @Autowired
+    private VoicePresence voice;
+
     /** A logged-in administrator (see {@code lgw.admins}). */
     private static RequestPostProcessor admin() {
         return oauth2Login().attributes(attrs -> {
@@ -88,6 +95,20 @@ class GameControllerTest {
             attrs.put("sub", "carol");
             attrs.put("id", "carol");
         });
+    }
+
+    // --- Voice ---
+
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD) // the voice stays known otherwise
+    void theGameTellsWhoIsInVoiceOnceKnown() throws Exception {
+        when(games.getGame("g1")).thenReturn(RUNNING);
+        mvc.perform(get("/api/games/g1").with(player())).andExpect(jsonPath("$.inVoice").value(nullValue()));
+
+        voice.update(Set.of("carol", "stranger"));
+        mvc.perform(get("/api/games/g1").with(player()))
+                .andExpect(jsonPath("$.inVoice.length()").value(1))
+                .andExpect(jsonPath("$.inVoice[0]").value("carol"));
     }
 
     // --- Marks ---

@@ -454,6 +454,9 @@ configured category:
 - **The rest of the server is left alone**: the bot creates and deletes channels in the category only, and only deletes
   those it made (recognized by their name and the permissions it gave itself on them). Other channels may live in the
   category too.
+- `inVoice`, in a lobby (`GET /api/lobbies/{id}`, its answers and its stream; not in the list of lobbies) and in a game,
+  lists the ids of the players who are in these channels, never in which one. `null` while the voice is off or not
+  connected. Somebody joining or leaving the voice is an `update` of the streams.
 - A player who is not in these channels (not in voice, or in another channel of the server) is never moved.
 - Two versions of the backend side by side each manage their own channels, and share the hub. The empty channels a
   crashed backend left behind are deleted at the next start; whoever is still in one has to join the hub again.

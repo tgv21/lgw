@@ -18,6 +18,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,12 +49,15 @@ class VoiceRooms implements VoiceServer.Listener, AutoCloseable {
 
     private final VoiceServer server;
     private final Supplier<VoicePlan> planner;
+    private final Consumer<Set<String>> presence;
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("voice-rooms").daemon().factory());
     private final AtomicBoolean refreshPending = new AtomicBoolean();
     private final AtomicBoolean retryPending = new AtomicBoolean();
 
     private boolean ready;
+    /** Room the players join by themselves, {@code null} until the first pass. */
+    private String hub;
     /** Room of each user in voice, in any channel of the server. */
     private final Map<String, String> locations = new HashMap<>();
     /** Room of each lobby, by lobby id. */
@@ -63,9 +67,11 @@ class VoiceRooms implements VoiceServer.Listener, AutoCloseable {
     /** Rooms found at the start, left by a backend that stopped: deleted once empty. */
     private final Set<String> leftovers = new HashSet<>();
 
-    VoiceRooms(VoiceServer server, Supplier<VoicePlan> planner) {
+    /** @param presence receives the users in the hub or in a room made here, after each change */
+    VoiceRooms(VoiceServer server, Supplier<VoicePlan> planner, Consumer<Set<String>> presence) {
         this.server = server;
         this.planner = planner;
+        this.presence = presence;
     }
 
     void start() {
@@ -104,6 +110,8 @@ class VoiceRooms implements VoiceServer.Listener, AutoCloseable {
             } else {
                 locations.put(user, room);
             }
+            // At once: a pass may first wait for Discord.
+            announcePresence();
         });
         refresh();
     }
@@ -123,7 +131,7 @@ class VoiceRooms implements VoiceServer.Listener, AutoCloseable {
                 ready = false;
                 Set<String> rooms = new HashSet<>(groupRooms.keySet());
                 rooms.addAll(lobbyRooms.values());
-                String hub = server.hub();
+                hub = server.hub();
                 Map<String, String> targets = new HashMap<>();
                 locations.forEach((user, room) -> {
                     if (rooms.contains(room)) {
@@ -150,17 +158,8 @@ class VoiceRooms implements VoiceServer.Listener, AutoCloseable {
             return;
         }
         VoicePlan plan = planner.get();
-        String hub = server.hub();
-
-        Set<String> rooms = new HashSet<>(groupRooms.keySet());
-        rooms.addAll(lobbyRooms.values());
-        rooms.add(hub);
-        Set<String> present = new HashSet<>();
-        locations.forEach((user, room) -> {
-            if (rooms.contains(room)) {
-                present.add(user);
-            }
-        });
+        hub = server.hub();
+        Set<String> present = present();
 
         Map<String, String> targets = new LinkedHashMap<>();
         present.forEach(user -> targets.put(user, hub));
@@ -180,6 +179,27 @@ class VoiceRooms implements VoiceServer.Listener, AutoCloseable {
         targets.entrySet().removeIf(entry -> entry.getValue().equals(locations.get(entry.getKey())));
         move(targets);
         deleteEmptyRooms();
+        announcePresence();
+    }
+
+    /** The users in the hub or in a room made here. */
+    private Set<String> present() {
+        Set<String> rooms = new HashSet<>(groupRooms.keySet());
+        rooms.addAll(lobbyRooms.values());
+        rooms.add(hub);
+        Set<String> present = new HashSet<>();
+        locations.forEach((user, room) -> {
+            if (rooms.contains(room)) {
+                present.add(user);
+            }
+        });
+        return present;
+    }
+
+    private void announcePresence() {
+        if (hub != null) {
+            presence.accept(present());
+        }
     }
 
     /**

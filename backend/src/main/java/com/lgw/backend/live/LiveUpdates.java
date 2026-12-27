@@ -127,6 +127,13 @@ public class LiveUpdates implements AutoCloseable {
         });
     }
 
+    /** Something shown in every lobby and every game changed: sends their state to all who follow one. */
+    public void publishLobbiesAndGames() {
+        topics.keySet().stream()
+                .filter(topic -> topic.startsWith(lobbyTopic("")) || topic.startsWith(gameTopic("")))
+                .forEach(this::publish);
+    }
+
     /** Number of open streams on {@code topic}. */
     public int subscribers(String topic) {
         return topics.getOrDefault(topic, Set.of()).size();

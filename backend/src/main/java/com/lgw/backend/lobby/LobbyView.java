@@ -1,5 +1,6 @@
 package com.lgw.backend.lobby;
 
+import com.lgw.backend.live.VoicePresence;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,8 @@ import java.util.Map;
  *                             empty when the host can start it
  * @param gameId               the game, once started
  * @param createdAt            creation time
+ * @param inVoice              ids of the members in the voice channels of the game; {@code null} if unknown (no
+ *                             voice), and in the list of the lobbies
  */
 public record LobbyView(
         String id,
@@ -35,7 +38,21 @@ public record LobbyView(
         List<Member> members,
         List<String> problems,
         String gameId,
-        Instant createdAt) {
+        Instant createdAt,
+        List<String> inVoice) {
+
+    /** A lobby whose members in voice are unknown. */
+    public LobbyView(String id, LobbyStatus status, String hostId, String map, Map<String, Integer> roles,
+                     boolean customRoles, int phaseDurationSeconds, boolean compositionVisible, List<Member> members,
+                     List<String> problems, String gameId, Instant createdAt) {
+        this(id, status, hostId, map, roles, customRoles, phaseDurationSeconds, compositionVisible, members, problems,
+                gameId, createdAt, null);
+    }
+
+    LobbyView withVoice(VoicePresence voice) {
+        return new LobbyView(id, status, hostId, map, roles, customRoles, phaseDurationSeconds, compositionVisible,
+                members, problems, gameId, createdAt, voice.among(members.stream().map(Member::id).toList()));
+    }
 
     /**
      * The lobby as a player sees it: when the composition is hidden, only the host sees the roles ({@code roles}
@@ -48,7 +65,7 @@ public record LobbyView(
             return this;
         }
         return new LobbyView(id, status, hostId, map, null, customRoles, phaseDurationSeconds, compositionVisible,
-                members, problems, gameId, createdAt);
+                members, problems, gameId, createdAt, inVoice);
     }
 
     /**

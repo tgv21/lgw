@@ -4,6 +4,7 @@ import com.lgw.backend.auth.CurrentUser;
 import com.lgw.backend.auth.DiscordUser;
 import com.lgw.backend.game.GameService;
 import com.lgw.backend.live.LiveUpdates;
+import com.lgw.backend.live.VoicePresence;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyNotFoundException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -69,17 +70,19 @@ public class LobbyController {
 
     private final LobbyService lobbies;
     private final LiveUpdates live;
+    private final VoicePresence voice;
 
-    public LobbyController(LobbyService lobbies, LiveUpdates live) {
+    public LobbyController(LobbyService lobbies, LiveUpdates live, VoicePresence voice) {
         this.lobbies = lobbies;
         this.live = live;
+        this.voice = voice;
     }
 
     @PostMapping
     public ResponseEntity<LobbyView> create(@Valid @RequestBody SettingsRequest request,
                                             @CurrentUser DiscordUser user) {
         LobbyView lobby = lobbies.create(user, request.toSettings());
-        return ResponseEntity.created(URI.create("/api/lobbies/" + lobby.id())).body(lobby.visibleTo(user.id()));
+        return ResponseEntity.created(URI.create("/api/lobbies/" + lobby.id())).body(shown(lobby, user));
     }
 
     @GetMapping
@@ -94,7 +97,7 @@ public class LobbyController {
 
     @GetMapping("/{lobbyId}")
     public LobbyView get(@PathVariable String lobbyId, @CurrentUser DiscordUser user) {
-        return lobbies.get(lobbyId).visibleTo(user.id());
+        return shown(lobbies.get(lobbyId), user);
     }
 
     @GetMapping(path = "/{lobbyId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -105,19 +108,19 @@ public class LobbyController {
         // The stream also tells that the player has the lobby open: a member whose streams all closed leaves it.
         Runnable disconnected = lobbies.connect(lobbyId, user.id());
         return ResponseEntity.ok(live.subscribe(LiveUpdates.lobbyTopic(lobbyId),
-                () -> find(lobbyId).map(lobby -> lobby.visibleTo(user.id())), disconnected));
+                () -> find(lobbyId).map(lobby -> shown(lobby, user)), disconnected));
     }
 
     @PostMapping("/{lobbyId}/join")
     public LobbyView join(@PathVariable String lobbyId, @CurrentUser DiscordUser user) {
-        return lobbies.join(lobbyId, user).visibleTo(user.id());
+        return shown(lobbies.join(lobbyId, user), user);
     }
 
     /** 200 with the lobby, or 204 if the last member left and the lobby was deleted. */
     @PostMapping("/{lobbyId}/leave")
     public ResponseEntity<LobbyView> leave(@PathVariable String lobbyId, @CurrentUser DiscordUser user) {
         return lobbies.leave(lobbyId, user)
-                .map(lobby -> ResponseEntity.ok(lobby.visibleTo(user.id())))
+                .map(lobby -> ResponseEntity.ok(shown(lobby, user)))
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
@@ -125,18 +128,23 @@ public class LobbyController {
     @PostMapping("/{lobbyId}/host")
     public LobbyView transferHost(@PathVariable String lobbyId, @Valid @RequestBody HostRequest request,
                                   @CurrentUser DiscordUser user) {
-        return lobbies.transferHost(lobbyId, user, request.memberId()).visibleTo(user.id());
+        return shown(lobbies.transferHost(lobbyId, user, request.memberId()), user);
     }
 
     @PutMapping("/{lobbyId}/settings")
     public LobbyView settings(@PathVariable String lobbyId, @Valid @RequestBody SettingsRequest request,
                               @CurrentUser DiscordUser user) {
-        return lobbies.updateSettings(lobbyId, user, request.toSettings()).visibleTo(user.id());
+        return shown(lobbies.updateSettings(lobbyId, user, request.toSettings()), user);
     }
 
     @PostMapping("/{lobbyId}/start")
     public LobbyView start(@PathVariable String lobbyId, @CurrentUser DiscordUser user) {
-        return lobbies.start(lobbyId, user).visibleTo(user.id());
+        return shown(lobbies.start(lobbyId, user), user);
+    }
+
+    /** The lobby as {@code user} sees it, with who is in voice. */
+    private LobbyView shown(LobbyView lobby, DiscordUser user) {
+        return lobby.visibleTo(user.id()).withVoice(voice);
     }
 
     /** The lobbies as {@code user} sees them (hidden compositions: see {@link LobbyView#visibleTo}). */
