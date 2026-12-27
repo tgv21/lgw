@@ -47,6 +47,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  *   <li>{@code POST /api/games/{id}/couple-messages}: the logged-in lover writes to the other one → 200</li>
  *   <li>{@code POST /api/games/{id}/phase-skip}: the logged-in player votes to skip the phase, or withdraws their
  *       vote → 200; it ends at once when every living player voted</li>
+ *   <li>{@code POST /api/games/{id}/tie-break}: the logged-in player, mayor, chooses who is eliminated on a tie → 200</li>
+ *   <li>{@code POST /api/games/{id}/successor}: the logged-in player, dead mayor, names the next one → 200</li>
  *   <li>{@code GET /api/games/{id}/marks}: the marks of the werewolves during the current night, asked to the
  *       core ({@link GameMarks}). Only for the werewolves (403 for the other players); 409 once the game is
  *       over.</li>
@@ -127,6 +129,13 @@ public class GameController {
      * @param skip     {@code true} to vote, {@code false} to withdraw the vote
      */
     public record PhaseSkipRequest(String playerId, @NotNull Boolean skip) {
+    }
+
+    /**
+     * @param playerId the mayor who chooses: optional, the logged-in player (required without one)
+     * @param target   the player chosen
+     */
+    public record MayorChoiceRequest(String playerId, @NotBlank String target) {
     }
 
     private final GameService games;
@@ -241,6 +250,22 @@ public class GameController {
                                     @CurrentUser(required = false) DiscordUser user) {
         String player = actingPlayer(request.playerId(), user, "you can only vote as yourself");
         return shown(games.voteToSkipPhase(gameId, player, request.skip()), idOf(user));
+    }
+
+    /** The mayor chooses who is eliminated when the vote is tied. */
+    @PostMapping("/{gameId}/tie-break")
+    public GameView breakTie(@PathVariable String gameId, @Valid @RequestBody MayorChoiceRequest request,
+                             @CurrentUser(required = false) DiscordUser user) {
+        String player = actingPlayer(request.playerId(), user, "you can only choose as yourself");
+        return shown(games.breakTie(gameId, player, request.target()), idOf(user));
+    }
+
+    /** The dead mayor names their successor. */
+    @PostMapping("/{gameId}/successor")
+    public GameView nameSuccessor(@PathVariable String gameId, @Valid @RequestBody MayorChoiceRequest request,
+                                  @CurrentUser(required = false) DiscordUser user) {
+        String player = actingPlayer(request.playerId(), user, "you can only choose as yourself");
+        return shown(games.nameSuccessor(gameId, player, request.target()), idOf(user));
     }
 
     /** Reports a corpse of the player's place: the death is announced to everybody. */

@@ -57,6 +57,7 @@ import java.util.Set;
  * @param serverTime           when the backend sent this state: the clock of the browser may differ from the one of the
  *                             other dates by several seconds
  * @param phaseSkip            the anonymous votes to skip the current phase; {@code null} once the game is over
+ * @param mayor                the mayor, known by everybody; {@code null} before the election, or if nobody was elected
  */
 public record GameView(
         String id,
@@ -88,7 +89,8 @@ public record GameView(
         Map<String, Integer> teamsInPlay,
         int extraCapacity,
         Instant serverTime,
-        PhaseSkip phaseSkip) {
+        PhaseSkip phaseSkip,
+        Mayor mayor) {
 
     /** Team whose members see each other while the game runs. */
     static final String WEREWOLF = "WEREWOLF";
@@ -114,7 +116,7 @@ public record GameView(
         this(id, status, map, phase, day, phaseDurationSeconds, MoveCooldown.DEFAULT_SECONDS, phaseEndsAt, players,
                 voteResults, compositionVisible,
                 rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log, secrets, corpses,
-                List.of(), List.of(), 0, Secrecy.NONE, null, false, null, 0, null, null);
+                List.of(), List.of(), 0, Secrecy.NONE, null, false, null, 0, null, null, null);
     }
 
     /**
@@ -125,6 +127,21 @@ public record GameView(
      * @param voted whether the viewer voted
      */
     public record PhaseSkip(int votes, boolean voted) {
+    }
+
+    /**
+     * The mayor, elected on day 1, who decides when a vote is tied.
+     *
+     * @param playerId         the mayor; still them once dead (even if nobody knows it yet), until they have a successor
+     * @param tied             the most voted players while the mayor chooses who is eliminated, otherwise empty
+     * @param successionEndsAt until when the dead mayor may name their successor (one is then drawn at random), {@code null}
+     *                         if they may not now; only told to them while the game runs
+     */
+    public record Mayor(String playerId, List<String> tied, Instant successionEndsAt) {
+
+        public Mayor {
+            tied = tied == null ? List.of() : List.copyOf(tied);
+        }
     }
 
     /**
@@ -310,7 +327,10 @@ public record GameView(
                 viewerSecrets == null ? Map.of() : Map.of(viewerId, viewerSecrets), found, full, seenLeaving, revision,
                 Secrecy.NONE, inVoice, teamsVisible, compositionVisible || teamsVisible ? teamsInPlay : null,
                 extraCapacity, serverTime,
-                phaseSkip == null ? null : new PhaseSkip(phaseSkip.votes(), secrecy.skipVoters().contains(viewerId)));
+                phaseSkip == null ? null : new PhaseSkip(phaseSkip.votes(), secrecy.skipVoters().contains(viewerId)),
+                mayor == null ? null
+                        : new Mayor(mayor.playerId(), mayor.tied(),
+                                mayor.playerId().equals(viewerId) ? mayor.successionEndsAt() : null));
     }
 
     /** The state as sent to a browser at {@code now}, with who is in voice. */
@@ -320,7 +340,7 @@ public record GameView(
                 compositionVisible, rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log,
                 secrets, corpses, fullPlaces, departures, revision, secrecy,
                 voice.among(players.stream().map(PlayerView::id).toList()), teamsVisible, teamsInPlay, extraCapacity,
-                now, phaseSkip);
+                now, phaseSkip, mayor);
     }
 
     /**
@@ -563,6 +583,11 @@ public record GameView(
      *   <li>{@link #VOTE_STARTED}: the vote of the day is open (each day from day 2, right after daybreak);</li>
      *   <li>{@link #VOTE_RESULT}: the votes of {@code day} ({@code votes}: player id → count), {@code playerId} the
      *       eliminated player, {@code null} on a tie or without votes;</li>
+     *   <li>{@link #MAYOR_ELECTED}: day 1 ends, {@code playerId} is the mayor ({@code null} if nobody voted), {@code votes}
+     *       as above;</li>
+     *   <li>{@link #TIE_BREAK}: the vote is tied between {@code players}, the mayor {@code playerId} chooses;</li>
+     *   <li>{@link #MAYOR_NAMED}: {@code playerId} is the new mayor, named by the dead one (the only one of
+     *       {@code players}), or drawn at random ({@code reason} {@link #RANDOM});</li>
      *   <li>{@link #ROLE_ANNOUNCED}: a chatty seer saw a player whose role is {@code role} (neither the player nor
      *       the seer is told);</li>
      *   <li>{@link #IDIOT_REVEALED}: the vote designated {@code playerId}, the village idiot ({@code role},
@@ -645,6 +670,12 @@ public record GameView(
         public static final String COUPLE_LEFT = "COUPLE_LEFT";
         public static final String TELEPORTED = "TELEPORTED";
         public static final String PLACES_ENLARGED = "PLACES_ENLARGED";
+        public static final String MAYOR_ELECTED = "MAYOR_ELECTED";
+        public static final String TIE_BREAK = "TIE_BREAK";
+        public static final String MAYOR_NAMED = "MAYOR_NAMED";
+
+        /** The {@code reason} of a {@link #MAYOR_NAMED} whose mayor was drawn at random. */
+        public static final String RANDOM = "RANDOM";
 
         /** The secret entries that speak to one player about themselves: nobody else is told, not even the dead. */
         private static final Set<String> PERSONAL = Set.of(COUPLE_FORMED, COUPLE_JOINED, COUPLE_LEFT, MARKS_SENSED,
@@ -735,6 +766,20 @@ public record GameView(
 
         static LogEntry vote(Instant at, Phase phase, int day, Map<String, Integer> votes, String eliminatedId) {
             return new LogEntry(at, VOTE_RESULT, phase, day, eliminatedId, null, null, null, votes, null, null);
+        }
+
+        static LogEntry mayorElected(Instant at, Phase phase, int day, Map<String, Integer> votes, String mayor) {
+            return new LogEntry(at, MAYOR_ELECTED, phase, day, mayor, null, null, null, votes, null, null);
+        }
+
+        static LogEntry tieBreak(Instant at, Phase phase, int day, String mayor, List<String> tied) {
+            return new LogEntry(at, TIE_BREAK, phase, day, mayor, null, null, null, null, tied, null);
+        }
+
+        static LogEntry mayorNamed(Instant at, Phase phase, int day, String previous, String mayor,
+                                   boolean random) {
+            return new LogEntry(at, MAYOR_NAMED, phase, day, mayor, null, null, null, null, List.of(previous),
+                    random ? RANDOM : null);
         }
 
         static LogEntry roleAnnounced(Instant at, Phase phase, int day, String role) {

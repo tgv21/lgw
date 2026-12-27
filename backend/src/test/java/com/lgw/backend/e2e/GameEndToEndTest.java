@@ -502,8 +502,7 @@ class GameEndToEndTest {
 
     @Test
     @Order(6)
-    void thereIsNoVoteOnTheFirstDay() throws Exception {
-        // Votes start on day 2, two phases of at least a minute later: the vote itself is covered with the fake core.
+    void theVoteOfTheFirstDayElectsTheMayor() throws Exception {
         JsonNode game = createGame("""
                 {"map":"hamlet","players":["vic","val","wes"],"roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":60}
                 """);
@@ -511,9 +510,17 @@ class GameEndToEndTest {
         String werewolf = playersOfTeam(game, "WEREWOLF").getFirst();
         List<String> villagers = playersOfTeam(game, "VILLAGER");
 
-        JsonNode refused = abilityAs(gameId, villagers.get(0), "VOTE", werewolf).andReturnJson(status().isConflict());
-        assertThat(refused.get("detail").asString()).contains("first day");
-        assertThat(player(getGame(gameId), villagers.get(0)).get("voted").asBoolean()).isFalse();
+        abilityAs(gameId, villagers.get(0), "VOTE", villagers.get(1)).andExpect(status().isOk());
+        assertThat(getGame(gameId).get("mayor").isNull()).isTrue();
+        // Everybody skips the day: the election ends at once.
+        for (String voter : List.of(villagers.get(0), villagers.get(1), werewolf)) {
+            asUser(post("/api/games/{id}/phase-skip", gameId), voter, null)
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"skip\":true}").andExpect(status().isOk());
+        }
+        for (int i = 0; i < 100 && !"NIGHT".equals(getGame(gameId).get("phase").asString()); i++) {
+            Thread.sleep(50);
+        }
+        assertThat(getGame(gameId).get("mayor").get("playerId").asString()).isEqualTo(villagers.get(1));
         kill(gameId, werewolf).andExpect(status().isOk());
         assertThat(waitForStatus(gameId, "ENDED").get("voteResults").isEmpty()).isTrue();
     }

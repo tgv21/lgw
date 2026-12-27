@@ -16,6 +16,7 @@ import com.lgw.backend.role.RoleService;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -398,8 +399,41 @@ public class GameService implements CoreEventListener {
     }
 
     /**
+     * The mayor chooses who is eliminated among the most voted players of a tied vote. The day then ends at once.
+     *
+     * @return the game once the core accepted the choice
+     * @throws NotAllowedException      if they are not a player of the game
+     * @throws EventRejectedException   if they are not the mayor, there is no tie, or the target is not one of the tied
+     * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
+     */
+    public GameView breakTie(String gameId, String playerId, String target) {
+        if (!find(gameId).hasPlayer(playerId)) {
+            throw new NotAllowedException("you are not a player of this game");
+        }
+        return submitEvent(gameId, new PendingEvent(CoreEvent.BREAK_TIE, playerId),
+                new CoreCommand.BreakTie(gameId, playerId, target));
+    }
+
+    /**
+     * The dead mayor, once their corpse is gone, makes {@code target} the new mayor.
+     *
+     * @return the game once the core accepted the choice
+     * @throws NotAllowedException      if they are not a player of the game
+     * @throws EventRejectedException   if they are not the mayor, it is too early, or the target is dead
+     * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
+     */
+    public GameView nameSuccessor(String gameId, String playerId, String target) {
+        if (!find(gameId).hasPlayer(playerId)) {
+            throw new NotAllowedException("you are not a player of this game");
+        }
+        return submitEvent(gameId, new PendingEvent(CoreEvent.NAME_SUCCESSOR, playerId),
+                new CoreCommand.NameSuccessor(gameId, playerId, target));
+    }
+
+    /**
      * {@code reporterId} reports the corpse of {@code dead}, lying on their place: the death is announced to everybody
-     * with the role, and the corpse is taken away. Handled by the backend alone (the core does not know reports).
+     * with the role, and the corpse is taken away. Handled by the backend; the core is only told that the corpse is gone
+     * (a dead mayor may then name their successor).
      *
      * @return the game with the announcement
      * @throws GameNotFoundException  if the game is unknown
@@ -415,6 +449,12 @@ public class GameService implements CoreEventListener {
         game.report(reporterId, dead, clock.instant());
         changed(gameId);
         log.info("Game {}: {} reported the corpse of {}", gameId, reporterId, dead);
+        try {
+            sender.send(new CoreCommand.RemoveCorpse(gameId, dead));
+        } catch (IOException e) {
+            // The core takes the corpse away by itself, one day after the death.
+            log.warn("Game {}: could not tell the core that a corpse was reported: {}", gameId, e.getMessage());
+        }
         return game.view();
     }
 
@@ -595,6 +635,10 @@ public class GameService implements CoreEventListener {
             case CoreEvent.VoteCast cast -> onVoteCast(cast);
             case CoreEvent.PhaseSkipVoted voted -> onPhaseSkipVoted(voted);
             case CoreEvent.VoteResult result -> onVoteResult(result);
+            case CoreEvent.MayorElected elected -> onMayorElected(elected);
+            case CoreEvent.TieBreakStarted started -> onTieBreakStarted(started);
+            case CoreEvent.SuccessionOpened opened -> onSuccessionOpened(opened);
+            case CoreEvent.MayorNamed named -> onMayorNamed(named);
             case CoreEvent.RoleSeen seen -> onRoleSeen(seen);
             case CoreEvent.RoleAnnounced announced -> onRoleAnnounced(announced);
             case CoreEvent.PlayerProtected protection -> onPlayerProtected(protection);
@@ -810,6 +854,40 @@ public class GameService implements CoreEventListener {
         changed(event.gameId());
         log.info("Game {}: vote of day {}: {}, eliminated: {}", event.gameId(), event.day(), event.votes(),
                 event.eliminatedId());
+        completeEvent(event.gameId(), game, pending -> pending.type().equals(CoreEvent.BREAK_TIE));
+    }
+
+    private void onMayorElected(CoreEvent.MayorElected event) {
+        update(event.gameId(), "Mayor elected", game ->
+                game.electMayor(event.votes(), event.playerId(), clock.instant()));
+        log.info("Game {}: mayor elected: {} ({})", event.gameId(), event.playerId(), event.votes());
+    }
+
+    private void onTieBreakStarted(CoreEvent.TieBreakStarted event) {
+        update(event.gameId(), "Tie break", game ->
+                game.startTieBreak(event.tied(), Duration.ofSeconds(event.durationSeconds()), clock.instant()));
+        log.info("Game {}: tie between {}, the mayor {} chooses", event.gameId(), event.tied(), event.playerId());
+    }
+
+    private void onSuccessionOpened(CoreEvent.SuccessionOpened event) {
+        Instant endsAt = clock.instant().plusSeconds(event.durationSeconds());
+        update(event.gameId(), "Succession", game -> game.openSuccession(endsAt));
+        log.info("Game {}: the dead mayor {} may name their successor", event.gameId(), event.playerId());
+    }
+
+    private void onMayorNamed(CoreEvent.MayorNamed event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Mayor named in unknown game {}", event.gameId());
+            return;
+        }
+        game.nameMayor(event.previousId(), event.playerId(), event.random(), clock.instant());
+        changed(event.gameId());
+        log.info("Game {}: {} succeeds {} as mayor (at random: {})", event.gameId(), event.playerId(),
+                event.previousId(), event.random());
+        // A choice sent too late is answered by its rejection, not by the draw.
+        completeEvent(event.gameId(), game, pending -> !event.random() && pending.type().equals(CoreEvent.NAME_SUCCESSOR)
+                && pending.player().equals(event.previousId()));
     }
 
     private void onRoleSeen(CoreEvent.RoleSeen event) {
