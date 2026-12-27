@@ -4,6 +4,7 @@ import com.lgw.backend.auth.CurrentUser;
 import com.lgw.backend.auth.DiscordUser;
 import com.lgw.backend.game.GameExceptions.NotAllowedException;
 import com.lgw.backend.live.LiveUpdates;
+import com.lgw.backend.live.VoicePresence;
 import com.lgw.backend.map.GameMap;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -117,6 +118,7 @@ public class GameController {
 
     private final GameService games;
     private final LiveUpdates live;
+    private final VoicePresence voice;
     private final int defaultPhaseDurationSeconds;
     private final Set<String> admins;
 
@@ -124,11 +126,12 @@ public class GameController {
      * @param defaultPhaseDurationSeconds phase duration of the games created without one
      * @param admins                      Discord ids allowed to use the administration commands
      */
-    public GameController(GameService games, LiveUpdates live,
+    public GameController(GameService games, LiveUpdates live, VoicePresence voice,
                           @Value("${lgw.game.phase-duration-seconds:120}") int defaultPhaseDurationSeconds,
                           @Value("${lgw.admins:}") List<String> admins) {
         this.games = games;
         this.live = live;
+        this.voice = voice;
         this.defaultPhaseDurationSeconds = defaultPhaseDurationSeconds;
         this.admins = admins.stream().map(String::trim).filter(id -> !id.isEmpty()).collect(Collectors.toSet());
     }
@@ -140,17 +143,17 @@ public class GameController {
                 ? request.phaseDurationSeconds() : defaultPhaseDurationSeconds;
         GameView game = games.createGame(request.map(), request.players(), request.roles(), phaseDuration,
                 idOf(user));
-        return ResponseEntity.created(URI.create("/api/games/" + game.id())).body(game.visibleTo(idOf(user)));
+        return ResponseEntity.created(URI.create("/api/games/" + game.id())).body(shown(game, idOf(user)));
     }
 
     @GetMapping
     public List<GameView> list(@CurrentUser(required = false) DiscordUser user) {
-        return games.listGames().stream().map(game -> game.visibleTo(idOf(user))).toList();
+        return games.listGames().stream().map(game -> shown(game, idOf(user))).toList();
     }
 
     @GetMapping("/{gameId}")
     public GameView get(@PathVariable String gameId, @CurrentUser(required = false) DiscordUser user) {
-        return games.getGame(gameId).visibleTo(idOf(user));
+        return shown(games.getGame(gameId), idOf(user));
     }
 
     @GetMapping(path = "/{gameId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -161,7 +164,7 @@ public class GameController {
         }
         String viewer = idOf(user);
         return ResponseEntity.ok(live.subscribe(LiveUpdates.gameTopic(gameId),
-                () -> games.findGame(gameId).map(game -> game.visibleTo(viewer))));
+                () -> games.findGame(gameId).map(game -> shown(game, viewer))));
     }
 
     @GetMapping("/{gameId}/map")
@@ -184,14 +187,14 @@ public class GameController {
             throw new NotAllowedException("only an administrator can kill a player this way;"
                     + " players use their abilities (POST /api/games/{id}/abilities)");
         }
-        return games.killPlayer(gameId, request.target()).visibleTo(idOf(user));
+        return shown(games.killPlayer(gameId, request.target()), idOf(user));
     }
 
     @PostMapping("/{gameId}/moves")
     public GameView move(@PathVariable String gameId, @Valid @RequestBody MoveRequest request,
                          @CurrentUser(required = false) DiscordUser user) {
         String player = actingPlayer(request.playerId(), user, "you can only move yourself");
-        return games.movePlayer(gameId, player, request.destination()).visibleTo(idOf(user));
+        return shown(games.movePlayer(gameId, player, request.destination()), idOf(user));
     }
 
     @PostMapping("/{gameId}/abilities")
@@ -202,7 +205,7 @@ public class GameController {
                 ? games.useAbility(gameId, player, request.ability(), request.target())
                 : games.useAbility(gameId, player, request.ability(), request.target(), request.secondTarget(),
                         request.role());
-        return game.visibleTo(idOf(user));
+        return shown(game, idOf(user));
     }
 
     /** A living lover writes to the other one, on the chat of their couple. */
@@ -210,7 +213,7 @@ public class GameController {
     public GameView sendCoupleMessage(@PathVariable String gameId, @Valid @RequestBody CoupleMessageRequest request,
                                       @CurrentUser(required = false) DiscordUser user) {
         String player = actingPlayer(request.playerId(), user, "you can only write as yourself");
-        return games.sendCoupleMessage(gameId, player, request.text()).visibleTo(idOf(user));
+        return shown(games.sendCoupleMessage(gameId, player, request.text()), idOf(user));
     }
 
     /** Reports a corpse of the player's place: the death is announced to everybody. */
@@ -218,7 +221,12 @@ public class GameController {
     public GameView report(@PathVariable String gameId, @Valid @RequestBody ReportRequest request,
                            @CurrentUser(required = false) DiscordUser user) {
         String player = actingPlayer(request.playerId(), user, "you can only report as yourself");
-        return games.reportCorpse(gameId, player, request.corpse()).visibleTo(idOf(user));
+        return shown(games.reportCorpse(gameId, player, request.corpse()), idOf(user));
+    }
+
+    /** The game as {@code viewer} sees it, with who is in voice. */
+    private GameView shown(GameView game, String viewer) {
+        return game.visibleTo(viewer).withVoice(voice);
     }
 
     /** The logged-in player, who may only act as themselves; without one, the player named by the request. */

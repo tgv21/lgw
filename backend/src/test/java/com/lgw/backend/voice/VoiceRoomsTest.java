@@ -105,11 +105,13 @@ class VoiceRoomsTest {
 
     private final FakeServer server = new FakeServer();
     private volatile VoicePlan plan = new VoicePlan(Map.of(), Map.of());
+    /** Those told to be in voice; {@code null} until something is known. */
+    private volatile Set<String> presence;
     private volatile CountDownLatch passes = new CountDownLatch(0);
     private final VoiceRooms rooms = new VoiceRooms(server, () -> {
         passes.countDown();
         return plan;
-    });
+    }, now -> presence = now);
 
     @AfterEach
     void close() {
@@ -286,6 +288,24 @@ class VoiceRoomsTest {
         server.quit("bob");
         settle();
         assertThat(server.roomOf("bob")).isNull();
+    }
+
+    @Test
+    void tellsWhoIsInTheRoomsOfTheGameWhateverTheRoom() throws Exception {
+        server.locations.put("dan", "music");
+        assertThat(presence).isNull();
+        inHub("ana", "bob");
+        game(Set.of("ana"));
+        assertThat(presence).containsExactlyInAnyOrder("ana", "bob");
+
+        server.quit("ana");
+        server.join("dan", HUB);
+        settle();
+        assertThat(presence).containsExactlyInAnyOrder("bob", "dan");
+
+        server.join("bob", "music");
+        settle();
+        assertThat(presence).containsExactly("dan");
     }
 
     @Test

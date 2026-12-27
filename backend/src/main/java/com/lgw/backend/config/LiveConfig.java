@@ -2,6 +2,7 @@ package com.lgw.backend.config;
 
 import com.lgw.backend.game.GameService;
 import com.lgw.backend.live.LiveUpdates;
+import com.lgw.backend.live.VoicePresence;
 import com.lgw.backend.lobby.LobbyService;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,8 +16,13 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class LiveConfig {
 
+    @Bean
+    VoicePresence voicePresence() {
+        return new VoicePresence();
+    }
+
     @Bean(destroyMethod = "close")
-    LiveUpdates liveUpdates(GameService games, LobbyService lobbies,
+    LiveUpdates liveUpdates(GameService games, LobbyService lobbies, VoicePresence voice,
                             @Value("${lgw.live.timeout:30m}") Duration timeout,
                             @Value("${lgw.live.heartbeat:20s}") Duration heartbeat) {
         LiveUpdates live = new LiveUpdates(timeout, heartbeat);
@@ -25,6 +31,7 @@ public class LiveConfig {
             live.publish(LiveUpdates.lobbyTopic(lobbyId));
             live.publish(LiveUpdates.LOBBIES_TOPIC);
         });
+        voice.addChangeListener(live::publishLobbiesAndGames);
         return live;
     }
 }

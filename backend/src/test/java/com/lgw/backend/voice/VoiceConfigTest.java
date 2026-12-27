@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import com.lgw.backend.game.GameService;
+import com.lgw.backend.live.VoicePresence;
 import com.lgw.backend.lobby.LobbyService;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -22,6 +23,7 @@ class VoiceConfigTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(Properties.class, VoiceConfig.class)
             .withBean(GameService.class, () -> mock(GameService.class))
+            .withBean(VoicePresence.class)
             .withBean(LobbyService.class, () -> mock(LobbyService.class));
 
     @Test

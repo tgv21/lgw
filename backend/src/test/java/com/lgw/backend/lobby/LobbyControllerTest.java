@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,6 +22,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oauth2Login;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -39,12 +41,13 @@ import com.lgw.backend.core.CoreUnavailableException;
 import com.lgw.backend.game.GameExceptionHandler;
 import com.lgw.backend.game.GameExceptions.GameRejectedException;
 import com.lgw.backend.live.LiveUpdates;
+import com.lgw.backend.live.VoicePresence;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyConflictException;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyNotFoundException;
 import com.lgw.backend.lobby.LobbyExceptions.NotHostException;
 
 @WebMvcTest(LobbyController.class)
-@Import({SecurityConfig.class, GameExceptionHandler.class, LobbyExceptionHandler.class})
+@Import({SecurityConfig.class, GameExceptionHandler.class, LobbyExceptionHandler.class, VoicePresence.class})
 @ActiveProfiles("test")
 class LobbyControllerTest {
 
@@ -61,6 +64,20 @@ class LobbyControllerTest {
 
     @MockitoBean
     private LiveUpdates live;
+
+    @Autowired
+    private VoicePresence voice;
+
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD) // the voice stays known otherwise
+    void theLobbyTellsWhoIsInVoice() throws Exception {
+        when(lobbies.get("l1")).thenReturn(WAITING);
+        voice.update(Set.of("bob", "stranger"));
+
+        mvc.perform(get("/api/lobbies/l1").with(alice()))
+                .andExpect(jsonPath("$.inVoice.length()").value(1))
+                .andExpect(jsonPath("$.inVoice[0]").value("bob"));
+    }
 
     private static RequestPostProcessor alice() {
         return oauth2Login().attributes(attrs -> {

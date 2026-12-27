@@ -1,6 +1,7 @@
 package com.lgw.backend.voice;
 
 import com.lgw.backend.game.GameService;
+import com.lgw.backend.live.VoicePresence;
 import com.lgw.backend.lobby.LobbyService;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Bean;
@@ -30,9 +31,10 @@ public class VoiceConfig {
     }
 
     @Bean(destroyMethod = "close")
-    VoiceRooms voiceRooms(VoiceProperties properties, GameService games, LobbyService lobbies) {
+    VoiceRooms voiceRooms(VoiceProperties properties, GameService games, LobbyService lobbies,
+                          VoicePresence presence) {
         VoiceRooms rooms = new VoiceRooms(new JdaVoiceServer(properties),
-                () -> VoicePlan.of(lobbies.gathering(), games.voiceGroups()));
+                () -> VoicePlan.of(lobbies.gathering(), games.voiceGroups()), presence::update);
         games.addChangeListener(gameId -> rooms.refresh());
         lobbies.addChangeListener(lobbyId -> rooms.refresh());
         return rooms;

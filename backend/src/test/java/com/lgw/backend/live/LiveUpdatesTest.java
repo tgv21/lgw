@@ -66,6 +66,22 @@ class LiveUpdatesTest {
     }
 
     @Test
+    void whatIsShownInEveryLobbyAndGameIsSentToTheirSubscribersOnly() throws Exception {
+        List<RecordingEmitter> emitters = List.of(new RecordingEmitter(), new RecordingEmitter(), new RecordingEmitter());
+        List<String> topics = List.of(LiveUpdates.lobbyTopic("l1"), LiveUpdates.gameTopic("g1"),
+                LiveUpdates.LOBBIES_TOPIC);
+        for (int i = 0; i < topics.size(); i++) {
+            live.subscribe(topics.get(i), () -> Optional.of("state"), emitters.get(i));
+        }
+        await().until(() -> emitters.stream().allMatch(emitter -> emitter.updates().size() == 1));
+
+        live.publishLobbiesAndGames();
+
+        await().until(() -> emitters.get(0).updates().size() == 2 && emitters.get(1).updates().size() == 2);
+        assertThat(emitters.get(2).updates()).hasSize(1);
+    }
+
+    @Test
     void eachSubscriberGetsItsOwnState() {
         RecordingEmitter alice = new RecordingEmitter();
         RecordingEmitter bob = new RecordingEmitter();
