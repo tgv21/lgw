@@ -41,7 +41,9 @@ const lobby = computed<Lobby | null>(() => {
   return {
     ...base,
     map: chosen.map,
-    roles: chosen.randomTeams ? null : (chosen.roles ?? base.roles),
+    roles: chosen.randomTeams || chosen.balancedRoles ? null : (chosen.roles ?? base.roles ?? automaticRoles(base.members.length)),
+    balancedRoles: Boolean(chosen.balancedRoles),
+    randomCouple: Boolean(chosen.randomCouple),
     randomRoles: Boolean(chosen.randomTeams),
     teams: chosen.randomTeams ?? base.teams,
     customRoles: chosen.roles !== null,
@@ -167,6 +169,8 @@ async function update(changes: Partial<LobbySettings>) {
     compositionVisible: current.compositionVisible,
     teamsVisible: current.teamsVisible ?? false,
     randomTeams: current.randomRoles ? (current.teams ?? {}) : null,
+    balancedRoles: current.balancedRoles ?? false,
+    randomCouple: current.randomCouple ?? false,
     ...changes,
   }
   const longest = settings.phaseDurationSeconds
@@ -213,14 +217,30 @@ async function save(): Promise<boolean> {
 
 const changeMap = (map: string) => update({ map })
 
-/** How the roles are chosen: automatic, one by one by the host, or drawn from the size of each team. */
-type RoleMode = 'auto' | 'custom' | 'random'
-const roleMode = computed<RoleMode>(() => (lobby.value?.randomRoles ? 'random' : lobby.value?.customRoles ? 'custom' : 'auto'))
+/**
+ * How the roles are chosen: automatic, one by one by the host, drawn as a balanced composition, or drawn from the size
+ * of each team.
+ */
+type RoleMode = 'auto' | 'custom' | 'balanced' | 'random'
+const roleMode = computed<RoleMode>(() => {
+  if (lobby.value?.balancedRoles) return 'balanced'
+  if (lobby.value?.randomRoles) return 'random'
+  return lobby.value?.customRoles ? 'custom' : 'auto'
+})
+
+/** The automatic composition, as the backend makes it: one werewolf per 4 players, at least one. */
+function automaticRoles(players: number): Record<string, number> {
+  const werewolf = Math.max(1, Math.floor(players / 4))
+  return { villager: players - werewolf, werewolf }
+}
+
+/** The roles shown, or the automatic ones when a balanced draw hides them. */
+const startingRoles = () => lobby.value?.roles ?? automaticRoles(lobby.value?.members.length ?? 0)
 
 /** The size of each team of the roles shown, to start from. */
 function currentTeams(): Record<string, number> {
   const teams: Record<string, number> = { VILLAGER: 0, WEREWOLF: 0, SOLO: 0 }
-  for (const [role, count] of Object.entries(lobby.value?.roles ?? {})) {
+  for (const [role, count] of Object.entries(startingRoles())) {
     const team = baseTeam(role) ?? ROLES[role]?.team
     if (team) teams[team] = (teams[team] ?? 0) + count
   }
@@ -230,18 +250,25 @@ function currentTeams(): Record<string, number> {
 function setRoleMode(mode: RoleMode) {
   if (mode === roleMode.value) return
   if (mode === 'random') {
-    update({ roles: null, randomTeams: currentTeams() })
+    update({ roles: null, randomTeams: currentTeams(), balancedRoles: false })
     return
   }
   const wasRandom = lobby.value?.randomRoles
   const teams = lobby.value?.teams
-  const roles = wasRandom ? { villager: teams?.VILLAGER ?? 0, werewolf: teams?.WEREWOLF ?? 0 } : { ...lobby.value?.roles }
+  const roles = wasRandom ? { villager: teams?.VILLAGER ?? 0, werewolf: teams?.WEREWOLF ?? 0 } : { ...startingRoles() }
   update({
     roles: mode === 'custom' ? roles : null,
     randomTeams: null,
-    // Drawn roles are always hidden: back to a visible composition, the default.
+    balancedRoles: mode === 'balanced',
+    // Roles drawn by team are always hidden: back to a visible composition, the default.
     ...(wasRandom ? { compositionVisible: true, teamsVisible: false } : {}),
   })
+}
+
+/** With a random couple there is no cupid: those the host chose are taken away. */
+function setRandomCouple(randomCouple: boolean) {
+  const { cupid, ...roles } = lobby.value?.roles ?? {}
+  update(randomCouple && lobby.value?.customRoles && cupid ? { randomCouple, roles } : { randomCouple })
 }
 
 function changeTeam(team: string, delta: number) {
@@ -426,7 +453,12 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
 
       <div class="card">
         <h2 class="heading">Rôles</h2>
-        <div v-if="lobby.randomRoles" class="mt-3" data-test="random-roles">
+        <p v-if="lobby.balancedRoles" class="mt-3 text-sm text-ink" data-test="balanced-roles">
+          Une composition équilibrée sera tirée au hasard au lancement.
+          <template v-if="lobby.compositionVisible">Tout le monde la découvrira au début de la partie.</template>
+          <template v-else>Personne ne la connaîtra, pas même l'hôte.</template>
+        </p>
+        <div v-else-if="lobby.randomRoles" class="mt-3" data-test="random-roles">
           <p class="text-sm text-ink">Les rôles de chaque camp seront tirés au hasard au lancement. Personne ne les connaît, pas même l'hôte.</p>
           <div class="mt-3 max-w-sm">
             <div v-for="entry in hiddenTeams" :key="entry.team" class="flex items-center gap-1.5 border-b border-line py-1.5">
@@ -474,11 +506,14 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
         <p class="mt-2 text-sm text-ink" data-test="move-cooldown">
           Après un déplacement, un joueur attend {{ describeDuration(moveCooldown) }} avant le suivant.
         </p>
+        <p v-if="lobby.randomCouple" class="mt-2 text-sm text-ink" data-test="random-couple">
+          Deux joueurs tirés au hasard seront amoureux dès le début : ils gagnent ensemble, contre tous. Il n'y a pas de Cupidon.
+        </p>
         <p class="mt-2 text-sm text-ink-soft" data-test="composition">
           <template v-if="lobby.compositionVisible">Pendant la partie, chacun voit combien de joueurs vivants ont chaque rôle.</template>
-          <template v-else-if="lobby.randomRoles">Pendant la partie, chacun voit seulement combien de joueurs vivants compte chaque camp.</template>
+          <template v-else-if="lobby.randomRoles || (lobby.balancedRoles && lobby.teamsVisible)">Pendant la partie, chacun voit seulement combien de joueurs vivants compte chaque camp.</template>
           <template v-else-if="lobby.teamsVisible">Rôles cachés : {{ isHost ? 'les autres joueurs voient' : 'chacun voit' }} seulement combien de joueurs compte chaque camp, ici et pendant la partie.</template>
-          <template v-else-if="isHost">Composition cachée : les autres joueurs ne la voient pas, ni ici ni pendant la partie.</template>
+          <template v-else-if="isHost && !lobby.balancedRoles">Composition cachée : les autres joueurs ne la voient pas, ni ici ni pendant la partie.</template>
           <template v-else>Les rôles encore en jeu resteront cachés pendant la partie.</template>
         </p>
       </div>
@@ -498,6 +533,7 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
           <select id="lobby-roles" class="input" :value="roleMode" @change="setRoleMode(($event.target as HTMLSelectElement).value as RoleMode)">
             <option value="auto">Automatique (sans rôle spécial)</option>
             <option value="custom">Je choisis chaque rôle</option>
+            <option value="balanced">Au hasard et équilibré</option>
             <option value="random">Au hasard et cachés, par camp</option>
           </select>
         </div>
@@ -508,6 +544,10 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
         <label v-if="!lobby.compositionVisible && !lobby.randomRoles" class="flex items-center gap-2 pl-6 text-sm">
           <input id="lobby-teams" type="checkbox" class="h-4 w-4 accent-glow" :checked="lobby.teamsVisible" @change="update({ teamsVisible: ($event.target as HTMLInputElement).checked })" />
           Montrer le nombre de joueurs par camp
+        </label>
+        <label class="flex items-center gap-2 text-sm">
+          <input id="lobby-couple" type="checkbox" class="h-4 w-4 accent-glow" :checked="lobby.randomCouple" @change="setRandomCouple(($event.target as HTMLInputElement).checked)" />
+          Couple aléatoire (sans Cupidon)
         </label>
         <div>
           <label class="label" for="lobby-phase">Durée d'un jour et d'une nuit, en secondes</label>

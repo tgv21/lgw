@@ -72,6 +72,13 @@ export interface LobbySettings {
    * knowing them, not even the host; `null` or omitted: not drawn.
    */
   randomTeams?: Record<string, number> | null
+  /**
+   * Whether a balanced composition is drawn at the start (`roles` and `randomTeams` are then ignored); `null` or
+   * omitted: no. `compositionVisible` tells whether it is shown once the game runs.
+   */
+  balancedRoles?: boolean | null
+  /** Whether two players drawn at random are lovers from the start, without a cupid; `null` or omitted: no. */
+  randomCouple?: boolean | null
 }
 
 export type LobbyStatus = 'WAITING' | 'STARTING' | 'STARTED' | 'CLOSED'
@@ -104,6 +111,10 @@ export interface Lobby {
   teams?: Record<string, number> | null
   /** Whether the roles are drawn at the start, from `teams`: `roles` is then `null` for the host too. */
   randomRoles?: boolean
+  /** Whether a balanced composition is drawn at the start: `roles` and `teams` are then `null` for the host too. */
+  balancedRoles?: boolean
+  /** Whether two players drawn at random are lovers from the start of the game. */
+  randomCouple?: boolean
   members: LobbyMember[]
   /** What prevents the start, empty when the lobby is ready. */
   problems: string[]
