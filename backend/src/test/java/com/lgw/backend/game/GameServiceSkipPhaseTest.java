@@ -53,19 +53,19 @@ class GameServiceSkipPhaseTest {
     }
 
     @Test
-    void thePlayersOnlySeeHowManyVotedAndTheirOwnVote() {
-        assertThat(seenBy("a")).isEqualTo(new GameView.PhaseSkip(0, false));
+    void thePlayersOnlySeeTheirOwnVote() {
+        assertThat(seenBy("a")).isEqualTo(new GameView.PhaseSkip(false));
 
         GameView answer = service.voteToSkipPhase("g1", "a", true);
 
         assertThat(core.commands).contains(new CoreCommand.SkipPhase("g1", "a", true));
-        assertThat(answer.visibleTo("a").phaseSkip()).isEqualTo(new GameView.PhaseSkip(1, true));
-        assertThat(seenBy("b")).isEqualTo(new GameView.PhaseSkip(1, false));
+        assertThat(answer.visibleTo("a").phaseSkip()).isEqualTo(new GameView.PhaseSkip(true));
+        assertThat(seenBy("b")).isEqualTo(new GameView.PhaseSkip(false));
         assertThat(service.getGame("g1").visibleTo("b").secrecy().skipVoters()).isEmpty();
         assertThat(service.getGame("g1").log()).hasSize(1);
 
         service.voteToSkipPhase("g1", "a", false);
-        assertThat(seenBy("a")).isEqualTo(new GameView.PhaseSkip(0, false));
+        assertThat(seenBy("a")).isEqualTo(new GameView.PhaseSkip(false));
     }
 
     @Test
@@ -73,20 +73,8 @@ class GameServiceSkipPhaseTest {
         service.voteToSkipPhase("g1", "a", true);
         core.push(new CoreEvent.PhaseChanged("g1", "NIGHT", 1));
 
-        assertThat(seenBy("a")).isEqualTo(new GameView.PhaseSkip(0, false));
+        assertThat(seenBy("a")).isEqualTo(new GameView.PhaseSkip(false));
         assertThat(service.getGame("g1").phaseEndsAt()).isEqualTo(clock.instant().plusSeconds(60));
-    }
-
-    @Test
-    void aSecretDeathDoesNotChangeTheCountUntilItIsAnnounced() throws Exception {
-        service.voteToSkipPhase("g1", "a", true);
-        service.voteToSkipPhase("g1", "b", true);
-
-        core.push(new CoreEvent.PlayerKilled("g1", "a", null, "WEREWOLVES"));
-        assertThat(seenBy("b").votes()).isEqualTo(2);
-
-        core.push(new CoreEvent.PlayerKilled("g1", "b", null, "VOTE"));
-        assertThat(seenBy("w").votes()).isEqualTo(1);
     }
 
     @Test

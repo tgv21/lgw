@@ -198,9 +198,8 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 
 Games are normally started from a lobby; `POST /api/games` is for tools and tests.
 
-**Skipping a phase**: `phaseSkip` is `{"votes":3,"voted":true}`: how many players voted, and whether the viewer did.
-Who voted is never sent. The number of votes needed is not either, and the vote of a player killed in secret still
-counts in `votes`: both would betray a death nobody reported.
+**Skipping a phase**: `phaseSkip` is `{"voted":true}`: whether the viewer voted. Neither who voted, nor how many players
+did, nor how many votes are needed is ever sent: it would help to guess how many players are alive.
 
 **Day and night**: a game starts on day 1, then the core switches between `DAY` and `NIGHT` every
 `phaseDurationSeconds` (`PHASE_CHANGED`); `phaseEndsAt` is when the current phase ends, computed by the
