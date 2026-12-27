@@ -65,6 +65,13 @@ export interface LobbySettings {
   moveCooldownSeconds?: number | null
   /** Whether the players see the roles still in play during the game; `null` or omitted: visible. */
   compositionVisible?: boolean | null
+  /** Whether they see how many players each team has, even if the composition is hidden; `null` or omitted: no. */
+  teamsVisible?: boolean | null
+  /**
+   * Number of players per team (`VILLAGER`, `WEREWOLF`, `SOLO`), to have the roles drawn at the start without anybody
+   * knowing them, not even the host; `null` or omitted: not drawn.
+   */
+  randomTeams?: Record<string, number> | null
 }
 
 export type LobbyStatus = 'WAITING' | 'STARTING' | 'STARTED' | 'CLOSED'
@@ -82,7 +89,7 @@ export interface Lobby {
   status: LobbyStatus
   hostId: string
   map: string
-  /** Composition of the game: chosen by the host, or automatic; `null` when the host hid it from the others. */
+  /** Composition of the game: chosen by the host, or automatic; `null` when the host hid it from the others, or when it is drawn. */
   roles: Roles | null
   customRoles: boolean
   /** Length of a day and of a night. */
@@ -91,6 +98,12 @@ export interface Lobby {
   moveCooldownSeconds?: number
   /** Whether the players will see the roles still in play during the game. */
   compositionVisible: boolean
+  /** Whether the players see how many of them each team has, even if the composition is hidden. */
+  teamsVisible?: boolean
+  /** Number of players per team (`VILLAGER`, `WEREWOLF`, `SOLO`); `null` unless `teamsVisible`. */
+  teams?: Record<string, number> | null
+  /** Whether the roles are drawn at the start, from `teams`: `roles` is then `null` for the host too. */
+  randomRoles?: boolean
   members: LobbyMember[]
   /** What prevents the start, empty when the lobby is ready. */
   problems: string[]
@@ -237,6 +250,8 @@ export interface PlayerSecrets {
   pairing?: Pairing | null
   /** The couple of the viewer (or the one they were in, once broken); `null` if none. */
   couple?: CoupleSecrets | null
+  /** Trickster werewolf: the players they teleported (`TELEPORT`), without where they landed. */
+  teleports?: AbilityUse[]
 }
 
 /** A player who left the place of the viewer. */
@@ -279,6 +294,8 @@ export type GameLogType =
   | 'COUPLE_FORMED'
   | 'COUPLE_JOINED'
   | 'COUPLE_LEFT'
+  | 'TELEPORTED'
+  | 'PLACES_ENLARGED'
 
 /**
  * An announcement of the narrator, the same for every player. The fields that do not apply to its type are
@@ -312,9 +329,9 @@ export interface GameLogEntry {
   reason?: string
   /** `PLAYER_DIED`: who reported the corpse, which announced the death. */
   reporterId?: string
-  /** `BEAR_GROWLED`: the place of the bear tamer; like `playerId`, only told to the tamer while the game runs. */
+  /** `BEAR_GROWLED`: the place of the bear tamer; like `playerId`, only told to the tamer while the game runs. `TELEPORTED`: where the player landed. */
   place?: string
-  /** `BEAR_GROWLED`: the werewolves next to the tamer; `MARKS_SENSED`: the marks of the night. */
+  /** `BEAR_GROWLED`: the werewolves next to the tamer; `MARKS_SENSED`: the marks of the night; `PLACES_ENLARGED`: the seats gained since the start. */
   count?: number
   /** `DEATH_ABILITY`: the ability the dead player may still use (`SHOOT`). */
   ability?: string
@@ -365,6 +382,14 @@ export interface Game {
   compositionVisible?: boolean
   /** Number of living players of each role; `null` while the game runs if the composition is hidden. */
   rolesInPlay?: Roles | null
+  /** Whether the players see `teamsInPlay` even if the composition is hidden (a setting of the lobby). */
+  teamsVisible?: boolean
+  /** Number of living players of each team, by the team of their role; `null` while hidden. */
+  teamsInPlay?: Record<string, number> | null
+  /** Seats every place gained since the start of the game, on top of the capacities of the map. */
+  extraCapacity?: number
+  /** When the backend sent this state (ISO date): its clock is the one of the other dates. */
+  serverTime?: string | null
   winningTeam?: string | null
   winners?: string[] | null
   interruptionReason?: string | null

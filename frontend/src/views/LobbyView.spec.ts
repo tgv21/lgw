@@ -140,7 +140,7 @@ describe('LobbyView', () => {
     await view.find('button[aria-label="Un Simple Villageois de plus"]').trigger('click')
     await flushPromises()
 
-    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: { villager: 2, werewolf: 1 }, phaseDurationSeconds: 120, moveCooldownSeconds: 20, compositionVisible: true })
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: { villager: 2, werewolf: 1 }, phaseDurationSeconds: 120, moveCooldownSeconds: 20, compositionVisible: true, teamsVisible: false, randomTeams: null })
     expect(view.find('[data-role="villager"]').text()).toBe('2')
   })
 
@@ -196,7 +196,7 @@ describe('LobbyView', () => {
     await view.find('#lobby-phase').setValue('90')
     await flushPromises()
 
-    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 90, moveCooldownSeconds: 20, compositionVisible: true })
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 90, moveCooldownSeconds: 20, compositionVisible: true, teamsVisible: false, randomTeams: null })
     expect(view.find('[data-test="phase-duration"]').text()).toContain('1 min 30 s')
   })
 
@@ -256,7 +256,7 @@ describe('LobbyView', () => {
     for (const [seconds, text] of [['1', '1 s'], ['120', '2 min']] as const) {
       await input.setValue(seconds)
       await flushPromises()
-      expect(api.updateLobby).toHaveBeenLastCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 120, moveCooldownSeconds: Number(seconds), compositionVisible: true })
+      expect(api.updateLobby).toHaveBeenLastCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 120, moveCooldownSeconds: Number(seconds), compositionVisible: true, teamsVisible: false, randomTeams: null })
       expect(view.find('[data-test="move-cooldown"]').text()).toContain(`attend ${text} avant`)
     }
   })
@@ -323,7 +323,7 @@ describe('LobbyView', () => {
     await view.find('#lobby-composition').setValue(true)
     await flushPromises()
 
-    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 120, moveCooldownSeconds: 20, compositionVisible: false })
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', { map: 'hamlet', roles: null, phaseDurationSeconds: 120, moveCooldownSeconds: 20, compositionVisible: false, teamsVisible: false, randomTeams: null })
     expect(view.find('[data-test="composition"]').text()).toContain('les autres joueurs ne la voient pas')
     expect(view.find('[data-role="werewolf"]').exists()).toBe(true) // the host still sees it
   })
@@ -336,6 +336,71 @@ describe('LobbyView', () => {
     expect(view.find('[data-role]').exists()).toBe(false)
     expect(view.text()).not.toContain('Répartition automatique')
     expect(view.find('[data-test="composition"]').text()).toContain('resteront cachés')
+  })
+
+  it('lets the host show only the size of the teams of a hidden composition', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby({ compositionVisible: false }))
+    vi.mocked(api.updateLobby).mockResolvedValue(lobby({ compositionVisible: false, teamsVisible: true }))
+    const { view } = await mountAs('alice')
+
+    await view.find('#lobby-teams').setValue(true)
+    await flushPromises()
+
+    expect(api.updateLobby).toHaveBeenCalledWith('l1', expect.objectContaining({ compositionVisible: false, teamsVisible: true }))
+    expect(view.find('[data-test="composition"]').text()).toContain('chaque camp')
+  })
+
+  it('offers the size of the teams only when the composition is hidden', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    const { view } = await mountAs('alice')
+    expect(view.find('#lobby-teams').exists()).toBe(false)
+  })
+
+  it('shows the size of the teams to the others, without the roles', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(
+      lobby({ compositionVisible: false, roles: null, teamsVisible: true, teams: { VILLAGER: 3, WEREWOLF: 1 } }),
+    )
+    const { view } = await mountAs('bob')
+
+    expect(view.findAll('[data-test="teams"] li').map((li) => li.text())).toEqual(['3 Villageois', '1 Loups-Garous', '0 Solo'])
+    expect(view.find('[data-role]').exists()).toBe(false)
+  })
+
+  it('lets the host leave the roles to chance, choosing only the size of each side', async () => {
+    const drawn = { roles: null, compositionVisible: false, teamsVisible: true, randomRoles: true }
+    vi.mocked(api.lobby).mockResolvedValue(lobby())
+    vi.mocked(api.updateLobby).mockImplementation(async (_id, settings) => lobby({ ...drawn, teams: settings.randomTeams }))
+    const { view } = await mountAs('alice')
+
+    await view.find('#lobby-roles').setValue('random')
+    await flushPromises()
+    expect(api.updateLobby).toHaveBeenLastCalledWith('l1', expect.objectContaining({ roles: null, randomTeams: { VILLAGER: 1, WEREWOLF: 1, SOLO: 0 } }))
+    // The host does not see the roles either, and has nothing to hide.
+    expect(view.find('[data-role]').exists()).toBe(false)
+    expect(view.find('#lobby-composition').exists()).toBe(false)
+    expect(view.find('[data-test="teams-total"]').text()).toBe('Total : 2 pour 2 joueurs.')
+
+    await view.find('[aria-label="Solo : un de plus"]').trigger('click')
+    expect(view.find('[data-team-count="SOLO"]').text()).toBe('1')
+    expect(view.find('[data-test="teams-total"]').text()).toBe('Total : 3 pour 2 joueurs.')
+    expect(api.updateLobby).toHaveBeenLastCalledWith('l1', expect.objectContaining({ randomTeams: { VILLAGER: 1, WEREWOLF: 1, SOLO: 1 } }))
+    await flushPromises()
+
+    vi.mocked(api.updateLobby).mockResolvedValue(lobby({ customRoles: true }))
+    await view.find('#lobby-roles').setValue('custom')
+    await flushPromises()
+    expect(api.updateLobby).toHaveBeenLastCalledWith('l1', expect.objectContaining({ roles: { villager: 1, werewolf: 1 }, randomTeams: null, compositionVisible: true }))
+    expect(view.find('[data-role="villager"]').exists()).toBe(true)
+  })
+
+  it('shows the size of the sides of drawn roles to the others, without the buttons', async () => {
+    vi.mocked(api.lobby).mockResolvedValue(
+      lobby({ roles: null, compositionVisible: false, teamsVisible: true, randomRoles: true, teams: { VILLAGER: 1, WEREWOLF: 1, SOLO: 0 } }),
+    )
+    const { view } = await mountAs('bob')
+
+    expect(view.find('[data-team-count="WEREWOLF"]').text()).toBe('1')
+    expect(view.find('[data-test="random-roles"] button').exists()).toBe(false)
   })
 
   it('follows the lobby as it is pushed', async () => {

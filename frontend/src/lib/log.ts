@@ -221,6 +221,13 @@ function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: str
     }
     case 'COUPLE_LEFT':
       return line('brokenHeart', 'info', 'Ton couple est brisé', `Tu retournes dans ton camp : ${teamLabel(entry.team)}.`)
+    case 'TELEPORTED':
+      // Secret: only the player is told, not who did it.
+      return entry.playerId === viewerId
+        ? line('teleport', 'night', `Tu as été téléporté${entry.place ? ` : ${entry.place}` : ''}`, "Un loup-garou trublion t'a envoyé sur un lieu au hasard.")
+        : line('teleport', 'night', `${nameOf(game, entry.playerId)} a été téléporté${entry.place ? ` : ${entry.place}` : ''}`, 'En secret.')
+    case 'PLACES_ENLARGED':
+      return line('door', 'day', 'Le village s\'agrandit', 'Chaque lieu accueille un joueur de plus.')
     case 'GAME_ENDED': {
       const winners = (entry.players ?? []).map((id) => nameOf(game, id)).join(', ')
       if (!entry.team) return line('scales', 'end', 'Égalité : personne ne gagne', 'Les derniers joueurs sont morts en même temps.')
@@ -264,11 +271,12 @@ export function logSections(log: GameLogEntry[] | null | undefined): LogSection[
 }
 
 /**
- * Whether an entry pops up when it arrives: only the start of a day or a night. The other announcements wait in the
- * log (its tab counts them), so that the pop-ups stay readable.
+ * Whether an entry pops up when it arrives: only the start of a day or a night, and the teleportation of the viewer,
+ * who would not understand why they are elsewhere. The other announcements wait in the log (its tab counts them), so
+ * that the pop-ups stay readable.
  */
 export function popsUp(entry: GameLogEntry): boolean {
-  return entry.type === 'PHASE_CHANGED'
+  return entry.type === 'PHASE_CHANGED' || entry.type === 'TELEPORTED'
 }
 
 /** "14:05". */

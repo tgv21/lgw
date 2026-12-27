@@ -17,6 +17,7 @@ import {
   roleLabel,
   ROLES,
   teamColor,
+  teamCounts,
 } from '../lib/game'
 import Icon from '../components/Icon.vue'
 import PlayerToken from '../components/PlayerToken.vue'
@@ -40,11 +41,14 @@ const lobby = computed<Lobby | null>(() => {
   return {
     ...base,
     map: chosen.map,
-    roles: chosen.roles ?? base.roles,
+    roles: chosen.randomTeams ? null : (chosen.roles ?? base.roles),
+    randomRoles: Boolean(chosen.randomTeams),
+    teams: chosen.randomTeams ?? base.teams,
     customRoles: chosen.roles !== null,
     phaseDurationSeconds: chosen.phaseDurationSeconds ?? base.phaseDurationSeconds,
     moveCooldownSeconds: chosen.moveCooldownSeconds ?? base.moveCooldownSeconds,
     compositionVisible: chosen.compositionVisible ?? base.compositionVisible,
+    teamsVisible: chosen.teamsVisible ?? base.teamsVisible,
   }
 })
 const maps = ref<MapSummary[]>([])
@@ -161,6 +165,8 @@ async function update(changes: Partial<LobbySettings>) {
     phaseDurationSeconds: savedDuration,
     moveCooldownSeconds: moveCooldown.value,
     compositionVisible: current.compositionVisible,
+    teamsVisible: current.teamsVisible ?? false,
+    randomTeams: current.randomRoles ? (current.teams ?? {}) : null,
     ...changes,
   }
   const longest = settings.phaseDurationSeconds
@@ -207,8 +213,41 @@ async function save(): Promise<boolean> {
 
 const changeMap = (map: string) => update({ map })
 
-function setCustomRoles(custom: boolean) {
-  update({ roles: custom ? { ...lobby.value?.roles } : null })
+/** How the roles are chosen: automatic, one by one by the host, or drawn from the size of each team. */
+type RoleMode = 'auto' | 'custom' | 'random'
+const roleMode = computed<RoleMode>(() => (lobby.value?.randomRoles ? 'random' : lobby.value?.customRoles ? 'custom' : 'auto'))
+
+/** The size of each team of the roles shown, to start from. */
+function currentTeams(): Record<string, number> {
+  const teams: Record<string, number> = { VILLAGER: 0, WEREWOLF: 0, SOLO: 0 }
+  for (const [role, count] of Object.entries(lobby.value?.roles ?? {})) {
+    const team = baseTeam(role) ?? ROLES[role]?.team
+    if (team) teams[team] = (teams[team] ?? 0) + count
+  }
+  return teams
+}
+
+function setRoleMode(mode: RoleMode) {
+  if (mode === roleMode.value) return
+  if (mode === 'random') {
+    update({ roles: null, randomTeams: currentTeams() })
+    return
+  }
+  const wasRandom = lobby.value?.randomRoles
+  const teams = lobby.value?.teams
+  const roles = wasRandom ? { villager: teams?.VILLAGER ?? 0, werewolf: teams?.WEREWOLF ?? 0 } : { ...lobby.value?.roles }
+  update({
+    roles: mode === 'custom' ? roles : null,
+    randomTeams: null,
+    // Drawn roles are always hidden: back to a visible composition, the default.
+    ...(wasRandom ? { compositionVisible: true, teamsVisible: false } : {}),
+  })
+}
+
+function changeTeam(team: string, delta: number) {
+  const teams = { ...lobby.value?.teams }
+  teams[team] = Math.max(0, (teams[team] ?? 0) + delta)
+  update({ randomTeams: teams })
 }
 
 function changeRole(role: string, delta: number) {
@@ -331,6 +370,9 @@ const roleNames = computed(() => {
   return [...names]
 })
 const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.baseTeam ?? null
+/** The size of each team, for those the roles are hidden from, if the host chose to show it. */
+const hiddenTeams = computed(() => (lobby.value?.teams ? teamCounts(lobby.value.teams) : null))
+const teamsTotal = computed(() => (hiddenTeams.value ?? []).reduce((sum, entry) => sum + entry.count, 0))
 /** The roles by team: villagers, werewolves, solo. */
 const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
 </script>
@@ -384,9 +426,30 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
 
       <div class="card">
         <h2 class="heading">Rôles</h2>
-        <p v-if="!lobby.roles" class="mt-3 text-sm italic text-ink-soft" data-test="composition-hidden">
-          La composition est cachée : seul l'hôte la connaît.
-        </p>
+        <div v-if="lobby.randomRoles" class="mt-3" data-test="random-roles">
+          <p class="text-sm text-ink">Les rôles de chaque camp seront tirés au hasard au lancement. Personne ne les connaît, pas même l'hôte.</p>
+          <div class="mt-3 max-w-sm">
+            <div v-for="entry in hiddenTeams" :key="entry.team" class="flex items-center gap-1.5 border-b border-line py-1.5">
+              <span class="min-w-0 flex-1 font-bold" :class="teamColor(entry.team)">{{ entry.label }}</span>
+              <button v-if="isHost && waiting" class="btn-ghost size-8 p-0" :aria-label="`${entry.label} : un de moins`" @click="changeTeam(entry.team, -1)">−</button>
+              <span class="w-7 text-center text-lg font-bold tabular-nums" :class="!entry.count && 'text-ink-soft'" :data-team-count="entry.team">{{ entry.count }}</span>
+              <button v-if="isHost && waiting" class="btn-ghost size-8 p-0" :aria-label="`${entry.label} : un de plus`" @click="changeTeam(entry.team, 1)">+</button>
+            </div>
+          </div>
+          <p class="mt-2 text-xs" :class="teamsTotal === lobby.members.length ? 'text-ink-soft' : 'text-accent'" data-test="teams-total">
+            Total : {{ teamsTotal }} pour {{ lobby.members.length }} joueur{{ lobby.members.length > 1 ? 's' : '' }}.
+          </p>
+        </div>
+        <div v-else-if="!lobby.roles" class="mt-3">
+          <p class="text-sm italic text-ink-soft" data-test="composition-hidden">
+            La composition est cachée : seul l'hôte la connaît.
+          </p>
+          <ul v-if="hiddenTeams" class="mt-2 flex flex-wrap gap-x-6 gap-y-1" data-test="teams">
+            <li v-for="entry in hiddenTeams" :key="entry.team" :data-team="entry.team">
+              <span class="font-bold">{{ entry.count }}</span> <span :class="teamColor(entry.team)" class="font-bold">{{ entry.label }}</span>
+            </li>
+          </ul>
+        </div>
         <div v-else class="mt-3 grid gap-x-8 gap-y-6 sm:grid-cols-2">
           <section v-for="group in roleGroups" :key="group.team" :data-team="group.team" :class="group.roles.length > 6 && 'sm:col-span-2'">
             <h3 :class="teamColor(group.team)" class="text-base font-bold">{{ group.label }}</h3>
@@ -413,6 +476,8 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
         </p>
         <p class="mt-2 text-sm text-ink-soft" data-test="composition">
           <template v-if="lobby.compositionVisible">Pendant la partie, chacun voit combien de joueurs vivants ont chaque rôle.</template>
+          <template v-else-if="lobby.randomRoles">Pendant la partie, chacun voit seulement combien de joueurs vivants compte chaque camp.</template>
+          <template v-else-if="lobby.teamsVisible">Rôles cachés : {{ isHost ? 'les autres joueurs voient' : 'chacun voit' }} seulement combien de joueurs compte chaque camp, ici et pendant la partie.</template>
           <template v-else-if="isHost">Composition cachée : les autres joueurs ne la voient pas, ni ici ni pendant la partie.</template>
           <template v-else>Les rôles encore en jeu resteront cachés pendant la partie.</template>
         </p>
@@ -428,13 +493,21 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
             <option v-for="m in maps" :key="m.name" :value="m.name">{{ m.name }} ({{ describePlayerCounts(m.playerCounts) }})</option>
           </select>
         </div>
-        <label class="flex items-center gap-2 text-sm">
-          <input type="checkbox" class="h-4 w-4 accent-glow" :checked="lobby.customRoles" @change="setCustomRoles(($event.target as HTMLInputElement).checked)" />
-          Choisir les rôles moi-même
-        </label>
-        <label class="flex items-center gap-2 text-sm">
+        <div>
+          <label class="label" for="lobby-roles">Choix des rôles</label>
+          <select id="lobby-roles" class="input" :value="roleMode" @change="setRoleMode(($event.target as HTMLSelectElement).value as RoleMode)">
+            <option value="auto">Automatique (sans rôle spécial)</option>
+            <option value="custom">Je choisis chaque rôle</option>
+            <option value="random">Au hasard et cachés, par camp</option>
+          </select>
+        </div>
+        <label v-if="!lobby.randomRoles" class="flex items-center gap-2 text-sm">
           <input id="lobby-composition" type="checkbox" class="h-4 w-4 accent-glow" :checked="!lobby.compositionVisible" @change="update({ compositionVisible: !($event.target as HTMLInputElement).checked })" />
           Cacher la composition
+        </label>
+        <label v-if="!lobby.compositionVisible && !lobby.randomRoles" class="flex items-center gap-2 pl-6 text-sm">
+          <input id="lobby-teams" type="checkbox" class="h-4 w-4 accent-glow" :checked="lobby.teamsVisible" @change="update({ teamsVisible: ($event.target as HTMLInputElement).checked })" />
+          Montrer le nombre de joueurs par camp
         </label>
         <div>
           <label class="label" for="lobby-phase">Durée d'un jour et d'une nuit, en secondes</label>

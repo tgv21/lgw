@@ -32,9 +32,11 @@ import {
   SEE,
   teamColor,
   teamLabel,
+  TELEPORT,
   todaysSight,
   VOTE,
 } from '../lib/game'
+import { createServerClock } from '../lib/clock'
 import { describeLogEntry, popsUp } from '../lib/log'
 import Icon from '../components/Icon.vue'
 import CoupleChat from '../components/CoupleChat.vue'
@@ -53,6 +55,9 @@ const busy = ref(false)
 const lastMoveAt = ref(0)
 /** The marks of the pack tonight, for a werewolf; `null` otherwise, or not loaded yet. */
 const marks = ref<MarksByTarget | null>(null)
+/** The clock of the server, which the dates of the game are read with. */
+const serverClock = createServerClock()
+const clockOffset = ref(0)
 const now = ref(Date.now())
 
 const { error } = useLive<Game>({
@@ -69,6 +74,9 @@ const { error } = useLive<Game>({
  * live update (e.g. Warwick's flair, counted again right after his move).
  */
 function show(data: Game) {
+  serverClock.observe(data.serverTime)
+  clockOffset.value = serverClock.offset()
+  now.value = Date.now() + clockOffset.value
   if (isNewer(game.value, data)) game.value = data
 }
 
@@ -89,7 +97,7 @@ let clock: ReturnType<typeof setInterval> | undefined
 /** The roles of the core: which abilities each role has (who votes). */
 const roles = ref<GameRole[]>([])
 onMounted(() => {
-  clock = setInterval(() => (now.value = Date.now()), 200)
+  clock = setInterval(() => (now.value = Date.now() + clockOffset.value), 200)
   api.roles().then((list) => (roles.value = list), () => {})
 })
 onBeforeUnmount(() => clearInterval(clock))
@@ -255,7 +263,7 @@ async function act(action: () => Promise<Game>): Promise<boolean> {
 
 async function move(place: string) {
   if (await act(() => api.move(props.id, place))) {
-    lastMoveAt.value = Date.now()
+    lastMoveAt.value = Date.now() + clockOffset.value
   }
 }
 
@@ -276,6 +284,12 @@ async function see(target: string) {
 async function protect(target: string) {
   if (await act(() => api.useAbility(props.id, PROTECT, target))) {
     toast(target === meId.value ? 'Tu te protèges cette nuit.' : `Tu protèges ${findPlayer(game.value, target)?.name ?? target} cette nuit.`, 'shield')
+  }
+}
+
+async function teleport(target: string) {
+  if (await act(() => api.useAbility(props.id, TELEPORT, target))) {
+    toast(`${findPlayer(game.value, target)?.name ?? target} a été envoyé sur un lieu au hasard.`, 'teleport')
   }
 }
 
@@ -385,7 +399,7 @@ async function vote(target: string) {
     <div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-6">
       <!-- The map -->
       <section class="card h-fit overflow-clip p-0" :data-phase="game.phase">
-        <PhaseSky :phase="game.phase" :ends-at="running ? game.phaseEndsAt : null" :duration-ms="game.phaseDurationSeconds * 1000" />
+        <PhaseSky :phase="game.phase" :ends-at="running ? game.phaseEndsAt : null" :duration-ms="game.phaseDurationSeconds * 1000" :clock-offset="clockOffset" />
         <!-- Fixed height, never wrapping: the map below must not move when the texts change. -->
         <div class="px-4 py-2.5 sm:px-5">
           <div class="flex h-9 items-baseline justify-between gap-3 whitespace-nowrap">
@@ -419,6 +433,7 @@ async function vote(target: string) {
           @mark="mark"
           @see="see"
           @protect="protect"
+          @teleport="teleport"
           @assassinate="assassinate"
           @resurrect="resurrect"
           @report="report"
@@ -456,12 +471,12 @@ async function vote(target: string) {
           </nav>
   
           <div ref="panel" class="min-h-0 flex-1 overflow-y-auto p-5" role="tabpanel">
-            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" :now="now" @shoot="shoot" @pair="pair" @guess="guess" @devour="devour" @infect="infect" @see="see" @protect="protect" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
+            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" :now="now" @shoot="shoot" @pair="pair" @guess="guess" @devour="devour" @infect="infect" @see="see" @protect="protect" @teleport="teleport" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
             <div v-else-if="currentTab === 'players'" class="space-y-5">
               <RolesInPlay :game="game" :roles="roles" />
               <div>
                 <h2 class="heading">Joueurs</h2>
-                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" :now="now" @shoot="shoot" @devour="devour" @mark="mark" @vote="vote" @see="see" @protect="protect" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
+                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" :now="now" @shoot="shoot" @devour="devour" @mark="mark" @vote="vote" @see="see" @protect="protect" @teleport="teleport" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
               </div>
             </div>
             <CoupleChat v-else-if="currentTab === 'couple'" :game="game" :me-id="meId" :busy="busy" @send="sendCoupleMessage" />

@@ -6,7 +6,8 @@
 //
 // Hovering a player's token opens their card: name, role when known, vote and marks, and the actions the viewer
 // can take on them now ("Voter" by day, "Marquer" at night for a werewolf, confirmed since a mark is final, "Sonder"
-// for a seer and "Protéger" for the bodyguard by day, "Assassiner" at night for the assassin, confirmed too). The
+// for a seer and "Protéger" for the bodyguard by day, "Assassiner" at night for the assassin, confirmed too, "Téléporter" at
+// night for the trickster werewolf). The
 // card stays open while the mouse goes onto it. Until it is locked, the mouse goes through it: passing over a
 // token hidden by the card opens that player's card. Clicking the card or the token locks it (gold border, also
 // for touch screens); clicking anywhere else unlocks and closes it.
@@ -47,6 +48,8 @@ import {
   canReport,
   canResurrect,
   canSee,
+  canTeleport,
+  capacityOf,
   corpsesOn,
   canVote,
   initials,
@@ -87,6 +90,7 @@ const emit = defineEmits<{
   mark: [playerId: string]
   see: [playerId: string]
   protect: [playerId: string]
+  teleport: [playerId: string]
   assassinate: [playerId: string]
   resurrect: [playerId: string]
   report: [playerId: string]
@@ -177,6 +181,8 @@ interface Token {
   /** Whether the viewer (a seer) can see their role, or (the bodyguard) protect them, now. */
   seeable: boolean
   protectable: boolean
+  /** Whether the viewer (the trickster werewolf) can teleport them now. */
+  teleportable: boolean
   /** Whether the viewer (the assassin) can kill them now. */
   assassinable: boolean
   /** Whether the viewer (the white werewolf) can devour them, or (a dead hunter) shoot them, now. */
@@ -238,13 +244,15 @@ const places = computed<Place[]>(() =>
     const known = seesPlace(props.game, props.meId, node.name)
     return {
       ...node,
+      // The size of the circle stays the one of the map; the seats gained during the game only count.
+      capacity: capacityOf(props.game, node),
       x: positions.value[node.name]?.x ?? 0,
       y: positions.value[node.name]?.y ?? 0,
       r: radius(node),
       here,
       known,
       // Around the viewer, the backend says which places are full, without saying who is there.
-      full: (known && here.length >= node.capacity) || Boolean(props.game.fullPlaces?.includes(node.name)),
+      full: (known && here.length >= capacityOf(props.game, node)) || Boolean(props.game.fullPlaces?.includes(node.name)),
       mine: Boolean(me.value?.alive && me.value.position === node.name),
       reachable: myNeighbours.value.has(node.name),
       move: canMoveTo(props.map, props.game, props.meId, node.name, props.cooldownLeft),
@@ -303,6 +311,7 @@ const tokens = computed<Token[]>(() =>
         markable: canMark(props.game, props.meId, player, props.marks, props.roles),
         seeable: canSee(props.game, props.meId, player, props.roles),
         protectable: canProtect(props.game, props.meId, player, props.roles),
+        teleportable: canTeleport(props.game, props.meId, player, props.roles),
         assassinable: canAssassinate(props.game, props.meId, player, props.roles),
         devourable: canDevour(props.game, props.meId, player, props.roles),
         shootable: canShoot(props.game, props.meId, player, props.now),
@@ -571,9 +580,9 @@ function confirmThen(action: Confirmed, token: Token) {
 
 const isConfirming = (action: Confirmed, token: Token) => confirming.value === `${action}:${token.player.id}`
 
-/** Whether the viewer can act on the player now (vote, mark, see, protect, assassinate). */
+/** Whether the viewer can act on the player now (vote, mark, see, protect, teleport, assassinate). */
 function acts(token: Token): boolean {
-  return token.votable || token.markable || token.seeable || token.protectable || token.assassinable || token.devourable || token.shootable
+  return token.votable || token.markable || token.seeable || token.protectable || token.teleportable || token.assassinable || token.devourable || token.shootable
 }
 
 function tokenCursor(token: Token): string {
@@ -1007,6 +1016,15 @@ function onPlaceClick(place: Place) {
           @click.stop="emit('protect', hovered.player.id)"
         >
           <Icon name="shield" /> Protéger
+        </button>
+        <button
+          v-if="hovered.teleportable"
+          class="btn-ghost whitespace-nowrap px-3 py-1 text-xs"
+          :disabled="busy"
+          data-test="token-teleport"
+          @click.stop="emit('teleport', hovered.player.id)"
+        >
+          <Icon name="teleport" /> Téléporter
         </button>
       </div>
     </div>

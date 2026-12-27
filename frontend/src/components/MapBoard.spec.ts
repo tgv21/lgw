@@ -40,6 +40,11 @@ describe('MapBoard', () => {
     expect(board.find('[data-place="barn"]').text()).toContain('1/2')
   })
 
+  it('counts the seats every place gained', () => {
+    const board = mountBoard({ game: { ...game, extraCapacity: 2 } })
+    expect(board.find('[data-place="barn"]').text()).toContain('1/4')
+  })
+
   it('shows on each token whether the player is in voice, and nothing when it is unknown', () => {
     const board = mountBoard({ game: { ...game, inVoice: ['bob'] } })
     expect(board.find('[data-token="bob"] [data-test="token-voice"]').attributes('data-connected')).toBe('true')

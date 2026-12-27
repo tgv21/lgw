@@ -120,7 +120,7 @@ describe('PlayerList', () => {
       ...game,
       players: [
         { ...game.players[0]!, role: 'seer', team: 'VILLAGER' },
-        { ...game.players[1]!, role: 'bodyguard', team: 'VILLAGER' },
+        { ...game.players[1]!, role: 'bodyguard', team: 'VILLAGER', position: 'barn' },
         game.players[2]!,
       ],
     }
@@ -129,6 +129,9 @@ describe('PlayerList', () => {
     await bySeer.find('[data-player="bob"] [data-test="see"]').trigger('click')
     expect(bySeer.emitted('see')).toEqual([['bob']])
     expect(bySeer.find('[data-test="protect"]').exists()).toBe(false)
+    // Not a player who is elsewhere.
+    const apart: Game = { ...roles, players: roles.players.map((p) => (p.id === 'bob' ? { ...p, position: null } : p)) }
+    expect(mount(PlayerList, { props: { game: apart, meId: 'alice' } }).find('[data-test="see"]').exists()).toBe(false)
 
     const guarded: Game = { ...roles, secrets: { bob: { seenRoles: [], protections: [{ day: 2, playerId: 'alice' }], loners: null } } }
     const byBodyguard = mount(PlayerList, { props: { game: roles, meId: 'bob' } })

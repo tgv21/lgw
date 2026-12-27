@@ -3,7 +3,7 @@
 // seen, when the dead died (and how, for the vote only), who voted today; the "Voter" buttons by day and the
 // werewolf's "Marquer" buttons at night, with the marks of the
 // pack (only given to the werewolves), the seer's "Sonder" and the bodyguard's "Protéger" buttons by day, the
-// assassin's "Assassiner" at night; on a corpse of the viewer's place, "Signaler" (the death is announced) and the
+// assassin's "Assassiner" and the trickster werewolf's "Téléporter" at night; on a corpse of the viewer's place, "Signaler" (the death is announced) and the
 // witch's "Ressusciter". A death nobody announced is not shown: the player still looks alive, unless the viewer
 // knows (the backend decides).
 import { computed, ref } from 'vue'
@@ -22,6 +22,7 @@ import {
   canReport,
   canResurrect,
   canSee,
+  canTeleport,
   corpseOf,
   canVote,
   deathLabel,
@@ -51,6 +52,7 @@ const emit = defineEmits<{
   vote: [playerId: string]
   see: [playerId: string]
   protect: [playerId: string]
+  teleport: [playerId: string]
   assassinate: [playerId: string]
   resurrect: [playerId: string]
   report: [playerId: string]
@@ -173,6 +175,15 @@ function markedBy(player: Player): string | null {
             @click="emit('protect', player.id)"
           >
             <Icon name="shield" /> Protéger
+          </button>
+          <button
+            v-if="canTeleport(game, meId, player, roles)"
+            class="btn-ghost px-3 py-1.5 text-xs"
+            :disabled="busy"
+            data-test="teleport"
+            @click="emit('teleport', player.id)"
+          >
+            <Icon name="teleport" /> Téléporter
           </button>
           <button
             v-if="canMark(game, meId, player, marks, roles)"

@@ -1,7 +1,7 @@
 // What a player can do in a game, as shown by the interface. The backend and the core still decide:
 // these checks only avoid sending moves that would be refused.
 
-import type { Corpse, Departure, Game, GameMap, GameRole, Phase, Player, PlayerSecrets, Protection, RoleSight, VoteResult } from '../api/types'
+import type { AbilityUse, Corpse, Departure, Game, GameMap, GameRole, MapNode, Phase, Player, PlayerSecrets, Protection, RoleSight, VoteResult } from '../api/types'
 
 /** Time between two moves of a player, in seconds, when the backend does not say the one of the game. */
 export const DEFAULT_MOVE_COOLDOWN_SECONDS = 20
@@ -105,6 +105,7 @@ export const ROLES: Record<string, RoleInfo> = {
   cupid: { label: 'Cupidon', plural: 'Cupidons', team: 'VILLAGER' },
   kira: { label: 'Kira', plural: 'Kiras', team: 'SOLO' },
   infect_father: { label: 'Infect Père des Loups', plural: 'Infects Pères des Loups', team: 'WEREWOLF' },
+  trickster_werewolf: { label: 'Loup-Garou Trublion', plural: 'Loups-Garous Trublions', team: 'WEREWOLF' },
   white_werewolf: { label: 'Loup-Garou Blanc', plural: 'Loups-Garous Blancs', team: 'SOLO' },
 }
 
@@ -157,6 +158,19 @@ export function groupRolesByTeam(roles: string[], baseTeamOf: (role: string) => 
     .map(([team, members]) => ({ team, label: GROUP_LABELS[team] ?? (team === 'OTHER' ? 'Autres' : teamLabel(team, true)), roles: members }))
 }
 
+/** How many players a team has. */
+export interface TeamCount {
+  team: string
+  label: string
+  count: number
+}
+
+/** The size of each team: always the villagers, the werewolves and the solo players (0 included), then any other. */
+export function teamCounts(teams: Record<string, number> | null | undefined): TeamCount[] {
+  const names = [...new Set([...Object.keys(GROUP_LABELS), ...Object.keys(teams ?? {})])]
+  return names.map((team) => ({ team, label: GROUP_LABELS[team] ?? teamLabel(team, true), count: teams?.[team] ?? 0 }))
+}
+
 /**
  * The werewolves' ability: at night, mark living players on the same place, each once. At dawn, the player marked by
  * the most werewolves is devoured (drawn at random on a tie).
@@ -169,11 +183,11 @@ export const VOTE = 'VOTE'
 /** Passive ability of the werewolves: one more move during the night. */
 export const NIGHT_SPEED = 'NIGHT_SPEED'
 
-/** The seers' ability: by day, once per day, learn the role of another living player, wherever they are. */
+/** The seers' ability: by day, once per day, learn the role of another living player of their place. */
 export const SEE = 'SEE'
 
 /**
- * The bodyguard's ability: by day, once per day, protect a living player (themselves included) from the werewolves
+ * The bodyguard's ability: by day, once per day, protect a living player of their place (themselves included) from the werewolves
  * of the following night; never the same player two days in a row.
  */
 export const PROTECT = 'PROTECT'
@@ -214,6 +228,9 @@ export const INFECT = 'INFECT'
 /** The white werewolf's ability: a night out of two, a living player of their place dies at dawn. */
 export const DEVOUR = 'DEVOUR'
 
+/** The trickster werewolf's ability: at night, once per night, send another living player to a random place. */
+export const TELEPORT = 'TELEPORT'
+
 /** Longest message of the chat of a couple. */
 export const MAX_COUPLE_MESSAGE_LENGTH = 500
 
@@ -233,6 +250,7 @@ const KNOWN_ABILITIES: Record<string, string[]> = {
   cupid: [PAIR, VOTE],
   kira: [GUESS, VOTE],
   infect_father: [MARK, INFECT, VOTE, NIGHT_SPEED],
+  trickster_werewolf: [MARK, TELEPORT, VOTE, NIGHT_SPEED],
   white_werewolf: [MARK, DEVOUR, VOTE, NIGHT_SPEED],
 }
 
@@ -282,6 +300,7 @@ export function mySecrets(game: Game | null | undefined, viewerId: string | null
     infected: found?.infected ?? null,
     pairing: found?.pairing ?? null,
     couple: found?.couple ?? null,
+    teleports: found?.teleports ?? [],
   }
 }
 
@@ -306,7 +325,7 @@ export function protectionOf(game: Game | null | undefined, viewerId: string | n
 
 /**
  * Whether `seerId` can see the role of `target` now (`SEE`): by day (day 1 included), a living seer who did not see
- * anybody today, another living player whose role they did not see yet, wherever they are.
+ * anybody today, another living player of their place whose role they did not see yet.
  */
 export function canSee(
   game: Game | null | undefined,
@@ -324,13 +343,15 @@ export function canSee(
       !todaysSight(game, seerId) &&
       target?.alive &&
       target.id !== seerId &&
+      target.position &&
+      target.position === seer.position &&
       !seen.some((sight) => sight.playerId === target.id),
   )
 }
 
 /**
  * Whether `bodyguardId` can protect `target` now (`PROTECT`): by day, a living bodyguard who did not protect anybody
- * today, a living player (themselves included) who was not protected by them yesterday.
+ * today, a living player of their place (themselves included) who was not protected by them yesterday.
  */
 export function canProtect(
   game: Game | null | undefined,
@@ -347,8 +368,43 @@ export function canProtect(
       hasAbility(bodyguard, PROTECT, roles) &&
       !protectionOf(game, bodyguardId, game.day) &&
       target?.alive &&
+      target.position &&
+      target.position === bodyguard.position &&
       protectionOf(game, bodyguardId, game.day - 1)?.playerId !== target.id,
   )
+}
+
+/**
+ * Whether `tricksterId` can teleport `target` now (`TELEPORT`): at night, a living trickster werewolf who did not
+ * teleport anybody tonight, another living player, wherever they are.
+ */
+export function canTeleport(
+  game: Game | null | undefined,
+  tricksterId: string | null | undefined,
+  target: Player | null | undefined,
+  roles?: GameRole[] | null,
+): boolean {
+  const trickster = findPlayer(game, tricksterId)
+  return Boolean(
+    game?.status === 'RUNNING' &&
+      game.phase === 'NIGHT' &&
+      trickster?.alive &&
+      hasAbility(trickster, TELEPORT, roles) &&
+      !tonightsTeleport(game, tricksterId) &&
+      target?.alive &&
+      target.id !== tricksterId,
+  )
+}
+
+/** Whom the viewer (a trickster werewolf) teleported during the current night; `null` if nobody. */
+export function tonightsTeleport(game: Game | null | undefined, viewerId: string | null | undefined): AbilityUse | null {
+  if (game?.phase !== 'NIGHT') return null
+  return mySecrets(game, viewerId).teleports?.find((use) => use.day === game.day) ?? null
+}
+
+/** How many players a place holds for now: its capacity on the map, and the seats gained since the start. */
+export function capacityOf(game: Game | null | undefined, node: Pick<MapNode, 'capacity'>): number {
+  return node.capacity + (game?.extraCapacity ?? 0)
 }
 
 /** The corpse of `playerId`, if it still lies on the map. */
@@ -719,7 +775,7 @@ export function canMoveTo(
   if (!neighbours(map, me.position).has(place)) return { ok: false, reason: "Ce lieu n'est pas relié au tien." }
   const node = map?.nodes?.find((n) => n.name === place)
   const here = occupants(game)[place]?.length ?? 0
-  if ((node && here >= node.capacity) || game.fullPlaces?.includes(place)) return { ok: false, reason: 'Ce lieu est plein.' }
+  if ((node && here >= capacityOf(game, node)) || game.fullPlaces?.includes(place)) return { ok: false, reason: 'Ce lieu est plein.' }
   if (me.movesLeft === 0) {
     return { ok: false, reason: `Plus de déplacement avant ${game.phase === 'NIGHT' ? "l'aube" : 'la nuit'}.` }
   }
