@@ -22,7 +22,9 @@ const text = (e: Partial<GameLogEntry>, viewer: string | null = 'alice') => desc
 
 describe('describeLogEntry', () => {
   it('tells the phases', () => {
-    expect(text({ type: 'GAME_STARTED' })).toBe('La partie commence : jour 1.')
+    expect(text({ type: 'GAME_STARTED' })).toBe(
+      'La partie commence : jour 1. Votez avant la nuit pour élire le maire : il tranchera les égalités.',
+    )
     expect(text({ type: 'PHASE_CHANGED', phase: 'NIGHT', day: 1 })).toBe("La nuit 1 tombe : le village s'endort.")
     expect(text({ type: 'PHASE_CHANGED', phase: 'DAY', day: 2 })).toBe('Jour 2 : le village se réveille.')
   })
@@ -48,6 +50,23 @@ describe('describeLogEntry', () => {
     )
     expect(text({ type: 'VOTE_RESULT', votes: { alice: 1, bob: 1 } })).toBe("Vote du jour 1 : égalité, personne n'est éliminé.")
     expect(text({ type: 'VOTE_RESULT', votes: {} })).toBe("Vote du jour 1 : personne n'a voté, personne n'est éliminé.")
+  })
+
+  it('tells the election, the ties and the succession of the mayor', () => {
+    expect(text({ type: 'MAYOR_ELECTED', votes: { bob: 2 }, playerId: 'bob' })).toBe(
+      "Bob est élu maire. En cas d'égalité, le maire choisit qui est éliminé.",
+    )
+    expect(text({ type: 'MAYOR_ELECTED', votes: { alice: 2 }, playerId: 'alice' })).toContain('Tu es élu maire.')
+    expect(text({ type: 'MAYOR_ELECTED', votes: {} })).toBe("Pas de maire. Personne n'a voté : une égalité n'éliminera personne.")
+    expect(text({ type: 'TIE_BREAK', day: 2, playerId: 'bob', players: ['alice', 'carol'] })).toBe(
+      'Égalité au vote du jour 2. Le maire doit trancher entre : toi, Carol.',
+    )
+    expect(text({ type: 'MAYOR_NAMED', playerId: 'carol', players: ['bob'] })).toBe(
+      "Carol devient maire. Bob, l'ancien maire, a fait son choix.",
+    )
+    expect(text({ type: 'MAYOR_NAMED', playerId: 'carol', players: ['bob'], reason: 'RANDOM' })).toBe(
+      "Carol devient maire. Bob, l'ancien maire, n'a pas choisi à temps : le sort a décidé.",
+    )
   })
 
   it('splits each announcement into a title and a detail, for the cards of the log', () => {

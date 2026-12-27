@@ -107,7 +107,8 @@ export function describeLogEntry(game: Game | null | undefined, entry: GameLogEn
 function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: string | null): LogLine {
   switch (entry.type) {
     case 'GAME_STARTED':
-      return line('dice', 'info', `La partie commence : ${phaseLabel(entry.phase, entry.day).toLowerCase()}`)
+      return line('dice', 'info', `La partie commence : ${phaseLabel(entry.phase, entry.day).toLowerCase()}`,
+        'Votez avant la nuit pour élire le maire : il tranchera les égalités.')
     case 'PHASE_CHANGED':
       return entry.phase === 'NIGHT'
         ? line('moon', 'night', `La nuit ${entry.day} tombe : le village s'endort`)
@@ -167,6 +168,23 @@ function tell(game: Game | null | undefined, entry: GameLogEntry, viewerId?: str
           ? `${nameOf(game, entry.playerId)} est désigné par le village.`
           : "égalité, personne n'est éliminé."
       return line('vote', 'vote', title, outcome.charAt(0).toUpperCase() + outcome.slice(1), `${title} : ${outcome}`)
+    }
+    case 'MAYOR_ELECTED': {
+      if (!entry.playerId) return line('mayor', 'vote', 'Pas de maire', "Personne n'a voté : une égalité n'éliminera personne.")
+      return line('mayor', 'vote', entry.playerId === viewerId ? 'Tu es élu maire' : `${nameOf(game, entry.playerId)} est élu maire`,
+        entry.playerId === viewerId ? 'En cas d\'égalité, tu choisis qui est éliminé.' : 'En cas d\'égalité, le maire choisit qui est éliminé.')
+    }
+    case 'TIE_BREAK': {
+      const tied = (entry.players ?? []).map((id) => (id === viewerId ? 'toi' : nameOf(game, id))).join(', ')
+      return line('mayor', 'vote', `Égalité au vote du jour ${entry.day}`,
+        `${entry.playerId === viewerId ? 'Tu dois' : 'Le maire doit'} trancher entre : ${tied}.`)
+    }
+    case 'MAYOR_NAMED': {
+      const previous = entry.players?.[0]
+      return line('mayor', 'vote', entry.playerId === viewerId ? 'Tu deviens maire' : `${nameOf(game, entry.playerId)} devient maire`,
+        entry.reason === 'RANDOM'
+          ? `${previous === viewerId ? "Tu n'as" : `${nameOf(game, previous)}, l'ancien maire, n'a`} pas choisi à temps : le sort a décidé.`
+          : previous === viewerId ? "C'est toi qui l'as choisi." : `${nameOf(game, previous)}, l'ancien maire, a fait son choix.`)
     }
     case 'ROLE_ANNOUNCED':
       // The role only: neither the seen player nor the seer is told.

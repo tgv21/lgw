@@ -293,6 +293,12 @@ describe('MapBoard', () => {
     expect(board.find('[data-token="alice"] [data-test="token-marked"]').exists()).toBe(true)
   })
 
+  it('marks the mayor with a medal', () => {
+    const board = mountBoard({ game: { ...game, mayor: { playerId: 'alice', tied: [], successionEndsAt: null } } })
+    expect(board.find('[data-token="alice"] [data-test="token-mayor"]').exists()).toBe(true)
+    expect(board.findAll('[data-test="token-mayor"]')).toHaveLength(1)
+  })
+
   it('only counts the players of the own place while the game runs', () => {
     // As the backend sends it to alice: bob is not on her place, his position is hidden.
     const seenByAlice: Game = { ...game, players: [game.players[0]!, { ...game.players[1]!, position: null }] }

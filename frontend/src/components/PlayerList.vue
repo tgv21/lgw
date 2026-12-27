@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The players of a game, the living first: name, role when known (the role of the dead is announced), place when
-// seen, when the dead died (and how, for the vote only), who voted today; the "Voter" buttons by day and the
+// seen, when the dead died (and how, for the vote only), who is the mayor; the "Voter" buttons by day and the
 // werewolf's "Marquer" buttons at night, with the marks of the
 // pack (only given to the werewolves), the seer's "Sonder" and the bodyguard's "Protéger" buttons by day, the
 // assassin's "Assassiner" and the trickster werewolf's "Téléporter" at night; on a corpse of the viewer's place, "Signaler" (the death is announced) and the
@@ -25,6 +25,8 @@ import {
   canTeleport,
   corpseOf,
   canVote,
+  isMayor,
+  voteLabel,
   deathLabel,
   findPlayer,
   isHidden,
@@ -86,7 +88,7 @@ function confirmThen(action: Confirmed, player: Player) {
 
 const isConfirming = (action: Confirmed, player: Player) => confirming.value === `${action}:${player.id}`
 
-/** Against whom the viewer voted today. */
+/** For whom the viewer voted today. */
 const myVote = () => findPlayer(props.game, props.meId)?.votedFor ?? null
 
 /** The living first (in the order of the game), then the dead, in the order they died. */
@@ -118,6 +120,7 @@ function markedBy(player: Player): string | null {
       </span>
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm font-bold" :class="!player.alive && 'text-ink-soft line-through'">
+          <span v-if="isMayor(game, player.id)" class="text-accent" title="Maire" data-test="mayor"><Icon name="mayor" /><span class="sr-only">Maire :</span></span>
           {{ player.name }}
           <span v-if="player.id === meId" class="font-normal text-accent">(toi)</span>
         </p>
@@ -129,9 +132,6 @@ function markedBy(player: Player): string | null {
           <span v-else class="text-wolf">mort<template v-if="deathLabel(game, player)"> ({{ deathLabel(game, player) }})</template></span>
           <template v-if="!player.alive && corpseOf(game, player.id)">
             <span class="text-ink" data-test="corpse"><Icon name="skull" /> corps à {{ corpseOf(game, player.id)!.place }}, pas encore signalé</span>
-          </template>
-          <template v-if="game.status === 'RUNNING' && game.phase === 'DAY' && player.alive && player.voted">
-            <span class="text-accent" data-test="voted">a voté</span>
           </template>
           <template v-if="game.status === 'RUNNING' && player.alive && player.roleRevealed">
             <span class="text-accent" data-test="revealed">révélé<template v-if="player.lostAbilities?.includes(VOTE)">, ne vote plus</template></span>
@@ -156,7 +156,7 @@ function markedBy(player: Player): string | null {
             data-test="vote"
             @click="emit('vote', player.id)"
           >
-            {{ myVote() ? 'Voter plutôt' : 'Voter' }}
+            {{ voteLabel(game, meId) }}
           </button>
           <button
             v-if="canSee(game, meId, player, roles)"

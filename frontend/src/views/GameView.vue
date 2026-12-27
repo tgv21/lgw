@@ -20,6 +20,7 @@ import {
   SHOOT,
   findPlayer,
   formatCountdown,
+  isElection,
   isNewer,
   MARK,
   type MarksByTarget,
@@ -41,6 +42,7 @@ import { describeLogEntry, popsUp } from '../lib/log'
 import Icon from '../components/Icon.vue'
 import CoupleChat from '../components/CoupleChat.vue'
 import GameLog from '../components/GameLog.vue'
+import MayorChoice from '../components/MayorChoice.vue'
 import PhaseSkip from '../components/PhaseSkip.vue'
 import PhaseSky from '../components/PhaseSky.vue'
 import MapBoard from '../components/MapBoard.vue'
@@ -349,8 +351,20 @@ async function skipPhase(skip: boolean) {
 }
 
 async function vote(target: string) {
+  const election = isElection(game.value)
   if (await act(() => api.useAbility(props.id, VOTE, target))) {
-    toast(`Tu votes contre ${findPlayer(game.value, target)?.name ?? target}.`)
+    const name = findPlayer(game.value, target)?.name ?? target
+    toast(election ? `Tu votes pour ${name} comme maire.` : `Tu votes contre ${name}.`)
+  }
+}
+
+async function breakTie(target: string) {
+  await act(() => api.breakTie(props.id, target))
+}
+
+async function nameSuccessor(target: string) {
+  if (await act(() => api.nameSuccessor(props.id, target))) {
+    toast(`${findPlayer(game.value, target)?.name ?? target} devient maire.`, 'mayor')
   }
 }
 </script>
@@ -404,6 +418,8 @@ async function vote(target: string) {
         </span>
       </span>
     </button>
+
+    <MayorChoice :game="game" :me-id="meId" :busy="busy" :now="now" @break-tie="breakTie" @successor="nameSuccessor" />
 
     <div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-6">
       <!-- The map -->

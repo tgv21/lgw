@@ -102,17 +102,26 @@ describe('PlayerList', () => {
     expect(list.emitted('vote')).toEqual([['bob']])
   })
 
-  it('shows who voted, and the viewer their own vote', () => {
+  it('does not show who voted, only the viewer their own vote', () => {
     const voted: Game = {
       ...game,
       players: [{ ...game.players[0]!, voted: true, votedFor: 'bob' }, { ...game.players[1]!, voted: true }, game.players[2]!],
     }
     const list = mount(PlayerList, { props: { game: voted, meId: 'alice' } })
 
-    expect(list.find('[data-player="alice"] [data-test="voted"]').exists()).toBe(true)
-    expect(list.find('[data-player="bob"] [data-test="voted"]').exists()).toBe(true)
+    expect(list.text()).not.toContain('a voté')
     expect(list.find('[data-player="bob"] [data-test="my-vote"]').exists()).toBe(true)
     expect(list.find('[data-player="bob"] [data-test="vote"]').exists()).toBe(false) // already their vote
+  })
+
+  it('shows the mayor, and elects them on the first day', () => {
+    const list = mount(PlayerList, { props: { game: { ...game, mayor: { playerId: 'bob', tied: [], successionEndsAt: null } }, meId: 'alice' } })
+    expect(list.findAll('[data-test="mayor"]')).toHaveLength(1)
+    expect(list.find('[data-player="bob"] [data-test="mayor"]').attributes('title')).toBe('Maire')
+
+    const election = mount(PlayerList, { props: { game: { ...game, day: 1 }, meId: 'alice' } })
+    expect(election.find('[data-test="mayor"]').exists()).toBe(false)
+    expect(election.find('[data-player="bob"] [data-test="vote"]').text()).toBe('Élire maire')
   })
 
   it('lets a seer see and a bodyguard protect, by day, from the list', async () => {

@@ -52,6 +52,8 @@ import {
   capacityOf,
   corpsesOn,
   canVote,
+  isMayor,
+  voteLabel,
   initials,
   knownRoleLabel,
   type MarksByTarget,
@@ -171,7 +173,8 @@ interface Token {
   isMe: boolean
   /** Whether they are in voice on Discord; `null`: unknown, not shown. */
   inVoice: boolean | null
-  /** Whether the viewer voted against them today. */
+  isMayor: boolean
+  /** Whether the viewer voted for them today. */
   myVote: boolean
   /** Whether the pack marked them tonight (only the werewolves know the marks). */
   marked: boolean
@@ -305,6 +308,7 @@ const tokens = computed<Token[]>(() =>
         avatar: player.avatarUrl && !brokenAvatars.has(player.id) ? player.avatarUrl : null,
         isMe: player.id === props.meId,
         inVoice: props.game.inVoice?.includes(player.id) ?? null,
+        isMayor: isMayor(props.game, player.id),
         myVote: props.game.status === 'RUNNING' && Boolean(me.value?.votedFor) && me.value?.votedFor === player.id,
         marked: props.game.status === 'RUNNING' && (props.marks?.[player.id]?.length ?? 0) > 0,
         votable: canVote(props.game, props.meId, player, props.roles),
@@ -848,6 +852,11 @@ function onPlaceClick(place: Place) {
           <circle r="7.5" :fill="token.inVoice ? 'var(--color-voice)' : 'var(--color-wolf-fill)'" stroke="var(--print-dark)" stroke-width="1.500" />
           <Icon :name="token.inVoice ? 'mic' : 'micOff'" class="text-white" :at="{ x: 0, y: 0, size: 10.5 }" />
         </g>
+        <!-- The mayor: a medal at the top of the token. -->
+        <g v-if="token.isMayor" class="pointer-events-none" data-test="token-mayor">
+          <circle :cx="token.x" :cy="token.y - TOKEN_R" r="8.5" fill="#f4c443" stroke="var(--print-dark)" stroke-width="2" />
+          <Icon name="mayor" class="text-on-glow" :at="{ x: token.x, y: token.y - TOKEN_R, size: 12 }" />
+        </g>
         <!-- Badges: the viewer's vote (gold), a mark of the pack (red). -->
         <g v-if="token.myVote" class="pointer-events-none" data-test="token-my-vote">
           <circle :cx="token.x + TOKEN_R * 0.75" :cy="token.y - TOKEN_R * 0.75" r="7" fill="#f4c443" stroke="var(--print-dark)" stroke-width="2" />
@@ -947,6 +956,7 @@ function onPlaceClick(place: Place) {
         <span v-if="hovered.myVote" class="text-accent"><Icon name="vote" /> ton vote</span>
         <span v-if="markedBy(hovered.player)" class="text-wolf"><Icon name="wolf" /> {{ markedBy(hovered.player) }}</span>
       </p>
+      <p v-if="hovered.isMayor" class="mt-0.5 whitespace-nowrap text-xs text-accent" data-test="token-is-mayor"><Icon name="mayor" /> maire</p>
       <p v-if="hovered.guarded" class="mt-0.5 whitespace-nowrap text-xs text-village"><Icon name="shield" /> sous ta protection</p>
       <p v-if="hovered.lover && !hovered.isMe" class="mt-0.5 whitespace-nowrap text-xs text-couple"><Icon name="heart" /> amoureux</p>
       <div v-if="acts(hovered)" class="mt-2 flex gap-2">
@@ -957,7 +967,7 @@ function onPlaceClick(place: Place) {
           data-test="token-vote"
           @click.stop="onVote(hovered)"
         >
-          {{ me?.votedFor ? 'Voter plutôt' : 'Voter' }}
+          {{ voteLabel(game, meId) }}
         </button>
         <button
           v-if="hovered.markable"
