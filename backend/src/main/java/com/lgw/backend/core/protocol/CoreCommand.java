@@ -33,9 +33,11 @@ public sealed interface CoreCommand {
      * @param players              unique ids of the players
      * @param roles                number of players per role name, e.g. {@code {"villager": 3, "werewolf": 2}}
      * @param phaseDurationSeconds duration of a day and of a night, in seconds (strictly positive)
+     * @param moveCooldownSeconds  minimum time between two moves of a player, in seconds (from 1 to
+     *                             {@code phaseDurationSeconds})
      */
     record CreateGame(String gameId, String map, List<String> players, Map<String, Integer> roles,
-                      int phaseDurationSeconds) implements CoreCommand {
+                      int phaseDurationSeconds, int moveCooldownSeconds) implements CoreCommand {
     }
 
     /**

@@ -108,7 +108,7 @@ class GameServiceTest {
 
         GameView game = service.createGame(MAP, PLAYERS, ROLES, PHASE, "discord-42");
 
-        assertThat(core.commands).containsExactly(new CoreCommand.CreateGame("g1", MAP, PLAYERS, ROLES, PHASE));
+        assertThat(core.commands).containsExactly(new CoreCommand.CreateGame("g1", MAP, PLAYERS, ROLES, PHASE, 20));
         assertThat(game.id()).isEqualTo("g1");
         assertThat(game.status()).isEqualTo(GameStatus.RUNNING);
         assertThat(game.map()).isEqualTo(MAP);
@@ -603,12 +603,12 @@ class GameServiceTest {
     void aGameMayHideTheRolesInPlay() {
         coreAcceptsEverything();
 
-        GameView game = service.createGame(MAP, PLAYERS, ROLES, PHASE, "alice", null, false);
+        GameView game = service.createGame(MAP, PLAYERS, ROLES, PHASE, 20, "alice", null, false);
 
         assertThat(game.compositionVisible()).isFalse();
         assertThat(game.visibleTo("alice").rolesInPlay()).isNull();
         // The core is not told: the setting belongs to the backend.
-        assertThat(core.commands).contains(new CoreCommand.CreateGame("g1", MAP, PLAYERS, ROLES, PHASE));
+        assertThat(core.commands).contains(new CoreCommand.CreateGame("g1", MAP, PLAYERS, ROLES, PHASE, 20));
     }
 
     // --- Admin kills ---
@@ -689,6 +689,30 @@ class GameServiceTest {
         // The next move is possible 20 s after this one (the core enforces it; the backend only shows it).
         assertThat(afterMove.players().getFirst().nextMoveAt()).isEqualTo(clock.instant().plusSeconds(20));
         assertThat(afterMove.players().get(1).nextMoveAt()).isNull();
+    }
+
+    @Test
+    void theNextMoveFollowsTheMoveCooldownOfTheGame() {
+        core.script = command -> switch (command) {
+            case CoreCommand.CreateGame create -> List.of(new CoreEvent.GameCreated(create.gameId(), MAP, ROLE_OF,
+                    TEAM_OF, Map.of(), Map.of("alice", "barn", "bob", "barn", "carol", "chapel"), "DAY", 1, PHASE,
+                    (long) create.moveCooldownSeconds()));
+            case CoreCommand.MovePlayer move ->
+                    List.of(new CoreEvent.PlayerMoved(move.gameId(), move.playerId(), "barn", move.destination()));
+            default -> core.answerMapQuery(command);
+        };
+        GameView game = service.createGame(MAP, PLAYERS, ROLES, PHASE, 5, "alice", null, true);
+        assertThat(core.commands).contains(new CoreCommand.CreateGame("g1", MAP, PLAYERS, ROLES, PHASE, 5));
+        assertThat(game.moveCooldownSeconds()).isEqualTo(5);
+
+        GameView afterMove = service.movePlayer(game.id(), "alice", "well");
+
+        Instant next = clock.instant().plusSeconds(5);
+        assertThat(afterMove.players().getFirst().nextMoveAt()).isEqualTo(next);
+        // Those who saw the player leave see it for as long; the setting itself is public.
+        GameView seenByBob = afterMove.visibleTo("bob");
+        assertThat(seenByBob.departures()).containsExactly(new GameView.Departure("alice", "barn", "well", next));
+        assertThat(seenByBob.moveCooldownSeconds()).isEqualTo(5);
     }
 
     @Test

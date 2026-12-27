@@ -11,7 +11,7 @@ class LobbyViewTest {
 
     private static LobbyView lobby(boolean compositionVisible) {
         return new LobbyView("l1", LobbyStatus.WAITING, "alice", "hamlet", Map.of("villager", 2, "werewolf", 1),
-                true, 120, compositionVisible,
+                true, 120, 20, compositionVisible,
                 List.of(new LobbyView.Member("alice", "Alice", null), new LobbyView.Member("bob", "Bob", null)),
                 List.of(), null, Instant.parse("2026-12-20T12:00:00Z"));
     }

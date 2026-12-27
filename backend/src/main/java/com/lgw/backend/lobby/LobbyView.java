@@ -17,6 +17,7 @@ import java.util.Map;
  * @param customRoles          {@code true} if the host chose the roles, {@code false} if they follow the number
  *                             of players
  * @param phaseDurationSeconds duration of a day and of a night in the game
+ * @param moveCooldownSeconds  minimum time between two moves of a player in the game
  * @param compositionVisible   whether the players see the roles still in play during the game
  * @param members             players in the lobby, in order of arrival
  * @param problems             what prevents the game from starting (wrong number of players for the map…);
@@ -34,6 +35,7 @@ public record LobbyView(
         Map<String, Integer> roles,
         boolean customRoles,
         int phaseDurationSeconds,
+        int moveCooldownSeconds,
         boolean compositionVisible,
         List<Member> members,
         List<String> problems,
@@ -43,15 +45,15 @@ public record LobbyView(
 
     /** A lobby whose members in voice are unknown. */
     public LobbyView(String id, LobbyStatus status, String hostId, String map, Map<String, Integer> roles,
-                     boolean customRoles, int phaseDurationSeconds, boolean compositionVisible, List<Member> members,
-                     List<String> problems, String gameId, Instant createdAt) {
-        this(id, status, hostId, map, roles, customRoles, phaseDurationSeconds, compositionVisible, members, problems,
-                gameId, createdAt, null);
+                     boolean customRoles, int phaseDurationSeconds, int moveCooldownSeconds,
+                     boolean compositionVisible, List<Member> members, List<String> problems, String gameId, Instant createdAt) {
+        this(id, status, hostId, map, roles, customRoles, phaseDurationSeconds, moveCooldownSeconds,
+                compositionVisible, members, problems, gameId, createdAt, null);
     }
 
     LobbyView withVoice(VoicePresence voice) {
-        return new LobbyView(id, status, hostId, map, roles, customRoles, phaseDurationSeconds, compositionVisible,
-                members, problems, gameId, createdAt, voice.among(members.stream().map(Member::id).toList()));
+        return new LobbyView(id, status, hostId, map, roles, customRoles, phaseDurationSeconds, moveCooldownSeconds,
+                compositionVisible, members, problems, gameId, createdAt, voice.among(members.stream().map(Member::id).toList()));
     }
 
     /**
@@ -64,8 +66,8 @@ public record LobbyView(
         if (compositionVisible || hostId.equals(viewerId) || roles == null) {
             return this;
         }
-        return new LobbyView(id, status, hostId, map, null, customRoles, phaseDurationSeconds, compositionVisible,
-                members, problems, gameId, createdAt, inVoice);
+        return new LobbyView(id, status, hostId, map, null, customRoles, phaseDurationSeconds, moveCooldownSeconds,
+                compositionVisible, members, problems, gameId, createdAt, inVoice);
     }
 
     /**

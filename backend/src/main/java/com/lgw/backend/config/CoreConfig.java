@@ -49,9 +49,10 @@ public class CoreConfig {
     @Bean
     LobbyService lobbyService(GameService games, MapService maps, RoleService roles,
                               @Value("${lgw.game.phase-duration-seconds:120}") int phaseDurationSeconds,
+                              @Value("${lgw.game.move-cooldown-seconds:20}") int moveCooldownSeconds,
                               @Value("${lgw.lobby.absence-grace:20s}") Duration absenceGrace,
                               @Value("${lgw.version:}") String version) {
-        return new LobbyService(games, maps, roles, phaseDurationSeconds, absenceGrace,
+        return new LobbyService(games, maps, roles, phaseDurationSeconds, moveCooldownSeconds, absenceGrace,
                 VersionedIds.generator(version));
     }
 

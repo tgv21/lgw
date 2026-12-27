@@ -191,7 +191,8 @@ public class GameService implements CoreEventListener {
     private static final Function<String, Optional<GameRole>> NO_ROLES = name -> Optional.empty();
 
     /**
-     * Sends a game configuration to the core, which validates it and starts the game.
+     * Sends a game configuration to the core, with the default move cooldown: the core validates it and starts the
+     * game.
      *
      * @param map                  name of the map set to play on
      * @param players              unique ids of the players
@@ -215,27 +216,31 @@ public class GameService implements CoreEventListener {
      */
     public GameView createGame(String map, List<String> players, Map<String, Integer> roles,
                                int phaseDurationSeconds, String createdBy, Map<String, PlayerProfile> profiles) {
-        return createGame(map, players, roles, phaseDurationSeconds, createdBy, profiles, true);
+        return createGame(map, players, roles, phaseDurationSeconds,
+                MoveCooldown.resolve(null, MoveCooldown.DEFAULT_SECONDS, phaseDurationSeconds), createdBy, profiles,
+                true);
     }
 
     /**
-     * Same as {@link #createGame(String, List, Map, int, String, Map)}, choosing whether the players see the roles
-     * still in play. The core does not know this setting: only the backend applies it.
+     * Same as {@link #createGame(String, List, Map, int, String, Map)}, choosing the move cooldown and whether the
+     * players see the roles still in play. The core does not know the latter: only the backend applies it.
      *
+     * @param moveCooldownSeconds minimum time between two moves of a player, in seconds (see {@link MoveCooldown})
      * @param compositionVisible whether the players see, while the game runs, how many living players have each
      *                           role ({@link GameView#rolesInPlay()})
      */
     public GameView createGame(String map, List<String> players, Map<String, Integer> roles,
-                               int phaseDurationSeconds, String createdBy, Map<String, PlayerProfile> profiles,
-                               boolean compositionVisible) {
+                               int phaseDurationSeconds, int moveCooldownSeconds, String createdBy,
+                               Map<String, PlayerProfile> profiles, boolean compositionVisible) {
         String gameId = idGenerator.get();
         CompletableFuture<GameView> result = new CompletableFuture<>();
         pendingCreations.put(gameId, new PendingCreation(List.copyOf(players),
                 profiles == null ? Map.of() : new HashMap<>(profiles), createdBy, compositionVisible, result));
         try {
-            sender.send(new CoreCommand.CreateGame(gameId, map, players, roles, phaseDurationSeconds));
-            log.info("Game {} sent to core: map {}, {} players, roles {}, phases of {} s", gameId, map,
-                    players.size(), roles, phaseDurationSeconds);
+            sender.send(new CoreCommand.CreateGame(gameId, map, players, roles, phaseDurationSeconds,
+                    moveCooldownSeconds));
+            log.info("Game {} sent to core: map {}, {} players, roles {}, phases of {} s, {} s between moves",
+                    gameId, map, players.size(), roles, phaseDurationSeconds, moveCooldownSeconds);
             return await(result);
         } catch (IOException e) {
             throw new CoreUnavailableException("Cannot reach the core: " + e.getMessage(), e);
@@ -383,7 +388,7 @@ public class GameService implements CoreEventListener {
      * @return the game once the core accepted the move
      * @throws GameNotFoundException    if the game is unknown
      * @throws EventRejectedException   if the game is over, or the core refused the move (not adjacent, place
-     *                                  full, dead player, no move left this phase, moved less than 20 s ago…)
+     *                                  full, dead player, no move left this phase, moved less than the move cooldown ago…)
      * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
      */
     public GameView movePlayer(String gameId, String playerId, String destination) {
@@ -592,7 +597,8 @@ public class GameService implements CoreEventListener {
         PendingCreation pending = pendingCreations.get(event.gameId());
         Game.Start start = new Game.Start(event.map(), event.roles(), event.teams(), event.speeds(),
                 event.positions(), Phase.of(event.phase()), event.day(),
-                Duration.ofSeconds(event.phaseDurationSeconds()), nightRunners(event.roles()), markers(event.roles()));
+                Duration.ofSeconds(event.phaseDurationSeconds()), Duration.ofSeconds(event.moveCooldownSeconds()),
+                nightRunners(event.roles()), markers(event.roles()));
         Game game = new Game(event.gameId(),
                 pending == null ? null : pending.createdBy(),
                 clock.instant(),

@@ -9,6 +9,7 @@ import com.lgw.backend.core.CoreEventListener;
 import com.lgw.backend.core.protocol.CoreCommand;
 import com.lgw.backend.core.protocol.CoreEvent;
 import com.lgw.backend.game.GameExceptions.GameRejectedException;
+import com.lgw.backend.game.GameExceptions.InvalidSettingException;
 import com.lgw.backend.game.GameService;
 import com.lgw.backend.game.GameView;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyConflictException;
@@ -34,6 +35,7 @@ class LobbyServiceTest {
 
     /** Default duration of a day and of a night. */
     private static final int PHASE = 90;
+    private static final int COOLDOWN = 25;
     /** How long a member may have no stream open on the lobby. */
     private static final Duration GRACE = Duration.ofSeconds(20);
 
@@ -46,7 +48,7 @@ class LobbyServiceTest {
     private final GameService games = new GameService(core, maps, Duration.ofMillis(500));
     private final RoleService roles = new RoleService(core, Duration.ofMillis(500));
     private final AtomicInteger ids = new AtomicInteger();
-    private final LobbyService lobbies = new LobbyService(games, maps, roles, PHASE,
+    private final LobbyService lobbies = new LobbyService(games, maps, roles, PHASE, COOLDOWN,
             Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC), () -> "l" + ids.incrementAndGet(),
             GRACE, this::later);
 
@@ -348,6 +350,53 @@ class LobbyServiceTest {
         assertThat(lobby.phaseDurationSeconds()).isEqualTo(30);
     }
 
+    private static Lobby.Settings timing(Integer phase, Integer cooldown) {
+        return new Lobby.Settings("duo", roles(1, 1), phase, cooldown, null);
+    }
+
+    @Test
+    void theHostChoosesTheMoveCooldownUpToAPhase() {
+        loadMaps();
+        assertThat(lobbies.create(ALICE, timing(null, null)).moveCooldownSeconds()).isEqualTo(COOLDOWN);
+
+        for (int seconds : new int[] {1, 60}) {
+            assertThat(lobbies.updateSettings("l1", ALICE, timing(60, seconds)).moveCooldownSeconds())
+                    .isEqualTo(seconds);
+        }
+        // Without a chosen phase duration, the default one is the maximum.
+        assertThat(lobbies.updateSettings("l1", ALICE, timing(null, PHASE)).moveCooldownSeconds()).isEqualTo(PHASE);
+    }
+
+    @Test
+    void aMoveCooldownOutOfBoundsIsRefusedAndChangesNothing() {
+        loadMaps();
+        lobbies.create(ALICE, timing(120, 100));
+
+        for (Lobby.Settings refused : List.of(timing(120, 0), timing(120, 121), timing(null, PHASE + 1),
+                timing(60, 100))) {
+            assertThatThrownBy(() -> lobbies.updateSettings("l1", ALICE, refused))
+                    .isInstanceOf(InvalidSettingException.class).hasMessageStartingWith("moveCooldownSeconds must be");
+            assertThatThrownBy(() -> lobbies.create(BOB, refused)).isInstanceOf(InvalidSettingException.class);
+        }
+
+        assertThat(lobbies.list()).hasSize(1);
+        assertThat(lobbies.get("l1").phaseDurationSeconds()).isEqualTo(120);
+        assertThat(lobbies.get("l1").moveCooldownSeconds()).isEqualTo(100);
+    }
+
+    @Test
+    void theGameUsesTheMoveCooldownOfTheLobby() {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, timing(60, 7));
+        lobbies.join("l1", BOB);
+
+        LobbyView lobby = lobbies.start("l1", ALICE);
+
+        assertThat(core.commandsOf(CoreCommand.CreateGame.class)).containsExactly(new CoreCommand.CreateGame(
+                lobby.gameId(), "duo", List.of("alice", "bob"), roles(1, 1), 60, 7));
+    }
+
     @Test
     void unknownRolesOrRolesNotLoadedAreProblems() {
         maps.refresh();
@@ -376,7 +425,7 @@ class LobbyServiceTest {
         assertThat(lobby.status()).isEqualTo(LobbyStatus.STARTED);
         assertThat(lobby.gameId()).isNotNull();
         assertThat(core.commandsOf(CoreCommand.CreateGame.class)).containsExactly(new CoreCommand.CreateGame(
-                lobby.gameId(), "hamlet", List.of("alice", "bob", "carol"), roles(2, 1), PHASE));
+                lobby.gameId(), "hamlet", List.of("alice", "bob", "carol"), roles(2, 1), PHASE, COOLDOWN));
         GameView game = games.getGame(lobby.gameId());
         assertThat(game.players()).extracting(GameView.PlayerView::name).containsExactly("Alice", "Bob", "Carol");
         assertThat(game.players()).extracting(GameView.PlayerView::avatarUrl)
@@ -394,7 +443,7 @@ class LobbyServiceTest {
         LobbyView lobby = lobbies.start("l1", ALICE);
 
         assertThat(core.commandsOf(CoreCommand.CreateGame.class)).containsExactly(new CoreCommand.CreateGame(
-                lobby.gameId(), "duo", List.of("alice", "bob"), roles(1, 1), 45));
+                lobby.gameId(), "duo", List.of("alice", "bob"), roles(1, 1), 45, COOLDOWN));
     }
 
     @Test
@@ -405,7 +454,7 @@ class LobbyServiceTest {
         assertThat(lobby.compositionVisible()).isTrue();
         lobbies.join("l1", BOB);
 
-        lobby = lobbies.updateSettings("l1", ALICE, new Lobby.Settings("duo", roles(1, 1), null, false));
+        lobby = lobbies.updateSettings("l1", ALICE, new Lobby.Settings("duo", roles(1, 1), null, null, false));
         assertThat(lobby.compositionVisible()).isFalse();
         LobbyView started = lobbies.start("l1", ALICE);
 
@@ -414,7 +463,7 @@ class LobbyServiceTest {
         assertThat(game.visibleTo("alice").rolesInPlay()).isNull();
         // The core does not know this setting.
         assertThat(core.commandsOf(CoreCommand.CreateGame.class)).containsExactly(new CoreCommand.CreateGame(
-                started.gameId(), "duo", List.of("alice", "bob"), roles(1, 1), PHASE));
+                started.gameId(), "duo", List.of("alice", "bob"), roles(1, 1), PHASE, COOLDOWN));
     }
 
     @Test

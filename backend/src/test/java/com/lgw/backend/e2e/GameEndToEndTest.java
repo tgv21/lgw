@@ -229,6 +229,23 @@ class GameEndToEndTest {
     }
 
     @Test
+    @Order(3)
+    void aGameMayHaveAShorterMoveCooldown() throws Exception {
+        JsonNode game = createGame("""
+                {"map":"hamlet","players":["anna","ben"],"roles":{"villager":1,"werewolf":1},"moveCooldownSeconds":1}
+                """);
+        String gameId = game.get("id").asString();
+        assertThat(game.get("moveCooldownSeconds").asInt()).isEqualTo(1);
+        String start = player(game, "anna").get("position").asString();
+        move(gameId, "anna", "well").andExpect(status().isOk());
+
+        move(gameId, "anna", start).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(Matchers.containsString("can move again in")));
+        Thread.sleep(1100);
+        move(gameId, "anna", start).andExpect(status().isOk());
+    }
+
+    @Test
     @Order(4)
     void werewolvesWinWhenTheyAreTheLastTeamStanding() throws Exception {
         JsonNode game = createGame("""
@@ -282,6 +299,13 @@ class GameEndToEndTest {
         postGame("""
                 {"map":"hamlet","players":["p1","p2"],"roles":{"villager":1,"werewolf":1},"phaseDurationSeconds":59}
                 """).andExpect(status().isBadRequest());
+        // Between two moves: at least a second, at most a phase.
+        for (String cooldown : List.of("0", "61")) {
+            postGame("""
+                    {"map":"hamlet","players":["p1","p2"],"roles":{"villager":1,"werewolf":1},"phaseDurationSeconds":60,
+                     "moveCooldownSeconds":%s}
+                    """.formatted(cooldown)).andExpect(status().isBadRequest());
+        }
     }
 
     @Test

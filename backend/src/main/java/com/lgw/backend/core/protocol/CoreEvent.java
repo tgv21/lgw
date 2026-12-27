@@ -97,13 +97,26 @@ public sealed interface CoreEvent {
      * @param phase                phase at the start ({@code DAY})
      * @param day                  number of the day at the start (1)
      * @param phaseDurationSeconds duration of a day and of a night, in seconds
+     * @param moveCooldownSeconds  minimum time between two moves of a player, in seconds; 20 from an older core, which
+     *                             does not say it
      */
     record GameCreated(String gameId, String map, Map<String, String> roles, Map<String, String> teams,
                        Map<String, Integer> speeds, Map<String, String> positions, String phase, int day,
-                       long phaseDurationSeconds) implements CoreEvent {
+                       long phaseDurationSeconds, Long moveCooldownSeconds) implements CoreEvent {
+
+        /** The constant of the cores that do not say it, in seconds. */
+        private static final long OLDER_CORE_MOVE_COOLDOWN = 20;
 
         public GameCreated {
             speeds = speeds == null ? Map.of() : speeds;
+            moveCooldownSeconds = moveCooldownSeconds == null ? OLDER_CORE_MOVE_COOLDOWN : moveCooldownSeconds;
+        }
+
+        /** Without move cooldown, as an older core sends it. */
+        public GameCreated(String gameId, String map, Map<String, String> roles, Map<String, String> teams,
+                           Map<String, Integer> speeds, Map<String, String> positions, String phase, int day,
+                           long phaseDurationSeconds) {
+            this(gameId, map, roles, teams, speeds, positions, phase, day, phaseDurationSeconds, null);
         }
 
         /** Without speeds, as an older core sends it. */

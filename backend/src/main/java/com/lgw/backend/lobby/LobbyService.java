@@ -5,6 +5,7 @@ import com.lgw.backend.game.GameExceptions.GameNotFoundException;
 import com.lgw.backend.game.GameService;
 import com.lgw.backend.game.GameStatus;
 import com.lgw.backend.game.GameView;
+import com.lgw.backend.game.MoveCooldown;
 import com.lgw.backend.game.PlayerProfile;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyConflictException;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyNotFoundException;
@@ -65,6 +66,7 @@ public class LobbyService implements AutoCloseable {
     private final MapService maps;
     private final RoleService roles;
     private final int defaultPhaseDurationSeconds;
+    private final int defaultMoveCooldownSeconds;
     private final Clock clock;
     private final Supplier<String> idGenerator;
     private final Map<String, Lobby> lobbies = new ConcurrentHashMap<>();
@@ -84,27 +86,31 @@ public class LobbyService implements AutoCloseable {
 
     /**
      * @param defaultPhaseDurationSeconds duration of a day and of a night when the host did not choose one
+     * @param defaultMoveCooldownSeconds  minimum time between two moves of a player when the host did not choose one
      * @param absenceGrace                how long a member may have no open stream on the lobby (closed tab, page
      *                                    reloaded, network down) before leaving it
      */
     public LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds,
-                        Duration absenceGrace) {
-        this(games, maps, roles, defaultPhaseDurationSeconds, absenceGrace, () -> UUID.randomUUID().toString());
+                        int defaultMoveCooldownSeconds, Duration absenceGrace) {
+        this(games, maps, roles, defaultPhaseDurationSeconds, defaultMoveCooldownSeconds, absenceGrace,
+                () -> UUID.randomUUID().toString());
     }
 
     /** @param idGenerator ids of the new lobbies (see {@link com.lgw.backend.deploy.VersionedIds}) */
     public LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds,
-                        Duration absenceGrace, Supplier<String> idGenerator) {
-        this(games, maps, roles, defaultPhaseDurationSeconds, Clock.systemUTC(), idGenerator, absenceGrace, null);
+                        int defaultMoveCooldownSeconds, Duration absenceGrace, Supplier<String> idGenerator) {
+        this(games, maps, roles, defaultPhaseDurationSeconds, defaultMoveCooldownSeconds, Clock.systemUTC(),
+                idGenerator, absenceGrace, null);
     }
 
     /** @param delays runs the departures of the absent members; {@code null}: a timer thread of the service */
     LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds,
-                 Clock clock, Supplier<String> idGenerator, Duration absenceGrace, Delays delays) {
+                 int defaultMoveCooldownSeconds, Clock clock, Supplier<String> idGenerator, Duration absenceGrace, Delays delays) {
         this.games = games;
         this.maps = maps;
         this.roles = roles;
         this.defaultPhaseDurationSeconds = defaultPhaseDurationSeconds;
+        this.defaultMoveCooldownSeconds = defaultMoveCooldownSeconds;
         this.clock = clock;
         this.idGenerator = idGenerator;
         this.absenceGrace = absenceGrace;
@@ -139,8 +145,11 @@ public class LobbyService implements AutoCloseable {
     /**
      * Creates a lobby hosted by {@code user}, who joins it: they leave the games they are still playing (see
      * {@link #join}).
+     *
+     * @throws com.lgw.backend.game.GameExceptions.InvalidSettingException if the move cooldown is out of bounds
      */
     public LobbyView create(DiscordUser user, Lobby.Settings settings) {
+        moveCooldown(settings.moveCooldownSeconds(), settings.phaseDurationSeconds());
         Lobby lobby = new Lobby(idGenerator.get(), clock.instant(), member(user), settings);
         lobbies.put(lobby.id, lobby);
         log.info("Lobby {} created by {} on map {}", lobby.id, user.id(), settings.map());
@@ -328,12 +337,18 @@ public class LobbyService implements AutoCloseable {
         return Optional.of(view(lobby));
     }
 
-    /** The host changes the map, the roles and the phase duration. */
+    /**
+     * The host changes the map, the roles, the phase duration and the move cooldown.
+     *
+     * @throws com.lgw.backend.game.GameExceptions.InvalidSettingException if the move cooldown is out of bounds; the
+     *                                                                     settings are left unchanged
+     */
     public LobbyView updateSettings(String lobbyId, DiscordUser user, Lobby.Settings settings) {
         Lobby lobby = find(lobbyId);
         synchronized (lobby) {
             requireHost(lobby, user);
             requireWaiting(lobby);
+            moveCooldown(settings.moveCooldownSeconds(), settings.phaseDurationSeconds());
             lobby.apply(settings);
             changed(lobbyId);
             return view(lobby);
@@ -353,6 +368,7 @@ public class LobbyService implements AutoCloseable {
         List<String> players;
         Map<String, Integer> composition;
         int phaseDuration;
+        int moveCooldown;
         boolean compositionVisible;
         Map<String, PlayerProfile> profiles;
         synchronized (lobby) {
@@ -374,14 +390,15 @@ public class LobbyService implements AutoCloseable {
                     composition.put(role, count);
                 }
             });
-            phaseDuration = effectivePhaseDuration(lobby);
+            phaseDuration = phaseDuration(lobby.phaseDurationSeconds);
+            moveCooldown = moveCooldown(lobby.moveCooldownSeconds, lobby.phaseDurationSeconds);
             compositionVisible = lobby.compositionVisible;
             profiles = lobby.members.values().stream()
                     .collect(Collectors.toMap(LobbyView.Member::id, m -> new PlayerProfile(m.name(), m.avatarUrl())));
         }
         try {
-            GameView game = games.createGame(map, players, composition, phaseDuration, user.id(), profiles,
-                    compositionVisible);
+            GameView game = games.createGame(map, players, composition, phaseDuration, moveCooldown, user.id(),
+                    profiles, compositionVisible);
             synchronized (lobby) {
                 lobby.status = LobbyStatus.STARTED;
                 lobby.gameId = game.id();
@@ -468,8 +485,17 @@ public class LobbyService implements AutoCloseable {
         return lobby.roles != null ? lobby.roles : defaultRoles(lobby.members.size());
     }
 
-    private int effectivePhaseDuration(Lobby lobby) {
-        return lobby.phaseDurationSeconds != null ? lobby.phaseDurationSeconds : defaultPhaseDurationSeconds;
+    /** @param chosen {@code null}: the default one */
+    private int phaseDuration(Integer chosen) {
+        return chosen != null ? chosen : defaultPhaseDurationSeconds;
+    }
+
+    /**
+     * @param chosen      {@code null}: the default one
+     * @param chosenPhase phase duration chosen with it, or {@code null}: the default one
+     */
+    private int moveCooldown(Integer chosen, Integer chosenPhase) {
+        return MoveCooldown.resolve(chosen, defaultMoveCooldownSeconds, phaseDuration(chosenPhase));
     }
 
     private LobbyView view(Lobby lobby) {
@@ -477,7 +503,8 @@ public class LobbyService implements AutoCloseable {
             closeIfGameOver(lobby);
             return new LobbyView(lobby.id, lobby.status, lobby.hostId, lobby.map,
                     Collections.unmodifiableMap(new LinkedHashMap<>(effectiveRoles(lobby))), lobby.roles != null,
-                    effectivePhaseDuration(lobby), lobby.compositionVisible,
+                    phaseDuration(lobby.phaseDurationSeconds),
+                    moveCooldown(lobby.moveCooldownSeconds, lobby.phaseDurationSeconds), lobby.compositionVisible,
                     List.copyOf(lobby.members.values()),
                     lobby.status == LobbyStatus.WAITING ? List.copyOf(problems(lobby)) : List.of(),
                     lobby.gameId, lobby.createdAt);

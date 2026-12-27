@@ -38,7 +38,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  *       a grace delay (see {@link LobbyService#connect})</li>
  *   <li>{@code POST /api/lobbies/{id}/join}, {@code POST /api/lobbies/{id}/leave}</li>
  *   <li>{@code POST /api/lobbies/{id}/host}: the host hands the lobby over to another member</li>
- *   <li>{@code PUT /api/lobbies/{id}/settings}: the host changes the map, the roles and the phase duration</li>
+ *   <li>{@code PUT /api/lobbies/{id}/settings}: the host changes the map, the roles, the phase duration and
+ *       the move cooldown; 400 if one is out of bounds</li>
  *   <li>{@code POST /api/lobbies/{id}/start}: the host starts the game through the core</li>
  * </ul>
  */
@@ -51,16 +52,19 @@ public class LobbyController {
      * @param roles                number of players per role (see {@code GET /api/roles}); omitted or
      *                             {@code null}: one werewolf per 4 players, the others villagers
      * @param phaseDurationSeconds duration of a day and of a night; omitted or {@code null}: the default one
+     * @param moveCooldownSeconds  minimum time between two moves of a player, from 1 to the duration of a phase;
+     *                             omitted or {@code null}: the default one
      * @param compositionVisible   whether the players see the roles still in play during the game; omitted or
      *                             {@code null}: visible
      */
     public record SettingsRequest(@NotBlank String map, Map<@NotBlank String, @NotNull Integer> roles,
                                   @Min(value = GameService.MIN_PHASE_DURATION_SECONDS,
                                           message = "must be at least 60 seconds") Integer phaseDurationSeconds,
+                                  Integer moveCooldownSeconds,
                                   Boolean compositionVisible) {
 
         Lobby.Settings toSettings() {
-            return new Lobby.Settings(map, roles, phaseDurationSeconds, compositionVisible);
+            return new Lobby.Settings(map, roles, phaseDurationSeconds, moveCooldownSeconds, compositionVisible);
         }
     }
 

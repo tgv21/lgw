@@ -4,6 +4,7 @@ import com.lgw.backend.core.CoreUnavailableException;
 import com.lgw.backend.game.GameExceptions.EventRejectedException;
 import com.lgw.backend.game.GameExceptions.GameNotFoundException;
 import com.lgw.backend.game.GameExceptions.GameRejectedException;
+import com.lgw.backend.game.GameExceptions.InvalidSettingException;
 import com.lgw.backend.game.GameExceptions.NotAllowedException;
 import com.lgw.backend.lobby.LobbyController;
 import com.lgw.backend.map.MapController;
@@ -68,6 +69,16 @@ public class GameExceptionHandler {
         Map<String, String> fields = new LinkedHashMap<>();
         e.getBindingResult().getFieldErrors()
                 .forEach(error -> fields.putIfAbsent(error.getField(), error.getDefaultMessage()));
+        return invalidFields(fields);
+    }
+
+    /** A setting out of the bounds given by another one: same answer as an invalid field of the body. */
+    @ExceptionHandler
+    ProblemDetail invalidSetting(InvalidSettingException e) {
+        return invalidFields(Map.of(e.field(), e.problem()));
+    }
+
+    private static ProblemDetail invalidFields(Map<String, String> fields) {
         String detail = fields.isEmpty()
                 ? "invalid request"
                 : fields.entrySet().stream()

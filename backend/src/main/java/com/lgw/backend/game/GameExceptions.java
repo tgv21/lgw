@@ -23,6 +23,31 @@ public final class GameExceptions {
         }
     }
 
+    /** A setting of a game or a lobby is out of bounds. → 400, like an invalid field of the request body */
+    public static class InvalidSettingException extends RuntimeException {
+
+        private final String field;
+        private final String problem;
+
+        /**
+         * @param field   name of the setting in the request
+         * @param problem what is wrong with it, e.g. {@code must be at least 1 second}
+         */
+        public InvalidSettingException(String field, String problem) {
+            super(field + " " + problem);
+            this.field = field;
+            this.problem = problem;
+        }
+
+        public String field() {
+            return field;
+        }
+
+        public String problem() {
+            return problem;
+        }
+    }
+
     /** The logged-in user may not do this in the game, e.g. move another player. → 403 */
     public static class NotAllowedException extends RuntimeException {
         public NotAllowedException(String reason) {

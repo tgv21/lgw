@@ -28,10 +28,10 @@ class CoreProtocolTest {
         roles.put("werewolf", 2);
 
         String sent = jsonMapper.writeValueAsString(
-                new CoreCommand.CreateGame("g1", "village", List.of("p1", "p2", "p3", "p4", "p5"), roles, 120));
+                new CoreCommand.CreateGame("g1", "village", List.of("p1", "p2", "p3", "p4", "p5"), roles, 120, 15));
 
         assertThat(json(sent)).isEqualTo(json("""
-                {"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3","p4","p5"],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}
+                {"type":"CREATE_GAME","gameId":"g1","map":"village","players":["p1","p2","p3","p4","p5"],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120,"moveCooldownSeconds":15}
                 """));
     }
 
@@ -177,6 +177,22 @@ class CoreProtocolTest {
                 """))).contains(new CoreEvent.GameCreated("g1", "hamlet",
                 Map.of("p1", "villager", "p2", "werewolf"), Map.of("p1", "VILLAGER", "p2", "WEREWOLF"),
                 Map.of("p1", "barn", "p2", "chapel"), "DAY", 1, 120));
+    }
+
+    @Test
+    void decodesTheMoveCooldownOfGameCreatedOrTheConstantOfAnOlderCore() {
+        String created = """
+                {"type":"GAME_CREATED","gameId":"g1","map":"hamlet","roles":{"p1":"villager"},
+                 "teams":{"p1":"VILLAGER"},"speeds":{"p1":2},"positions":{"p1":"barn"},"phase":"DAY","day":1,
+                 "phaseDurationSeconds":120%s}
+                """;
+
+        assertThat(protocol.decode(json(created.formatted(",\"moveCooldownSeconds\":5"))))
+                .contains(new CoreEvent.GameCreated("g1", "hamlet", Map.of("p1", "villager"), Map.of("p1", "VILLAGER"),
+                        Map.of("p1", 2), Map.of("p1", "barn"), "DAY", 1, 120, 5L));
+        assertThat(protocol.decode(json(created.formatted(""))))
+                .contains(new CoreEvent.GameCreated("g1", "hamlet", Map.of("p1", "villager"), Map.of("p1", "VILLAGER"),
+                        Map.of("p1", 2), Map.of("p1", "barn"), "DAY", 1, 120, 20L));
     }
 
     @Test

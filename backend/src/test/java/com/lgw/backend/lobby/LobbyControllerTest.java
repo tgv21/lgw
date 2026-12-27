@@ -40,6 +40,7 @@ import com.lgw.backend.config.SecurityConfig;
 import com.lgw.backend.core.CoreUnavailableException;
 import com.lgw.backend.game.GameExceptionHandler;
 import com.lgw.backend.game.GameExceptions.GameRejectedException;
+import com.lgw.backend.game.GameExceptions.InvalidSettingException;
 import com.lgw.backend.live.LiveUpdates;
 import com.lgw.backend.live.VoicePresence;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyConflictException;
@@ -52,7 +53,7 @@ import com.lgw.backend.lobby.LobbyExceptions.NotHostException;
 class LobbyControllerTest {
 
     private static final LobbyView WAITING = new LobbyView("l1", LobbyStatus.WAITING, "alice", "hamlet",
-            Map.of("villager", 1, "werewolf", 1), false, 120, true,
+            Map.of("villager", 1, "werewolf", 1), false, 120, 20, true,
             List.of(new LobbyView.Member("alice", "Alice", null), new LobbyView.Member("bob", "Bob", null)),
             List.of(), null, Instant.parse("2026-12-20T12:00:00Z"));
 
@@ -101,6 +102,7 @@ class LobbyControllerTest {
                 .andExpect(jsonPath("$.hostId").value("alice"))
                 .andExpect(jsonPath("$.roles.werewolf").value(1))
                 .andExpect(jsonPath("$.phaseDurationSeconds").value(120))
+                .andExpect(jsonPath("$.moveCooldownSeconds").value(20))
                 .andExpect(jsonPath("$.members[1].name").value("Bob"))
                 .andExpect(jsonPath("$.problems").isEmpty());
     }
@@ -109,7 +111,7 @@ class LobbyControllerTest {
     @SuppressWarnings({"unchecked", "rawtypes"})
     void aHiddenCompositionIsOnlySentToTheHost() throws Exception {
         LobbyView hostedByBob = new LobbyView("l1", LobbyStatus.WAITING, "bob", "hamlet", WAITING.roles(), true,
-                120, false, WAITING.members(), List.of(), null, WAITING.createdAt());
+                120, 20, false, WAITING.members(), List.of(), null, WAITING.createdAt());
         when(lobbies.get("l1")).thenReturn(hostedByBob);
         when(lobbies.list()).thenReturn(List.of(hostedByBob));
         when(live.subscribe(eq("lobby:l1"), any(), any())).thenReturn(new SseEmitter());
@@ -287,9 +289,30 @@ class LobbyControllerTest {
     }
 
     @Test
+    void theMoveCooldownIsGivenToTheLobbyAndAnswers400OutOfBounds() throws Exception {
+        when(lobbies.updateSettings(eq("l1"), any(), eq(new Lobby.Settings("duo", null, 60, 30, null))))
+                .thenReturn(WAITING);
+        when(lobbies.updateSettings(eq("l1"), any(), eq(new Lobby.Settings("duo", null, 60, 61, null))))
+                .thenThrow(new InvalidSettingException("moveCooldownSeconds", "must be at most 60 seconds"));
+
+        mvc.perform(put("/api/lobbies/l1/settings").with(alice()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"map":"duo","phaseDurationSeconds":60,"moveCooldownSeconds":30}
+                                """))
+                .andExpect(status().isOk());
+        mvc.perform(put("/api/lobbies/l1/settings").with(alice()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"map":"duo","phaseDurationSeconds":60,"moveCooldownSeconds":61}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("moveCooldownSeconds must be at most 60 seconds"))
+                .andExpect(jsonPath("$.fields.moveCooldownSeconds").value("must be at most 60 seconds"));
+    }
+
+    @Test
     void startAnswersTheStartedLobbyOrTheCoreErrors() throws Exception {
         LobbyView started = new LobbyView("l1", LobbyStatus.STARTED, "alice", "hamlet", WAITING.roles(), false,
-                120, true, WAITING.members(), List.of(), "g1", WAITING.createdAt());
+                120, 20, true, WAITING.members(), List.of(), "g1", WAITING.createdAt());
         when(lobbies.start(eq("l1"), any())).thenReturn(started);
         when(lobbies.start(eq("l2"), any())).thenThrow(new GameRejectedException("no spawn points"));
         when(lobbies.start(eq("l3"), any())).thenThrow(new CoreUnavailableException("Cannot reach the core"));

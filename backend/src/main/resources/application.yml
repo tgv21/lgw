@@ -46,6 +46,8 @@ lgw:
   game:
     # Duration of a day and of a night, when the lobby host does not choose one.
     phase-duration-seconds: ${LGW_PHASE_DURATION_SECONDS:120}
+    # Minimum time between two moves of a player (1 to the duration of a phase), when the lobby host does not choose one.
+    move-cooldown-seconds: ${LGW_MOVE_COOLDOWN_SECONDS:20}
   lobby:
     # A member who no longer has the lobby open (tab closed, left the page) leaves it after this delay, unless
     # they come back in between (page reloaded, network back).

@@ -52,6 +52,7 @@ yet: it keeps retrying in the background.
 | `DISCORD_VOICE_HUB`     | `Rejoindre le jeu`      | Name of the voice channel to join to play |
 | `LGW_ADMINS`            | — (nobody)              | Discord ids of the administrators, comma-separated (admin kill) |
 | `LGW_PHASE_DURATION_SECONDS` | `120`              | Duration of a day and of a night when the lobby does not choose one |
+| `LGW_MOVE_COOLDOWN_SECONDS` | `20`                | Minimum time between two moves of a player when the lobby does not choose one (brought between 1 s and the duration of a phase) |
 | `LGW_LOBBY_ABSENCE_GRACE` | `20s`                 | How long a member may no longer have the lobby open before leaving it |
 
 In the Discord developer portal (OAuth2 → Redirects), add the redirect URI
@@ -100,7 +101,7 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 
 | Endpoint                          | Body                                          | Answer                                       |
 |-----------------------------------|-----------------------------------------------|----------------------------------------------|
-| `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90,"compositionVisible":false}` (`roles`, `phaseDurationSeconds` and `compositionVisible` optional) | 201 + lobby; the player is its host and first member |
+| `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90,"moveCooldownSeconds":15,"compositionVisible":false}` (`roles`, `phaseDurationSeconds`, `moveCooldownSeconds` and `compositionVisible` optional) | 201 + lobby; the player is its host and first member |
 | `GET /api/lobbies`                |                                               | the open lobbies (waiting, or game running), most recent first |
 | `GET /api/lobbies/events`         |                                               | the open lobbies live (Server-Sent Events, see below) |
 | `GET /api/lobbies/{id}`           |                                               | the lobby. 404 if unknown                    |
@@ -108,7 +109,7 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 | `POST /api/lobbies/{id}/join`     |                                               | 200 + lobby. 409 once the game has started   |
 | `POST /api/lobbies/{id}/leave`    |                                               | 200 + lobby (a new host if the host left), 204 if the last member left: the lobby is deleted |
 | `POST /api/lobbies/{id}/host`     | `{"memberId":"bob"}`                          | 200 + lobby: the host hands the lobby over to another member. Host only (403); 409 if not a member or the game has started |
-| `PUT /api/lobbies/{id}/settings`  | `{"map":"village","roles":null,"phaseDurationSeconds":null,"compositionVisible":true}` | 200 + lobby. Host only (403)                 |
+| `PUT /api/lobbies/{id}/settings`  | `{"map":"village","roles":null,"phaseDurationSeconds":null,"moveCooldownSeconds":null,"compositionVisible":true}` | 200 + lobby. Host only (403); 400 if a value is out of bounds |
 | `POST /api/lobbies/{id}/start`    |                                               | 200 + lobby with `gameId`. Host only (403); 409 if not ready; 422 if the core rejects the configuration |
 
 A lobby is `WAITING`, `STARTING` (with the core), `STARTED`, then `CLOSED` once its game is over (ended or
@@ -116,7 +117,9 @@ interrupted): a closed lobby leaves `GET /api/lobbies` and is forgotten, the gam
 composition follows the number of players: one werewolf per 4 players (at least one), the others
 villagers (`customRoles: false`); without a chosen `phaseDurationSeconds`, a day and a night last
 `LGW_PHASE_DURATION_SECONDS`. A day or a night lasts at least 60 s: a shorter `phaseDurationSeconds` is
-refused with 400 (here and in `POST /api/games`), as the core would. `problems` lists what prevents the start, e.g.
+refused with 400 (here and in `POST /api/games`), as the core would. So is a `moveCooldownSeconds` (minimum time
+between two moves of a player) below 1 s or above the duration of a phase; without one,
+`LGW_MOVE_COOLDOWN_SECONDS` applies. `problems` lists what prevents the start, e.g.
 `"the map hamlet is for 2 to 4 players, there is 1 player"`, `"the roles account for 3 players, there
 are 2"`, `"unknown role seer"` or `"the roles must make at least 2 teams"`: the host can start once it is
 empty. Roles chosen with 0 players are left out of the game. The players of the game are the members (Discord ids),
@@ -178,12 +181,12 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 
 | Endpoint                         | Body                                                 | Answer                                                   |
 |----------------------------------|------------------------------------------------------|----------------------------------------------------------|
-| `POST /api/games`                | `{"map":"village","players":["a","b",…],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120}` (`phaseDurationSeconds` optional) | 201 + game: the core validated the configuration, started the game by day, gave the roles and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
+| `POST /api/games`                | `{"map":"village","players":["a","b",…],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120,"moveCooldownSeconds":20}` (`phaseDurationSeconds` and `moveCooldownSeconds` optional) | 201 + game: the core validated the configuration, started the game by day, gave the roles and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
-| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`, `speed`, `movesLeft`, `nextMoveAt`, `roleRevealed`, `lostAbilities`, `gainedAbilities`), `voteResults`, `compositionVisible`, `rolesInPlay`, winners, `log`, `secrets`, `corpses`, `fullPlaces`, `departures`, `revision`. 404 if unknown |
+| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `moveCooldownSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`, `speed`, `movesLeft`, `nextMoveAt`, `roleRevealed`, `lostAbilities`, `gainedAbilities`), `voteResults`, `compositionVisible`, `rolesInPlay`, winners, `log`, `secrets`, `corpses`, `fullPlaces`, `departures`, `revision`. 404 if unknown |
 | `GET /api/games/{id}/events`     |                                                      | the game live, as this player sees it (Server-Sent Events, see below). 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
-| `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, no move left this phase, or the player moved less than 20 s ago |
+| `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, no move left this phase, or the player moved less than `moveCooldownSeconds` ago |
 | `POST /api/games/{id}/abilities` | `{"ability":"MARK","target":"a"}`, `{"ability":"VOTE","target":"a"}`, `SEE`, `PROTECT`, `ASSASSINATE`, `RESURRECT` (target: the dead player), `{"ability":"SPOT_LONERS"}`, `{"ability":"PAIR","target":"a","secondTarget":"b"}`, `{"ability":"GUESS","target":"a","role":"seer"}`, `SHOOT` (dead hunter), `DEVOUR`, `{"ability":"INFECT"}` | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (a dead hunter may `SHOOT` during the phase of their death and the next one; or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, passive ability (`NIGHT_SPEED`, `GOSSIP`, `VILLAGE_IDIOT`), ability lost (the revealed idiot's `VOTE`), wrong phase, vote on day 1, same player protected two days in a row, target elsewhere or dead, already marked by this werewolf, limit reached |
 | `POST /api/games/{id}/couple-messages` | `{"text":"see you at the mill"}`          | 200 + game: the logged-in lover writes to the other one (`secrets.<lover>.couple.messages`). 403 if they are not a living lover of an unbroken couple, 409 if the text is blank, longer than 500 characters, or the game is over |
 | `POST /api/games/{id}/reports`   | `{"corpse":"a"}`                                     | 200 + game: the logged-in player reports the corpse of `a`, lying on their place: the death is announced to everybody (handled by the backend alone). 403 for `"playerId"` of someone else, 409 if the game is over, the player is dead, or no corpse of `a` lies on their place |
@@ -196,12 +199,12 @@ Games are normally started from a lobby; `POST /api/games` is for tools and test
 `phaseDurationSeconds` (`PHASE_CHANGED`); `phaseEndsAt` is when the current phase ends, computed by the
 backend.
 
-**Speed**: a player moves at most `speed` times per day and per night, and waits 20 s between two moves
+**Speed**: a player moves at most `speed` times per day and per night, and waits `moveCooldownSeconds` between two moves
 (also across a phase change); the core enforces both. `speed` starts at the `defaultSpeed` of the role
 (`GAME_CREATED` gives it: 2, 3 for Warwick); a role with the passive `NIGHT_SPEED` (werewolf, Warwick) has
 +1 at night: the backend applies it from the stored roles, as the core does not announce speed changes.
 `movesLeft` is `speed` minus the moves accepted since the phase started, and `nextMoveAt` the end of the
-wait after the last move (the time the backend learnt it, plus 20 s; it may be past). These three fields are
+wait after the last move (the time the backend learnt it, plus `moveCooldownSeconds`; it may be past). These three fields are
 only shown to the player while the game runs (a speed growing at night would betray a werewolf).
 
 **Marks of the werewolves**: at night only, a werewolf marks a living player standing on the same place at
@@ -301,7 +304,7 @@ alone, or nothing):
   player only learns it for the places linked to theirs (where they could go).
 - **Departures**: when a player moves, the living players of the place they left learn where they went:
   `departures` lists `{"playerId":"a","from":"barn","to":"well","until":"…"}` to them only. `until` is the move plus
-  20 s, the earliest that player may move again: the page must not show it any longer. An entry may stay in the
+  `moveCooldownSeconds`, the earliest that player may move again: the page must not show it any longer. An entry may stay in the
   list after `until`, until the next move of the game drops it.
 - **Revision**: `revision` grows with every change of the game. An answer to a request may arrive after a newer
   live update: keep the state with the higher revision.

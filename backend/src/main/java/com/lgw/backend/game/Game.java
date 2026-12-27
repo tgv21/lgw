@@ -44,6 +44,8 @@ final class Game {
     /** The vote of each day that ended, oldest first. */
     private final List<GameView.VoteResultView> voteResults = new ArrayList<>();
     private final Duration phaseDuration;
+    /** Minimum time between two moves of a player: the core enforces it, the backend only shows it. */
+    private final Duration moveCooldown;
     /** Whether the players see the roles still in play while the game runs (a setting of the backend only). */
     private final boolean compositionVisible;
     /** The announcements of the narrator, oldest first. */
@@ -166,6 +168,7 @@ final class Game {
         this.phase = start.phase();
         this.day = start.day();
         this.phaseDuration = start.phaseDuration();
+        this.moveCooldown = start.moveCooldown();
         this.phaseStartedAt = createdAt;
         this.roles = new LinkedHashMap<>();
         if (playerOrder != null) {
@@ -200,6 +203,8 @@ final class Game {
      * @param teams        team of each player
      * @param speeds       speed of each player (moves allowed per phase); may be empty (older core)
      * @param positions    starting place of each player
+     * @param moveCooldown minimum time between two moves of a player, whatever their speed and across phase changes;
+     *                     {@code null}: the default one
      * @param nightRunners players whose role has {@code NIGHT_SPEED}: +1 speed during the night (the core does not
      *                     announce speed changes, the backend applies the rule of the role)
      * @param markers      players whose role has {@code MARK}: the pack, who see each other (without it: the players
@@ -207,7 +212,7 @@ final class Game {
      */
     record Start(String map, Map<String, String> roles, Map<String, String> teams, Map<String, Integer> speeds,
                  Map<String, String> positions, Phase phase, int day, Duration phaseDuration,
-                 Set<String> nightRunners, Set<String> markers) {
+                 Duration moveCooldown, Set<String> nightRunners, Set<String> markers) {
 
         Start {
             roles = roles == null ? Map.of() : roles;
@@ -215,6 +220,7 @@ final class Game {
             speeds = speeds == null ? Map.of() : speeds;
             positions = positions == null ? Map.of() : positions;
             phase = phase == null ? Phase.DAY : phase;
+            moveCooldown = moveCooldown == null ? Duration.ofSeconds(MoveCooldown.DEFAULT_SECONDS) : moveCooldown;
             nightRunners = nightRunners == null ? Set.of() : nightRunners;
             if (markers == null || markers.isEmpty()) {
                 Set<String> werewolves = new HashSet<>();
@@ -227,18 +233,12 @@ final class Game {
             }
         }
 
-        /** The pack: the players of the werewolf team. */
+        /** The pack: the players of the werewolf team. Default move cooldown. */
         Start(String map, Map<String, String> roles, Map<String, String> teams, Map<String, Integer> speeds,
               Map<String, String> positions, Phase phase, int day, Duration phaseDuration, Set<String> nightRunners) {
-            this(map, roles, teams, speeds, positions, phase, day, phaseDuration, nightRunners, null);
+            this(map, roles, teams, speeds, positions, phase, day, phaseDuration, null, nightRunners, null);
         }
     }
-
-    /**
-     * Minimum time between two moves of a player, whatever their speed and across phase changes. Mirrors
-     * {@code MovementRules.MOVE_COOLDOWN} of the core, which enforces it: the backend only shows it.
-     */
-    static final Duration MOVE_COOLDOWN = Duration.ofSeconds(20);
 
     private static PlayerProfile profileOf(String player, Map<String, PlayerProfile> profiles) {
         PlayerProfile profile = profiles == null ? null : profiles.get(player);
@@ -743,7 +743,7 @@ final class Game {
         });
         if (!witnesses.isEmpty()) {
             departures.put(player, new GameView.WitnessedDeparture(
-                    new GameView.Departure(player, from, to, at.plus(MOVE_COOLDOWN)), witnesses));
+                    new GameView.Departure(player, from, to, at.plus(moveCooldown)), witnesses));
         }
     }
 
@@ -840,14 +840,14 @@ final class Game {
             players.add(new GameView.PlayerView(player, profile.name(), profile.avatarUrl(), role, teams.get(player),
                     alive.get(player), positions.get(player), killers.get(player), deathCauses.get(player),
                     votes.containsKey(player), votes.get(player), speed, movesLeft,
-                    lastMove == null ? null : lastMove.plus(MOVE_COOLDOWN),
+                    lastMove == null ? null : lastMove.plus(moveCooldown),
                     revealed.contains(player) && Boolean.TRUE.equals(alive.get(player)),
                     lostAbilities.getOrDefault(player, List.of()), gainedAbilities.getOrDefault(player, List.of())));
         });
         Instant phaseEndsAt = status == GameStatus.RUNNING && phaseDuration != null && phaseStartedAt != null
                 ? phaseStartedAt.plus(phaseDuration) : null;
         return new GameView(id, status, mapName, phase, day,
-                phaseDuration == null ? 0 : phaseDuration.toSeconds(), phaseEndsAt,
+                phaseDuration == null ? 0 : phaseDuration.toSeconds(), moveCooldown.toSeconds(), phaseEndsAt,
                 List.copyOf(players), List.copyOf(voteResults), compositionVisible, rolesInPlay(), winningTeam,
                 winners, interruptionReason, createdBy, createdAt, List.copyOf(log), secrets(),
                 corpses.entrySet().stream().map(entry -> new GameView.Corpse(entry.getKey(), entry.getValue())).toList(),

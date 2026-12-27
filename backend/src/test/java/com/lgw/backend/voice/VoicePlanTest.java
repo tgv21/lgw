@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class VoicePlanTest {
 
     private static LobbyView lobby(String id, String... members) {
-        return new LobbyView(id, LobbyStatus.WAITING, members[0], "village", Map.of(), false, 60, true,
+        return new LobbyView(id, LobbyStatus.WAITING, members[0], "village", Map.of(), false, 60, 20, true,
                 Stream.of(members).map(m -> new LobbyView.Member(m, m.toUpperCase(), null)).toList(), List.of(), null,
                 Instant.EPOCH);
     }

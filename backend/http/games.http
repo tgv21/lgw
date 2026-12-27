@@ -23,7 +23,8 @@ GET {{api}}/maps/atlantis
 GET {{api}}/roles
 
 ### Send a configuration: the core validates it, starts the game by day, gives the roles
-### and places the players (phaseDurationSeconds: length of a day and of a night, optional)
+### and places the players (phaseDurationSeconds: length of a day and of a night, optional;
+### moveCooldownSeconds: time between two moves of a player, from 1 to phaseDurationSeconds, optional)
 POST {{api}}/games
 Content-Type: application/json
 
@@ -31,7 +32,8 @@ Content-Type: application/json
   "map": "village",
   "players": ["alice", "bob", "carol", "dave", "erin"],
   "roles": { "villager": 3, "werewolf": 2 },
-  "phaseDurationSeconds": 60
+  "phaseDurationSeconds": 60,
+  "moveCooldownSeconds": 10
 }
 
 ### A smaller game on the hamlet (2 to 4 players)

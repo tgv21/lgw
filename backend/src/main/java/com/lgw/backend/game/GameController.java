@@ -66,13 +66,16 @@ public class GameController {
      * @param roles                number of players per role (see {@code GET /api/roles}): {@code villager},
      *                             {@code werewolf}
      * @param phaseDurationSeconds duration of a day and of a night; omitted: {@code lgw.game.phase-duration-seconds}
+     * @param moveCooldownSeconds  minimum time between two moves of a player, from 1 to the duration of a phase;
+     *                             omitted: {@code lgw.game.move-cooldown-seconds}
      */
     public record CreateGameRequest(
             @NotBlank String map,
             @NotEmpty List<@NotBlank String> players,
             @NotEmpty Map<@NotBlank String, @NotNull Integer> roles,
             @Min(value = GameService.MIN_PHASE_DURATION_SECONDS, message = "must be at least 60 seconds")
-            Integer phaseDurationSeconds) {
+            Integer phaseDurationSeconds,
+            Integer moveCooldownSeconds) {
     }
 
     /** @param target id of the player to kill */
@@ -120,19 +123,23 @@ public class GameController {
     private final LiveUpdates live;
     private final VoicePresence voice;
     private final int defaultPhaseDurationSeconds;
+    private final int defaultMoveCooldownSeconds;
     private final Set<String> admins;
 
     /**
      * @param defaultPhaseDurationSeconds phase duration of the games created without one
+     * @param defaultMoveCooldownSeconds  move cooldown of the games created without one
      * @param admins                      Discord ids allowed to use the administration commands
      */
     public GameController(GameService games, LiveUpdates live, VoicePresence voice,
                           @Value("${lgw.game.phase-duration-seconds:120}") int defaultPhaseDurationSeconds,
+                          @Value("${lgw.game.move-cooldown-seconds:20}") int defaultMoveCooldownSeconds,
                           @Value("${lgw.admins:}") List<String> admins) {
         this.games = games;
         this.live = live;
         this.voice = voice;
         this.defaultPhaseDurationSeconds = defaultPhaseDurationSeconds;
+        this.defaultMoveCooldownSeconds = defaultMoveCooldownSeconds;
         this.admins = admins.stream().map(String::trim).filter(id -> !id.isEmpty()).collect(Collectors.toSet());
     }
 
@@ -141,8 +148,10 @@ public class GameController {
                                            @CurrentUser(required = false) DiscordUser user) {
         int phaseDuration = request.phaseDurationSeconds() != null
                 ? request.phaseDurationSeconds() : defaultPhaseDurationSeconds;
+        int moveCooldown = MoveCooldown.resolve(request.moveCooldownSeconds(), defaultMoveCooldownSeconds,
+                phaseDuration);
         GameView game = games.createGame(request.map(), request.players(), request.roles(), phaseDuration,
-                idOf(user));
+                moveCooldown, idOf(user), null, true);
         return ResponseEntity.created(URI.create("/api/games/" + game.id())).body(shown(game, idOf(user)));
     }
 

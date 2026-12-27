@@ -3,6 +3,7 @@ package com.lgw.backend.game;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -158,7 +159,7 @@ class GameControllerTest {
     @Test
     void createGameAnswers201WithTheGame() throws Exception {
         when(games.createGame(eq("hamlet"), eq(List.of("alice", "carol")), eq(Map.of("villager", 1, "werewolf", 1)), eq(120),
-                anyString()))
+                eq(20), anyString(), isNull(), eq(true)))
                 .thenReturn(RUNNING);
 
         mvc.perform(post("/api/games").with(player()).with(csrf())
@@ -183,7 +184,7 @@ class GameControllerTest {
 
     @Test
     void rejectedConfigurationAnswers422WithTheReason() throws Exception {
-        when(games.createGame(any(), any(), any(), anyInt(), any())).thenThrow(new GameRejectedException("at least 2 teams are required"));
+        when(games.createGame(any(), any(), any(), anyInt(), anyInt(), any(), any(), anyBoolean())).thenThrow(new GameRejectedException("at least 2 teams are required"));
 
         mvc.perform(post("/api/games").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
@@ -200,12 +201,45 @@ class GameControllerTest {
                                 """))
                 .andExpect(status().isBadRequest());
 
-        verify(games, never()).createGame(any(), any(), any(), anyInt(), any());
+        verify(games, never()).createGame(any(), any(), any(), anyInt(), anyInt(), any(), any(), anyBoolean());
+    }
+
+    private static String bodyWith(String settings) {
+        return """
+                {"map":"hamlet","players":["alice","carol"],"roles":{"villager":1,"werewolf":1},%s}
+                """.formatted(settings);
+    }
+
+    @Test
+    void createGameUsesTheMoveCooldownOfTheRequest() throws Exception {
+        when(games.createGame(any(), any(), any(), eq(60), eq(60), anyString(), isNull(), eq(true)))
+                .thenReturn(RUNNING);
+
+        mvc.perform(post("/api/games").with(player()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(bodyWith("\"phaseDurationSeconds\":60,\"moveCooldownSeconds\":60")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.moveCooldownSeconds").value(20)); // as the game says, here the default one
+    }
+
+    @Test
+    void aMoveCooldownOutOfBoundsAnswers400WithoutCallingTheCore() throws Exception {
+        mvc.perform(post("/api/games").with(player()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(bodyWith("\"moveCooldownSeconds\":0")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.moveCooldownSeconds").value("must be at least 1 second"));
+        // Without a chosen phase duration, the default one (120 s) is the maximum.
+        mvc.perform(post("/api/games").with(player()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(bodyWith("\"moveCooldownSeconds\":121")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail")
+                        .value("moveCooldownSeconds must be at most 120 seconds (the duration of a phase)"));
+
+        verify(games, never()).createGame(any(), any(), any(), anyInt(), anyInt(), any(), any(), anyBoolean());
     }
 
     @Test
     void unavailableCoreAnswers503() throws Exception {
-        when(games.createGame(any(), any(), any(), anyInt(), any())).thenThrow(new CoreUnavailableException("Cannot reach the core"));
+        when(games.createGame(any(), any(), any(), anyInt(), anyInt(), any(), any(), anyBoolean())).thenThrow(new CoreUnavailableException("Cannot reach the core"));
 
         mvc.perform(post("/api/games").with(player()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
@@ -497,7 +531,7 @@ class GameControllerTest {
         mvc.perform(post("/api/games").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isUnauthorized());
 
-        verify(games, never()).createGame(any(), any(), any(), anyInt(), isNull());
+        verify(games, never()).createGame(any(), any(), any(), anyInt(), anyInt(), any(), any(), anyBoolean());
     }
 
     @Test

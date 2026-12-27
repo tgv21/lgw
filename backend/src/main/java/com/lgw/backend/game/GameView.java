@@ -18,6 +18,7 @@ import java.util.Set;
  * @param phase                {@link Phase#DAY} or {@link Phase#NIGHT}; the game starts on day 1
  * @param day                  number of the current day (a night belongs to the day before it)
  * @param phaseDurationSeconds duration of a day and of a night
+ * @param moveCooldownSeconds  minimum time between two moves of a player
  * @param phaseEndsAt          when the core switches to the next phase (approximate: the time the backend
  *                             received the last phase change, plus the duration); {@code null} once over
  * @param players              players in the order of the configuration
@@ -56,6 +57,7 @@ public record GameView(
         Phase phase,
         int day,
         long phaseDurationSeconds,
+        long moveCooldownSeconds,
         Instant phaseEndsAt,
         List<PlayerView> players,
         List<VoteResultView> voteResults,
@@ -90,13 +92,14 @@ public record GameView(
         secrecy = secrecy == null ? Secrecy.NONE : secrecy;
     }
 
-    /** A game without full places nor secret deaths, at revision 0. */
+    /** A game with the default move cooldown, without full places nor secret deaths, at revision 0. */
     public GameView(String id, GameStatus status, String map, Phase phase, int day, long phaseDurationSeconds,
                     Instant phaseEndsAt, List<PlayerView> players, List<VoteResultView> voteResults,
                     boolean compositionVisible, Map<String, Integer> rolesInPlay, String winningTeam,
                     List<String> winners, String interruptionReason, String createdBy, Instant createdAt,
                     List<LogEntry> log, Map<String, PlayerSecrets> secrets, List<Corpse> corpses) {
-        this(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, players, voteResults, compositionVisible,
+        this(id, status, map, phase, day, phaseDurationSeconds, MoveCooldown.DEFAULT_SECONDS, phaseEndsAt, players,
+                voteResults, compositionVisible,
                 rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log, secrets, corpses,
                 List.of(), List.of(), 0, Secrecy.NONE, null);
     }
@@ -271,7 +274,8 @@ public record GameView(
                         .filter(witnessed -> witnessed.witnesses().contains(viewerId))
                         .map(WitnessedDeparture::departure)
                         .toList();
-        return new GameView(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, visible, voteResults,
+        return new GameView(id, status, map, phase, day, phaseDurationSeconds, moveCooldownSeconds, phaseEndsAt, visible,
+                voteResults,
                 compositionVisible, compositionVisible ? rolesInPlay : null,
                 winningTeam, winners, interruptionReason, createdBy, createdAt, heard,
                 viewerSecrets == null ? Map.of() : Map.of(viewerId, viewerSecrets), found, full, seenLeaving, revision,
@@ -279,7 +283,8 @@ public record GameView(
     }
 
     GameView withVoice(VoicePresence voice) {
-        return new GameView(id, status, map, phase, day, phaseDurationSeconds, phaseEndsAt, players, voteResults,
+        return new GameView(id, status, map, phase, day, phaseDurationSeconds, moveCooldownSeconds, phaseEndsAt, players,
+                voteResults,
                 compositionVisible, rolesInPlay, winningTeam, winners, interruptionReason, createdBy, createdAt, log,
                 secrets, corpses, fullPlaces, departures, revision, secrecy,
                 voice.among(players.stream().map(PlayerView::id).toList()));
@@ -300,7 +305,7 @@ public record GameView(
      * @param playerId who left
      * @param from     the place they left
      * @param to       the place next to it where they went
-     * @param until    when to stop showing it: the end of the 20 s wait of that player, who may be elsewhere afterwards
+     * @param until    when to stop showing it: the end of the wait of that player, who may be elsewhere afterwards
      */
     public record Departure(String playerId, String from, String to, Instant until) {
     }
@@ -735,8 +740,8 @@ public record GameView(
      *                   the viewer (only the player sees it while the game runs: it would betray a werewolf at night)
      * @param movesLeft  how many moves the player has left this phase ({@code speed} minus the moves accepted since
      *                   the phase started); {@code null} like {@code speed}
-     * @param nextMoveAt when the 20 s wait after the last move ends (approximate: the time the backend learnt the move,
-     *                   plus 20 s; it may be past); {@code null} if the player never moved, or hidden from the viewer
+     * @param nextMoveAt when the wait after the last move ends (approximate: the time the backend learnt the move,
+     *                   plus {@code moveCooldownSeconds}; it may be past); {@code null} if the player never moved, or hidden from the viewer
      * @param roleRevealed  whether the role of the living player was announced to everybody (the village idiot spared
      *                      by the vote): everybody sees it
      * @param lostAbilities abilities of their role the player can no longer use (the revealed idiot loses
