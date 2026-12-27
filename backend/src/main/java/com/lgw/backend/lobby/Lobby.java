@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /** A lobby, mutable. Not thread-safe by itself: {@link LobbyService} synchronizes on it. */
 final class Lobby {
@@ -23,6 +24,10 @@ final class Lobby {
     Integer moveCooldownSeconds;
     /** Whether the players see the roles still in play during the game (the core does not know this setting). */
     boolean compositionVisible = true;
+    /** Whether the players see how many of them each team has, even if the composition is hidden. */
+    boolean teamsVisible;
+    /** Players per team when the roles are drawn at the start, unknown to everybody; {@code null}: they are not. */
+    Map<String, Integer> randomTeams;
     final Map<String, LobbyView.Member> members = new LinkedHashMap<>();
     /** Number of open event streams of each player following the lobby (members or not). */
     final Map<String, Integer> streams = new HashMap<>();
@@ -44,6 +49,8 @@ final class Lobby {
         this.phaseDurationSeconds = settings.phaseDurationSeconds();
         this.moveCooldownSeconds = settings.moveCooldownSeconds();
         this.compositionVisible = !Boolean.FALSE.equals(settings.compositionVisible());
+        this.teamsVisible = Boolean.TRUE.equals(settings.teamsVisible());
+        this.randomTeams = settings.randomTeams() == null ? null : new TreeMap<>(settings.randomTeams());
     }
 
     List<String> memberIds() {
@@ -65,9 +72,28 @@ final class Lobby {
      *                             {@code null} for the default one
      * @param compositionVisible   whether the players see the roles still in play during the game; {@code null}:
      *                             visible
+     * @param teamsVisible         whether they see how many players each team has, even if the composition is hidden;
+     *                             {@code null}: no
+     * @param randomTeams          players per team ({@code VILLAGER}, {@code WEREWOLF}, {@code SOLO}): the roles are
+     *                             then drawn when the game starts, and nobody knows them, not even the host
+     *                             ({@code roles}, {@code compositionVisible} and {@code teamsVisible} are ignored);
+     *                             {@code null}: not drawn
      */
     record Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds,
-                    Integer moveCooldownSeconds, Boolean compositionVisible) {
+                    Integer moveCooldownSeconds, Boolean compositionVisible, Boolean teamsVisible,
+                    Map<String, Integer> randomTeams) {
+
+        /** Settings whose roles are not drawn at random. */
+        Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds,
+                 Integer moveCooldownSeconds, Boolean compositionVisible, Boolean teamsVisible) {
+            this(map, roles, phaseDurationSeconds, moveCooldownSeconds, compositionVisible, teamsVisible, null);
+        }
+
+        /** Settings whose teams are not counted for the players when the composition is hidden. */
+        Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds,
+                 Integer moveCooldownSeconds, Boolean compositionVisible) {
+            this(map, roles, phaseDurationSeconds, moveCooldownSeconds, compositionVisible, null);
+        }
 
         /** Settings with the default move cooldown and a visible composition. */
         Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds) {

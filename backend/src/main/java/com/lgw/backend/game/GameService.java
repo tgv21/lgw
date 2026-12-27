@@ -78,7 +78,8 @@ public class GameService implements CoreEventListener {
     private static final Logger log = LoggerFactory.getLogger(GameService.class);
 
     private record PendingCreation(List<String> players, Map<String, PlayerProfile> profiles, String createdBy,
-                                   boolean compositionVisible, CompletableFuture<GameView> result) {
+                                   boolean compositionVisible, boolean teamsVisible,
+                                   CompletableFuture<GameView> result) {
     }
 
     /**
@@ -131,10 +132,13 @@ public class GameService implements CoreEventListener {
     static final String DEVOUR = "DEVOUR";
     /** The ability of the infect father, whose acceptance is answered by {@code INFECTION_ARMED}. */
     static final String INFECT = "INFECT";
+    /** The ability of the trickster werewolf, whose acceptance is answered by {@code PLAYER_TELEPORTED}. */
+    static final String TELEPORT = "TELEPORT";
     /** Longest message of the chat of a couple, in characters ({@code Game.MAX_COUPLE_MESSAGE_LENGTH} of the core). */
     public static final int MAX_COUPLE_MESSAGE_LENGTH = 500;
     /** The roles that mark with the werewolves, when the stored roles are not known. */
-    private static final Set<String> KNOWN_MARKERS = Set.of("werewolf", "warwick", "infect_father", "white_werewolf");
+    private static final Set<String> KNOWN_MARKERS = Set.of("werewolf", "warwick", "infect_father",
+            "trickster_werewolf", "white_werewolf");
 
     private final CoreCommandSender sender;
     private final MapService maps;
@@ -232,10 +236,25 @@ public class GameService implements CoreEventListener {
     public GameView createGame(String map, List<String> players, Map<String, Integer> roles,
                                int phaseDurationSeconds, int moveCooldownSeconds, String createdBy,
                                Map<String, PlayerProfile> profiles, boolean compositionVisible) {
+        return createGame(map, players, roles, phaseDurationSeconds, moveCooldownSeconds, createdBy, profiles,
+                compositionVisible, false);
+    }
+
+    /**
+     * Same as {@link #createGame(String, List, Map, int, int, String, Map, boolean)}, choosing what a hidden
+     * composition still tells.
+     *
+     * @param teamsVisible whether the players see how many of them each team still has ({@link GameView#teamsInPlay()}),
+     *                     even if the composition is hidden
+     */
+    public GameView createGame(String map, List<String> players, Map<String, Integer> roles,
+                               int phaseDurationSeconds, int moveCooldownSeconds, String createdBy,
+                               Map<String, PlayerProfile> profiles, boolean compositionVisible,
+                               boolean teamsVisible) {
         String gameId = idGenerator.get();
         CompletableFuture<GameView> result = new CompletableFuture<>();
         pendingCreations.put(gameId, new PendingCreation(List.copyOf(players),
-                profiles == null ? Map.of() : new HashMap<>(profiles), createdBy, compositionVisible, result));
+                profiles == null ? Map.of() : new HashMap<>(profiles), createdBy, compositionVisible, teamsVisible, result));
         try {
             sender.send(new CoreCommand.CreateGame(gameId, map, players, roles, phaseDurationSeconds,
                     moveCooldownSeconds));
@@ -561,6 +580,8 @@ public class GameService implements CoreEventListener {
             case CoreEvent.RoleSeen seen -> onRoleSeen(seen);
             case CoreEvent.RoleAnnounced announced -> onRoleAnnounced(announced);
             case CoreEvent.PlayerProtected protection -> onPlayerProtected(protection);
+            case CoreEvent.PlayerTeleported teleported -> onPlayerTeleported(teleported);
+            case CoreEvent.PlacesEnlarged enlarged -> onPlacesEnlarged(enlarged);
             case CoreEvent.IdiotRevealed revealed -> onIdiotRevealed(revealed);
             case CoreEvent.LonersSpotted spotted -> onLonersSpotted(spotted);
             case CoreEvent.CorpseAppeared corpse -> onCorpseAppeared(corpse);
@@ -606,7 +627,8 @@ public class GameService implements CoreEventListener {
                 pending == null ? null : pending.players(),
                 start,
                 pending == null ? null : pending.profiles(),
-                pending == null || pending.compositionVisible());
+                pending == null || pending.compositionVisible(),
+                pending != null && pending.teamsVisible());
         games.put(game.id(), game);
         changed(game.id());
         log.info("Game {} started on map {}: roles {}, positions {}, {} {}",
@@ -978,6 +1000,25 @@ public class GameService implements CoreEventListener {
 
     private void onInfectionAnnounced(CoreEvent.InfectionAnnounced event) {
         update(event.gameId(), "Infection announced", game -> game.announceInfection(clock.instant()));
+    }
+
+    private void onPlayerTeleported(CoreEvent.PlayerTeleported event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Player teleported in unknown game {}", event.gameId());
+            return;
+        }
+        game.teleport(event.playerId(), event.target(), event.to(), clock.instant());
+        changed(event.gameId());
+        refreshLoners(event.gameId());
+        log.info("Game {}: {} teleported {} from {} to {}", event.gameId(), event.playerId(), event.target(),
+                event.from(), event.to());
+        completeAbility(event.gameId(), game, event.playerId(), TELEPORT);
+    }
+
+    private void onPlacesEnlarged(CoreEvent.PlacesEnlarged event) {
+        update(event.gameId(), "Places enlarged", game -> game.enlargePlaces(event.extraCapacity(), clock.instant()));
+        log.info("Game {}: every place holds {} more players than at the start", event.gameId(), event.extraCapacity());
     }
 
     /** Completes the oldest {@code USE_ABILITY} of {@code player} with {@code ability} still waiting. */

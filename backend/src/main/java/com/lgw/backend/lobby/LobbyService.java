@@ -14,6 +14,7 @@ import com.lgw.backend.map.GameMap;
 import com.lgw.backend.map.MapService;
 import com.lgw.backend.role.GameRole;
 import com.lgw.backend.role.RoleService;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -43,7 +45,8 @@ import org.slf4j.LoggerFactory;
  * Lobbies: where players gather before a game (in memory for now).
  *
  * <p>A player creates a lobby and becomes its host; others join and leave. The host chooses the map, the
- * roles (by default, one werewolf per 4 players, at least one) and the duration of a day and of a night, and
+ * roles (by default, one werewolf per 4 players, at least one; or only the size of each team, the roles being then
+ * drawn at the start in secret, see {@link RoleDraw}) and the duration of a day and of a night, and
  * starts the game once the lobby is ready: {@link #problems} lists what is wrong (number of players not
  * supported by the map, unknown role, roles not matching the number of players…). The core still has the last
  * word: it may reject the configuration (→ 422).
@@ -71,6 +74,7 @@ public class LobbyService implements AutoCloseable {
     private final Supplier<String> idGenerator;
     private final Map<String, Lobby> lobbies = new ConcurrentHashMap<>();
     private final List<Consumer<String>> changeListeners = new CopyOnWriteArrayList<>();
+    private final RoleDraw roleDraw = new RoleDraw(new SecureRandom());
     private final Duration absenceGrace;
     private final Delays delays;
     /** Runs the {@link #delays} when they are not given (tests give their own); {@code null} otherwise. */
@@ -370,6 +374,7 @@ public class LobbyService implements AutoCloseable {
         int phaseDuration;
         int moveCooldown;
         boolean compositionVisible;
+        boolean teamsVisible;
         Map<String, PlayerProfile> profiles;
         synchronized (lobby) {
             requireHost(lobby, user);
@@ -385,20 +390,24 @@ public class LobbyService implements AutoCloseable {
             players = lobby.memberIds();
             // The core wants strictly positive counts: the roles nobody plays are left out.
             composition = new LinkedHashMap<>();
-            effectiveRoles(lobby).forEach((role, count) -> {
+            Map<String, Integer> chosen = lobby.randomTeams != null
+                    ? roleDraw.draw(lobby.randomTeams, roles.listRoles())
+                    : effectiveRoles(lobby);
+            chosen.forEach((role, count) -> {
                 if (count > 0) {
                     composition.put(role, count);
                 }
             });
             phaseDuration = phaseDuration(lobby.phaseDurationSeconds);
             moveCooldown = moveCooldown(lobby.moveCooldownSeconds, lobby.phaseDurationSeconds);
-            compositionVisible = lobby.compositionVisible;
+            compositionVisible = lobby.compositionVisible && lobby.randomTeams == null;
+            teamsVisible = lobby.teamsVisible || lobby.randomTeams != null;
             profiles = lobby.members.values().stream()
                     .collect(Collectors.toMap(LobbyView.Member::id, m -> new PlayerProfile(m.name(), m.avatarUrl())));
         }
         try {
             GameView game = games.createGame(map, players, composition, phaseDuration, moveCooldown, user.id(),
-                    profiles, compositionVisible);
+                    profiles, compositionVisible, teamsVisible);
             synchronized (lobby) {
                 lobby.status = LobbyStatus.STARTED;
                 lobby.gameId = game.id();
@@ -438,14 +447,15 @@ public class LobbyService implements AutoCloseable {
             problems.add("the map " + lobby.map + " is for " + counts(map.get().playerCounts())
                     + " players, there " + (players == 1 ? "is 1 player" : "are " + players + " players"));
         }
-        Map<String, Integer> composition = effectiveRoles(lobby);
+        boolean drawn = lobby.randomTeams != null;
+        Map<String, Integer> composition = drawn ? lobby.randomTeams : effectiveRoles(lobby);
         if (composition.values().stream().anyMatch(count -> count == null || count < 0)) {
-            problems.add("a role cannot have a negative number of players");
+            problems.add("a " + (drawn ? "team" : "role") + " cannot have a negative number of players");
             return problems;
         }
         int total = composition.values().stream().mapToInt(Integer::intValue).sum();
         if (total != players) {
-            problems.add("the roles account for " + total + " players, there " + (players == 1 ? "is 1" : "are " + players));
+            problems.add("the " + (drawn ? "teams" : "roles") + " account for " + total + " players, there " + (players == 1 ? "is 1" : "are " + players));
         }
         if (!roles.isLoaded()) {
             problems.add("the roles are not loaded yet (is the core up?)");
@@ -455,9 +465,12 @@ public class LobbyService implements AutoCloseable {
         Set<String> teams = new HashSet<>();
         int soloPlayers = 0;
         for (Map.Entry<String, Integer> entry : composition.entrySet()) {
-            Optional<GameRole> role = roles.findStored(entry.getKey());
+            // To draw, any role of the team tells its side.
+            Optional<GameRole> role = drawn
+                    ? roles.listRoles().stream().filter(r -> r.baseTeam().equals(entry.getKey())).findFirst()
+                    : roles.findStored(entry.getKey());
             if (role.isEmpty()) {
-                problems.add("unknown role " + entry.getKey());
+                problems.add("unknown " + (drawn ? "team " : "role ") + entry.getKey());
             } else if (entry.getValue() > 0 && role.get().solo()) {
                 soloPlayers += entry.getValue();
             } else if (entry.getValue() > 0) {
@@ -501,14 +514,32 @@ public class LobbyService implements AutoCloseable {
     private LobbyView view(Lobby lobby) {
         synchronized (lobby) {
             closeIfGameOver(lobby);
+            boolean drawn = lobby.randomTeams != null;
+            boolean teamsVisible = drawn || lobby.teamsVisible;
             return new LobbyView(lobby.id, lobby.status, lobby.hostId, lobby.map,
-                    Collections.unmodifiableMap(new LinkedHashMap<>(effectiveRoles(lobby))), lobby.roles != null,
+                    drawn ? null : Collections.unmodifiableMap(new LinkedHashMap<>(effectiveRoles(lobby))),
+                    !drawn && lobby.roles != null,
                     phaseDuration(lobby.phaseDurationSeconds),
-                    moveCooldown(lobby.moveCooldownSeconds, lobby.phaseDurationSeconds), lobby.compositionVisible,
+                    moveCooldown(lobby.moveCooldownSeconds, lobby.phaseDurationSeconds),
+                    !drawn && lobby.compositionVisible,
                     List.copyOf(lobby.members.values()),
                     lobby.status == LobbyStatus.WAITING ? List.copyOf(problems(lobby)) : List.of(),
-                    lobby.gameId, lobby.createdAt);
+                    lobby.gameId, lobby.createdAt, null, teamsVisible,
+                    drawn ? Collections.unmodifiableMap(new TreeMap<>(lobby.randomTeams))
+                            : teamsVisible ? teams(effectiveRoles(lobby)) : null,
+                    drawn);
         }
+    }
+
+    /** Number of players of each team in a composition, by the base team of the roles (the unknown ones left out). */
+    private Map<String, Integer> teams(Map<String, Integer> composition) {
+        Map<String, Integer> teams = new TreeMap<>();
+        composition.forEach((name, count) -> {
+            if (count != null && count > 0) {
+                roles.findStored(name).ifPresent(role -> teams.merge(role.baseTeam(), count, Integer::sum));
+            }
+        });
+        return Collections.unmodifiableMap(teams);
     }
 
     private void onGameChanged(String gameId) {

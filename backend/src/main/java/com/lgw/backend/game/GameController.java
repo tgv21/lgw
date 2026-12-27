@@ -12,6 +12,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -233,9 +234,9 @@ public class GameController {
         return shown(games.reportCorpse(gameId, player, request.corpse()), idOf(user));
     }
 
-    /** The game as {@code viewer} sees it, with who is in voice. */
+    /** The game as {@code viewer} sees it now, with who is in voice. */
     private GameView shown(GameView game, String viewer) {
-        return game.visibleTo(viewer).withVoice(voice);
+        return game.visibleTo(viewer).sent(voice, Instant.now());
     }
 
     /** The logged-in player, who may only act as themselves; without one, the player named by the request. */
