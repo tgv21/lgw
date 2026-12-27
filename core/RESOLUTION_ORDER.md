@@ -24,10 +24,13 @@ pipeline, the game calls a **hook** on the passive abilities of each player (`Pa
 Players are always visited in **configuration order** (the order of the players in `CREATE_GAME`),
 and the abilities of a player in role order, then the abilities gained during the game.
 
-Events sent by the backend (`MOVE_PLAYER`, `USE_ABILITY`, `KILL_PLAYER`, `SEND_COUPLE_MESSAGE`) are
+Events sent by the backend (`MOVE_PLAYER`, `USE_ABILITY`, `KILL_PLAYER`, `SEND_COUPLE_MESSAGE`, `SKIP_PHASE`) are
 not part of this order: the game thread applies them one by one, in arrival order, between two phase
 changes. Most night actions only **record** something (marks, protections, infection, deaths
 scheduled for dawn) that is resolved at the end of the night, below.
+
+When every living player voted `SKIP_PHASE`, the phase ends right after the updates of the event that
+made it unanimous, in the order below.
 
 ## End of a day
 

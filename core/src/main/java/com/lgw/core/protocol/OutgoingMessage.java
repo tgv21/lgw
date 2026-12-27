@@ -47,7 +47,8 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
         @JsonSubTypes.Type(value = PlayerInfectedMessage.class, name = "PLAYER_INFECTED"),
         @JsonSubTypes.Type(value = InfectionAnnouncedMessage.class, name = "INFECTION_ANNOUNCED"),
         @JsonSubTypes.Type(value = PlayerTeleportedMessage.class, name = "PLAYER_TELEPORTED"),
-        @JsonSubTypes.Type(value = PlacesEnlargedMessage.class, name = "PLACES_ENLARGED")
+        @JsonSubTypes.Type(value = PlacesEnlargedMessage.class, name = "PLACES_ENLARGED"),
+        @JsonSubTypes.Type(value = PhaseSkipVotedMessage.class, name = "PHASE_SKIP_VOTED")
 })
 public sealed interface OutgoingMessage
         permits GameCreatedMessage, GameRejectedMessage, PlayerKilledMessage, PlayerMovedMessage,
@@ -58,5 +59,6 @@ public sealed interface OutgoingMessage
         CorpseAppearedMessage, CorpseRemovedMessage, PlayerRevivedMessage, DeathAbilityAvailableMessage,
         MarksCountedMessage, BearGrowledMessage, CoupleFormedMessage, CoupleJoinedMessage, CoupleLeftMessage,
         CoupleChatMessage, RoleGuessedMessage, PreyChosenMessage, InfectionArmedMessage, PlayerInfectedMessage,
-        InfectionAnnouncedMessage, PlayerTeleportedMessage, PlacesEnlargedMessage {
+        InfectionAnnouncedMessage, PlayerTeleportedMessage, PlacesEnlargedMessage,
+        PhaseSkipVotedMessage {
 }

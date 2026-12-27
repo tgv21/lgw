@@ -14,6 +14,7 @@ import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.SkipPhaseEvent;
 import com.lgw.core.game.event.UseAbilityEvent;
 import com.lgw.core.role.Ability;
 import com.lgw.core.role.Role;
@@ -80,6 +81,26 @@ class GameSessionTest {
     void tearDown() throws InterruptedException {
         session.stop();
         session.awaitTermination(TIMEOUT);
+    }
+
+    @Test
+    void skippingAPhaseRestartsItsTimer() {
+        session.start();
+        scheduler.awaitScheduled(1);
+
+        for (PlayerId player : List.of(V1, V2, W1)) {
+            assertTrue(session.submit(new SkipPhaseEvent(player, true)));
+        }
+        List<Notification> skipped = listener.awaitCount(GAME_ID, 4);
+        assertEquals(new GameUpdate.PhaseChanged(Phase.NIGHT, 1),
+                assertInstanceOf(Accepted.class, skipped.get(3)).updates().getLast());
+
+        // The night lasts its full duration: the timer of the day is gone, a new one runs.
+        assertEquals(2, scheduler.periods().size());
+        assertEquals(1, scheduler.activeCount());
+        scheduler.fire();
+        assertEquals(new GameUpdate.PhaseChanged(Phase.DAY, 2),
+                assertInstanceOf(Updated.class, listener.awaitCount(GAME_ID, 5).get(4)).updates().getFirst());
     }
 
     private GameSession newSession(com.lgw.core.session.GameListener gameListener) {

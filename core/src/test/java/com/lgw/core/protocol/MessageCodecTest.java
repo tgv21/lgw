@@ -507,6 +507,16 @@ class MessageCodecTest {
     }
 
     @Test
+    void readsAndWritesTheVotesToSkipThePhase() throws Exception {
+        assertEquals(new SkipPhaseMessage("g1", "p1", true),
+                codec.decode("{\"type\":\"SKIP_PHASE\",\"gameId\":\"g1\",\"playerId\":\"p1\",\"skip\":true}"));
+        JsonNode voted = encode(new PhaseSkipVotedMessage("g1", "p1", false));
+        assertEquals("PHASE_SKIP_VOTED", voted.get("type").asText());
+        assertEquals("p1", voted.get("playerId").asText());
+        assertFalse(voted.get("skip").asBoolean());
+    }
+
+    @Test
     void decodesSendCoupleMessage() throws ProtocolException {
         assertEquals(new SendCoupleMessageMessage("g1", "p1", "hello"),
                 codec.decode("{\"type\":\"SEND_COUPLE_MESSAGE\",\"gameId\":\"g1\",\"playerId\":\"p1\",\"text\":\"hello\"}"));

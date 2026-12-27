@@ -26,6 +26,7 @@ import com.lgw.core.protocol.GameCreatedMessage;
 import com.lgw.core.protocol.GameEndedMessage;
 import com.lgw.core.protocol.MarksMessage;
 import com.lgw.core.protocol.PhaseChangedMessage;
+import com.lgw.core.protocol.PhaseSkipVotedMessage;
 import com.lgw.core.protocol.PlayerKilledMessage;
 import com.lgw.core.protocol.IdiotRevealedMessage;
 import com.lgw.core.protocol.LonersSpottedMessage;
@@ -92,6 +93,8 @@ public final class BackendNotifier implements GameListener {
                         new PlayerMovedMessage(gameId.value(), moved.player().value(), moved.from(), moved.to());
                 case GameUpdate.PhaseChanged changed ->
                         new PhaseChangedMessage(gameId.value(), changed.phase().name(), changed.day());
+                case GameUpdate.PhaseSkipVoted voted ->
+                        new PhaseSkipVotedMessage(gameId.value(), voted.player().value(), voted.skip());
                 case GameUpdate.PlayerMarked marked ->
                         new PlayerMarkedMessage(gameId.value(), marked.marker().value(), marked.target().value());
                 case GameUpdate.VoteCast cast -> new VoteCastMessage(gameId.value(), cast.voter().value());
