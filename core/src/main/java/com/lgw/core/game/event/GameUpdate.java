@@ -56,6 +56,33 @@ public sealed interface GameUpdate {
     }
 
     /**
+     * Every place of the map can hold one more player. Public.
+     *
+     * @param extraCapacity how many seats every place gained since the start of the game
+     */
+    record PlacesEnlarged(int extraCapacity) implements GameUpdate {
+    }
+
+    /**
+     * A trickster werewolf sent a player to a random place. Private to the teleported player; the trickster
+     * only learns that it worked.
+     *
+     * @param trickster the player who used {@code TELEPORT}
+     * @param player    the teleported player
+     * @param from      the place they left
+     * @param to        the place they are now on
+     */
+    record PlayerTeleported(PlayerId trickster, PlayerId player, String from, String to) implements GameUpdate {
+
+        public PlayerTeleported {
+            Objects.requireNonNull(trickster, "trickster");
+            Objects.requireNonNull(player, "player");
+            Objects.requireNonNull(from, "from");
+            Objects.requireNonNull(to, "to");
+        }
+    }
+
+    /**
      * A corpse disappeared, one day after the death. Public.
      *
      * @param player the dead player

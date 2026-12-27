@@ -24,12 +24,12 @@ public enum Ability {
             + " is eliminated by the village (nobody on a tie). Voting again replaces your vote. There is no"
             + " vote on the first day.", false),
 
-    /** See the role of another living player, during the day. */
-    SEE("Learn the role of another living player, wherever they stand, during the day.", false),
+    /** See the role of another living player on the same place, during the day. */
+    SEE("Learn the role of another living player standing on the same place as you, during the day.", false),
 
-    /** Protect a living player for the next night, during the day. */
-    PROTECT("Protect a living player (yourself included), wherever they stand, during the day. If the"
-            + " werewolves are about to kill that player at the end of the following night, nobody dies. You cannot"
+    /** Protect a living player on the same place for the next night, during the day. */
+    PROTECT("Protect a living player standing on the same place as you (yourself included), during the day. If"
+            + " the werewolves are about to kill that player at the end of the following night, nobody dies. You cannot"
             + " protect the same player two days in a row.", false),
 
     /** Kill a living player on the same place, during the night: they die at once, without a corpse. */
@@ -65,6 +65,10 @@ public enum Ability {
     DEVOUR("During the night, choose a living player standing on the same place as you: they die when the"
             + " night ends, with the victim of the werewolves. Once a night, and never two nights in a row.",
             false),
+
+    /** Send a living player to a random place, during the night. */
+    TELEPORT("During the night, send another living player, wherever they stand, to a random place that is not"
+            + " full. They are told, but not by whom. Once a night.", false),
 
     /** Passive: one more move per phase during the night (speed + 1 at nightfall, - 1 at daybreak). */
     NIGHT_SPEED("Passive: your speed is increased by 1 during the night, so you may move one more time each"

@@ -111,6 +111,14 @@ final class FakeContext implements AbilityContext {
     }
 
     @Override
+    public Optional<String> teleport(PlayerId player) {
+        Optional<String> to = places.stream()
+                .filter(place -> !place.equals(positions.get(player)) && !isFull(place)).findFirst();
+        to.ifPresent(place -> positions.put(player, place));
+        return to;
+    }
+
+    @Override
     public List<GameUpdate> kill(PlayerId killer, PlayerId victim, DeathCause cause) {
         kills.add(List.of(killer, victim, cause));
         players.get(victim).kill();

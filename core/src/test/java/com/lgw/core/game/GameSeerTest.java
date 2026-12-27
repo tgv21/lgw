@@ -34,7 +34,9 @@ class GameSeerTest {
 
     private Game game;
 
-    /** The werewolves stand on {@code c}, far from the seers on {@code a}: seeing does not depend on places. */
+    private static final PlayerId FAR = PlayerId.of("far");
+
+    /** Everyone on {@code a}, but a werewolf on {@code c}. */
     @BeforeEach
     void setUp() {
         Map<PlayerId, Role> roles = new LinkedHashMap<>();
@@ -43,10 +45,10 @@ class GameSeerTest {
         roles.put(V1, StandardRoles.VILLAGER);
         roles.put(W1, StandardRoles.WEREWOLF);
         roles.put(WARWICK, StandardRoles.WARWICK);
+        roles.put(FAR, StandardRoles.WEREWOLF);
         Map<PlayerId, String> positions = new LinkedHashMap<>();
         roles.keySet().forEach(player -> positions.put(player, "a"));
-        positions.put(W1, "c");
-        positions.put(WARWICK, "c");
+        positions.put(FAR, "c");
         game = TestGames.game(GameId.of("g1"), roles, positions, new MutableClock());
     }
 
@@ -57,6 +59,13 @@ class GameSeerTest {
     @Test
     void theSeerLearnsTheRoleOfAPlayerFromTheFirstDay() {
         assertEquals(EventOutcome.applied(new GameUpdate.RoleSeen(SEER, W1, "werewolf")), see(SEER, W1));
+    }
+
+    @Test
+    void theSeersOnlySeeThePlayersOfTheirPlace() {
+        assertEquals(EventOutcome.rejected("player far is not on the same place"), see(SEER, FAR));
+        assertEquals(EventOutcome.rejected("player far is not on the same place"), see(CHATTY, FAR));
+        assertTrue(see(SEER, W1).accepted(), "a refused use costs nothing");
     }
 
     @Test

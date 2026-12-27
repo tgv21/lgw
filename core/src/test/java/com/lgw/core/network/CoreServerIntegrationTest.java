@@ -250,6 +250,10 @@ class CoreServerIntegrationTest {
         String warwick = playersWithRole(created, "warwick").getFirst();
         assertEquals(3, created.get("speeds").get(warwick).asInt());
 
+        for (String player : List.of("p1", "p2", "p3")) {
+            backend.movePlayer("g1", player, "well");
+            backend.receive("PLAYER_MOVED");
+        }
         backend.useAbility("g1", seer, "SEE", warwick);
         JsonNode seen = backend.receive("ROLE_SEEN");
         assertEquals(seer, seen.get("playerId").asText());
@@ -280,14 +284,14 @@ class CoreServerIntegrationTest {
         String werewolf = playersWithRole(created, "werewolf").getFirst();
         scheduler.awaitScheduled(1);
 
+        for (String player : List.of("p1", "p2", "p3")) {
+            backend.movePlayer("g1", player, "well");
+            backend.receive("PLAYER_MOVED");
+        }
         backend.useAbility("g1", bodyguard, "PROTECT", villager);
         JsonNode protection = backend.receive("PLAYER_PROTECTED");
         assertEquals(bodyguard, protection.get("playerId").asText());
         assertEquals(villager, protection.get("target").asText());
-        for (String player : List.of(villager, werewolf)) {
-            backend.movePlayer("g1", player, "well");
-            backend.receive("PLAYER_MOVED");
-        }
         scheduler.fire();
         assertEquals("NIGHT", backend.receive("PHASE_CHANGED").get("phase").asText());
         backend.useAbility("g1", werewolf, "MARK", villager);
@@ -302,6 +306,35 @@ class CoreServerIntegrationTest {
         backend.useAbility("g1", bodyguard, "PROTECT", villager);
         assertEquals("player " + villager + " cannot be protected two days in a row",
                 backend.receive("EVENT_REJECTED").get("reason").asText());
+    }
+
+    @Test
+    void theTricksterTeleportsAndThePlacesGrow() throws Exception {
+        TestBackendClient backend = connectBackend();
+        backend.createGame("g1", "hamlet", List.of("p1", "p2", "p3"), Map.of("trickster_werewolf", 1, "villager", 2));
+        JsonNode created = backend.receive("GAME_CREATED");
+        String trickster = playersWithRole(created, "trickster_werewolf").getFirst();
+        String villager = playersWithRole(created, "villager").getFirst();
+        scheduler.awaitScheduled(1);
+        scheduler.fire();
+        backend.receive("PHASE_CHANGED");
+
+        backend.useAbility("g1", trickster, "TELEPORT", villager);
+
+        JsonNode teleported = backend.receive("PLAYER_TELEPORTED");
+        assertEquals(trickster, teleported.get("playerId").asText());
+        assertEquals(villager, teleported.get("target").asText());
+        assertEquals(created.get("positions").get(villager).asText(), teleported.get("from").asText());
+        assertFalse(teleported.get("from").equals(teleported.get("to")));
+
+        scheduler.fire();
+        assertEquals(2, backend.receive("PHASE_CHANGED").get("day").asInt());
+        scheduler.fire();
+        backend.receive("VOTE_RESULT");
+        backend.receive("PHASE_CHANGED");
+        scheduler.fire();
+        assertEquals(3, backend.receive("PHASE_CHANGED").get("day").asInt());
+        assertEquals(1, backend.receive("PLACES_ENLARGED").get("extraCapacity").asInt());
     }
 
     @Test
@@ -329,6 +362,7 @@ class CoreServerIntegrationTest {
         assertEquals("NIGHT", backend.receive("PHASE_CHANGED").get("phase").asText(), "the idiot did not die");
         scheduler.fire();
         backend.receive("PHASE_CHANGED");
+        backend.receive("PLACES_ENLARGED");
         backend.useAbility("g1", idiot, "VOTE", villagers.getFirst());
         assertEquals("player " + idiot + " can no longer use VOTE",
                 backend.receive("EVENT_REJECTED").get("reason").asText());
@@ -495,11 +529,11 @@ class CoreServerIntegrationTest {
         Map<String, JsonNode> byName = new LinkedHashMap<>();
         roles.forEach(role -> byName.put(role.get("name").asText(), role));
         assertEquals(List.of("assassin", "bear_tamer", "bodyguard", "chatty_seer", "cupid", "hunter", "idiot",
-                "infect_father", "kira", "seer", "villager", "warwick", "werewolf", "white_werewolf", "witch"),
+                "infect_father", "kira", "seer", "trickster_werewolf", "villager", "warwick", "werewolf", "white_werewolf", "witch"),
                 List.copyOf(byName.keySet()));
         byName.forEach((name, role) -> {
             String team = switch (name) {
-                case "warwick", "werewolf", "infect_father" -> "WEREWOLF";
+                case "warwick", "werewolf", "infect_father", "trickster_werewolf" -> "WEREWOLF";
                 case "assassin", "kira", "white_werewolf" -> "SOLO";
                 default -> "VILLAGER";
             };
@@ -522,6 +556,8 @@ class CoreServerIntegrationTest {
         assertEquals(List.of("PAIR", "VOTE"), abilityNames(byName.get("cupid")));
         assertEquals(List.of("GUESS", "VOTE"), abilityNames(byName.get("kira")));
         assertEquals(List.of("MARK", "NIGHT_SPEED", "INFECT", "VOTE"), abilityNames(byName.get("infect_father")));
+        assertEquals(List.of("MARK", "NIGHT_SPEED", "TELEPORT", "VOTE"),
+                abilityNames(byName.get("trickster_werewolf")));
         assertEquals(List.of("MARK", "NIGHT_SPEED", "DEVOUR", "VOTE"), abilityNames(byName.get("white_werewolf")));
         assertEquals("1 per phase, not two days in a row",
                 byName.get("assassin").get("abilities").get(0).get("limit").asText());

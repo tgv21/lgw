@@ -147,6 +147,15 @@ class StandardRolesTest {
     }
 
     @Test
+    void theTricksterWerewolfTeleportsOnceANight() {
+        assertEquals("trickster_werewolf", StandardRoles.TRICKSTER_WEREWOLF.name());
+        assertEquals(Team.WEREWOLF, StandardRoles.TRICKSTER_WEREWOLF.baseTeam());
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.MARK), AbilityGrant.passive(Ability.NIGHT_SPEED),
+                new AbilityGrant(Ability.TELEPORT, UsageLimit.perPhase(1)), AbilityGrant.unlimited(Ability.VOTE)),
+                StandardRoles.TRICKSTER_WEREWOLF.abilities());
+    }
+
+    @Test
     void theWhiteWerewolfPlaysAloneAsAWerewolfAndDevoursEveryOtherNight() {
         assertEquals("white_werewolf", StandardRoles.WHITE_WEREWOLF.name());
         assertEquals(Team.SOLO, StandardRoles.WHITE_WEREWOLF.baseTeam());
@@ -158,7 +167,7 @@ class StandardRolesTest {
     @Test
     void theWerewolvesAreTheWerewolfTeamAndTheWhiteWerewolf() {
         assertEquals(Set.of(StandardRoles.WEREWOLF, StandardRoles.WARWICK, StandardRoles.INFECT_FATHER,
-                        StandardRoles.WHITE_WEREWOLF),
+                        StandardRoles.TRICKSTER_WEREWOLF, StandardRoles.WHITE_WEREWOLF),
                 StandardRoles.ALL.stream().filter(role -> role.packages().contains(AbilityPackage.WEREWOLF))
                         .collect(Collectors.toSet()));
     }
@@ -193,7 +202,8 @@ class StandardRolesTest {
         assertEquals(List.of(StandardRoles.VILLAGER, StandardRoles.WEREWOLF, StandardRoles.IDIOT, StandardRoles.SEER,
                 StandardRoles.CHATTY_SEER, StandardRoles.BODYGUARD, StandardRoles.WARWICK, StandardRoles.ASSASSIN,
                 StandardRoles.WITCH, StandardRoles.BEAR_TAMER, StandardRoles.HUNTER, StandardRoles.CUPID,
-                StandardRoles.KIRA, StandardRoles.INFECT_FATHER, StandardRoles.WHITE_WEREWOLF), StandardRoles.ALL);
+                StandardRoles.KIRA, StandardRoles.INFECT_FATHER, StandardRoles.TRICKSTER_WEREWOLF,
+                StandardRoles.WHITE_WEREWOLF), StandardRoles.ALL);
     }
 
     @ParameterizedTest

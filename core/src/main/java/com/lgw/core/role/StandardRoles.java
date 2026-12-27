@@ -5,8 +5,8 @@ import com.lgw.core.domain.Team;
 import java.util.List;
 
 /**
- * The roles shipped with the core. Every role votes. The werewolf, Warwick, the infect father and the white
- * werewolf are werewolves ({@link AbilityPackage#WEREWOLF}): they also mark at night and move one more time
+ * The roles shipped with the core. Every role votes. The werewolf, Warwick, the infect father, the trickster
+ * werewolf and the white werewolf are werewolves ({@link AbilityPackage#WEREWOLF}): they also mark at night and move one more time
  * during the night. The assassin, Kira and the white werewolf play alone ({@link Team#SOLO}).
  */
 public final class StandardRoles {
@@ -87,6 +87,11 @@ public final class StandardRoles {
             List.of(AbilityPackage.WEREWOLF),
             List.of(new AbilityGrant(Ability.INFECT, UsageLimit.perGame(1)), VOTE));
 
+    /** A werewolf who, each night, sends a player to a random place. */
+    public static final Role TRICKSTER_WEREWOLF = new Role("trickster_werewolf", Team.WEREWOLF, DEFAULT_SPEED,
+            List.of(AbilityPackage.WEREWOLF),
+            List.of(new AbilityGrant(Ability.TELEPORT, UsageLimit.perPhase(1)), VOTE));
+
     /**
      * Plays alone, but is a werewolf: marks with them and moves one more time at night. Every other night,
      * also devours a player on their place, who dies at dawn.
@@ -96,7 +101,8 @@ public final class StandardRoles {
             List.of(new AbilityGrant(Ability.DEVOUR, UsageLimit.everyOtherPhase()), VOTE));
 
     public static final List<Role> ALL = List.of(VILLAGER, WEREWOLF, IDIOT, SEER, CHATTY_SEER, BODYGUARD, WARWICK,
-            ASSASSIN, WITCH, BEAR_TAMER, HUNTER, CUPID, KIRA, INFECT_FATHER, WHITE_WEREWOLF);
+            ASSASSIN, WITCH, BEAR_TAMER, HUNTER, CUPID, KIRA, INFECT_FATHER, TRICKSTER_WEREWOLF,
+            WHITE_WEREWOLF);
 
     private StandardRoles() {
     }

@@ -30,7 +30,9 @@ import com.lgw.core.protocol.PlayerKilledMessage;
 import com.lgw.core.protocol.IdiotRevealedMessage;
 import com.lgw.core.protocol.LonersSpottedMessage;
 import com.lgw.core.protocol.PlayerMarkedMessage;
+import com.lgw.core.protocol.PlacesEnlargedMessage;
 import com.lgw.core.protocol.PlayerProtectedMessage;
+import com.lgw.core.protocol.PlayerTeleportedMessage;
 import com.lgw.core.protocol.PlayerRevivedMessage;
 import com.lgw.core.protocol.RoleAnnouncedMessage;
 import com.lgw.core.protocol.RoleSeenMessage;
@@ -131,6 +133,11 @@ public final class BackendNotifier implements GameListener {
                         new InfectionArmedMessage(gameId.value(), armed.infector().value());
                 case GameUpdate.PlayerInfected infected ->
                         new PlayerInfectedMessage(gameId.value(), infected.player().value());
+                case GameUpdate.PlayerTeleported teleported -> new PlayerTeleportedMessage(gameId.value(),
+                        teleported.trickster().value(), teleported.player().value(), teleported.from(),
+                        teleported.to());
+                case GameUpdate.PlacesEnlarged enlarged ->
+                        new PlacesEnlargedMessage(gameId.value(), enlarged.extraCapacity());
                 case GameUpdate.InfectionAnnounced ignored -> new InfectionAnnouncedMessage(gameId.value());
             });
         }

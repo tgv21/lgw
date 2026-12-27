@@ -76,7 +76,7 @@ dawn still kills, and two last players may kill each other (draw).
    `GROWL` counts the werewolves (whoever holds the `WEREWOLF` package, whatever their team; the tamer
    included) on the place of each bear tamer (after the deaths of the night, so a dead werewolf is not
    counted).
-4. `PHASE_CHANGED`, then a `CORPSE_REMOVED` for each corpse lying there for one day (the corpses of the
+4. `PHASE_CHANGED`, `PLACES_ENLARGED` (day 3, 5, 7…), then a `CORPSE_REMOVED` for each corpse lying there for one day (the corpses of the
    deaths of the same phase the day before), in order of death.
 5. The announcements of step 3: `BEAR_GROWLED` for each living bear tamer (at daybreak only, from day
    2: day 1 starts with the game, without phase change).

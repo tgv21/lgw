@@ -6,8 +6,10 @@ import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.role.Ability;
 
+import java.util.Optional;
+
 /**
- * {@link Ability#SEE}: during the day, learns the role of another living player, wherever they stand.
+ * {@link Ability#SEE}: during the day, learns the role of another living player on the same place.
  */
 final class SeeAbility extends TargetedAbility {
 
@@ -17,6 +19,10 @@ final class SeeAbility extends TargetedAbility {
 
     @Override
     protected EventOutcome useOn(AbilityContext context, Player seer, Player target) {
+        Optional<String> elsewhere = notOnSamePlace(context, seer, target);
+        if (elsewhere.isPresent()) {
+            return EventOutcome.rejected(elsewhere.get());
+        }
         return EventOutcome.applied(new GameUpdate.RoleSeen(seer.id(), target.id(), target.role().name()));
     }
 }
