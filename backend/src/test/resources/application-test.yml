@@ -9,6 +9,11 @@ spring:
 
 lgw:
   frontend-url: http://localhost:5173
+  # Never a real bot in the tests, whatever backend/.env says.
+  voice:
+    bot-token: ""
+    guild-id: ""
+    category-id: ""
   core:
     port: 9000
     connect-timeout: 200ms

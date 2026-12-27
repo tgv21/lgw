@@ -68,6 +68,29 @@ class GameServiceCorpsesAndSoloTest {
         return game.players().stream().filter(p -> p.id().equals(id)).findFirst().orElseThrow();
     }
 
+    // --- Voice ---
+
+    @Test
+    void thePlayersOfAPlaceHearEachOtherAndTheDeadWaitForTheirCorpseToBeReported() throws Exception {
+        GameView game = startGame();
+        assertThat(service.voiceGroups()).singleElement().satisfies(groups -> {
+            assertThat(groups.inPlay()).containsExactlyInAnyOrder(Set.of("ana", "vic"), Set.of("wendy", "val"),
+                    Set.of("wolf"));
+            assertThat(groups.dead()).isEmpty();
+        });
+
+        core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1),
+                new CoreEvent.PlayerKilled(game.id(), "val", null, "WEREWOLVES"),
+                new CoreEvent.CorpseAppeared(game.id(), "val", "square"),
+                new CoreEvent.PhaseChanged(game.id(), "DAY", 2));
+        assertThat(service.voiceGroups().getFirst().inPlay()).containsExactlyInAnyOrder(Set.of("ana", "vic"),
+                Set.of("wendy"), Set.of("wolf"), Set.of("val"));
+
+        service.reportCorpse(game.id(), "wendy", "val");
+        assertThat(service.voiceGroups().getFirst().inPlay()).doesNotContain(Set.of("val"));
+        assertThat(service.voiceGroups().getFirst().dead()).containsExactly("val");
+    }
+
     // --- Corpses and secret deaths ---
 
     @Test

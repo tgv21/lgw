@@ -252,6 +252,10 @@ final class Game {
         return id;
     }
 
+    Instant createdAt() {
+        return createdAt;
+    }
+
     String mapName() {
         return mapName;
     }
@@ -804,6 +808,29 @@ final class Game {
             interruptionReason = reason;
             log.add(GameView.LogEntry.interruption(at, phase, day, reason));
         }
+    }
+
+    /** Who hears whom, see {@link VoiceGroups}; nobody once the game is over. */
+    synchronized VoiceGroups voiceGroups() {
+        if (status != GameStatus.RUNNING) {
+            return new VoiceGroups(List.of(), Set.of());
+        }
+        Map<String, Set<String>> byPlace = new LinkedHashMap<>();
+        List<Set<String>> alone = new ArrayList<>();
+        Set<String> dead = new HashSet<>();
+        alive.forEach((player, living) -> {
+            String place = positions.get(player);
+            if (living && place != null) {
+                byPlace.computeIfAbsent(place, key -> new HashSet<>()).add(player);
+            } else if (living || corpses.containsKey(player)) {
+                alone.add(Set.of(player));
+            } else {
+                dead.add(player);
+            }
+        });
+        List<Set<String>> inPlay = new ArrayList<>(byPlace.values());
+        inPlay.addAll(alone);
+        return new VoiceGroups(inPlay, dead);
     }
 
     synchronized GameView view() {

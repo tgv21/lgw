@@ -55,6 +55,14 @@ lgw:
   live:
     timeout: 30m
     heartbeat: 20s
+  # Proximity voice on Discord (README, "Proximity voice"): off unless the token and the two ids are set.
+  voice:
+    bot-token: ${DISCORD_BOT_TOKEN:}
+    guild-id: ${DISCORD_GUILD_ID:}
+    # The category holding every voice channel of the game: nothing is touched outside it.
+    category-id: ${DISCORD_VOICE_CATEGORY_ID:}
+    # Name of the channel to join, created in the category if missing.
+    hub: ${DISCORD_VOICE_HUB:Rejoindre le jeu}
   core:
     host: ${CORE_SOCKET_HOST:localhost}
     # port: given as program argument (`java -jar lgw-backend.jar 9000` or `--lgw.core.port=9000`)
