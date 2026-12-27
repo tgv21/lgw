@@ -74,6 +74,8 @@ export interface LobbyMember {
 }
 
 export interface Lobby {
+  /** Ids of the players in the voice channels of the game; `null`: unknown (no voice on this server). */
+  inVoice?: string[] | null
   id: string
   status: LobbyStatus
   hostId: string
@@ -374,4 +376,6 @@ export interface Game {
   departures?: Departure[]
   /** Grows with every change: of two states of the game, the one with the higher revision is the latest. */
   revision?: number
+  /** Ids of the players in the voice channels of the game; `null`: unknown (no voice on this server). */
+  inVoice?: string[] | null
 }

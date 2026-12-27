@@ -10,6 +10,7 @@ import { computed, ref } from 'vue'
 import type { Game, GameRole, Player } from '../api/types'
 import Icon from './Icon.vue'
 import PlayerToken from './PlayerToken.vue'
+import VoiceBadge from './VoiceBadge.vue'
 import {
   describeMarks,
   canAssassinate,
@@ -109,7 +110,10 @@ function markedBy(player: Player): string | null {
 <template>
   <ul class="divide-y divide-line">
     <li v-for="player in ordered" :key="player.id" class="flex items-start gap-3 py-3" :data-player="player.id">
-      <PlayerToken :id="player.id" :name="player.name" :avatar-url="player.avatarUrl" :dead="!player.alive" />
+      <span class="relative inline-flex">
+        <PlayerToken :id="player.id" :name="player.name" :avatar-url="player.avatarUrl" :dead="!player.alive" />
+        <VoiceBadge :player-id="player.id" :in-voice="game.inVoice" />
+      </span>
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm font-bold" :class="!player.alive && 'text-ink-soft line-through'">
           {{ player.name }}

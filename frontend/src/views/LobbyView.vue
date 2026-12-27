@@ -9,6 +9,7 @@ import { toast, toastError } from '../composables/useToast'
 import { describePlayerCounts, FIRST_VOTE_DAY, groupRolesByTeam, MIN_PHASE_DURATION_SECONDS, roleLabel, ROLES, teamColor } from '../lib/game'
 import Icon from '../components/Icon.vue'
 import PlayerToken from '../components/PlayerToken.vue'
+import VoiceBadge from '../components/VoiceBadge.vue'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -289,7 +290,10 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
         <h2 class="heading">Joueurs ({{ lobby.members.length }})</h2>
         <ul class="mt-2 grid gap-x-8 sm:grid-cols-2">
           <li v-for="m in lobby.members" :key="m.id" class="flex items-center gap-3 border-b border-line py-2.5">
-            <PlayerToken :id="m.id" :name="m.name" :avatar-url="m.avatarUrl" />
+            <span class="relative inline-flex">
+              <PlayerToken :id="m.id" :name="m.name" :avatar-url="m.avatarUrl" />
+              <VoiceBadge :player-id="m.id" :in-voice="lobby.inVoice" />
+            </span>
             <span class="flex-1 truncate font-bold">{{ m.name }}</span>
             <span v-if="m.id === lobby.hostId" class="text-xs text-accent" title="Hôte du salon"><Icon name="crown" /> hôte</span>
             <span v-if="m.id === me" class="text-xs text-ink-soft">toi</span>

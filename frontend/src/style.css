@@ -27,6 +27,8 @@
   --color-village: #93d6a4;
   --color-wolf: #ff9d92;
   --color-wolf-fill: #b32626;
+  /* In voice on Discord (not in voice: the wolf's fill), under a white icon. */
+  --color-voice: #2b7a47;
   --color-solo: #cfbaff;
   --color-couple: #ffafcd;
   /* The night, and those who leave. */
