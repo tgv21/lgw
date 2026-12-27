@@ -26,6 +26,7 @@ import {
   canResurrect,
   canSee,
   canShoot,
+  canTeleport,
   corpseOf,
   corpsesOn,
   DEFAULT_MOVE_COOLDOWN_SECONDS,
@@ -60,6 +61,8 @@ import {
   SPOT_LONERS,
   teamColor,
   teamLabel,
+  TELEPORT,
+  tonightsTeleport,
   todaysSight,
   VILLAGE_IDIOT,
 } from '../lib/game'
@@ -84,6 +87,7 @@ const emit = defineEmits<{
   infect: []
   see: [playerId: string]
   protect: [playerId: string]
+  teleport: [playerId: string]
   assassinate: [playerId: string]
   resurrect: [playerId: string]
   report: [playerId: string]
@@ -137,11 +141,11 @@ const description = computed(() => {
   if (has(SPOT_LONERS)) lines.push('La nuit, ton flair te montre sur la carte les lieux où un joueur est seul.')
   if (has(SEE)) {
     lines.push(has(GOSSIP)
-      ? 'Chaque jour, sonde un joueur pour connaître son rôle ; ce rôle est annoncé à tout le village, sans dire à qui il appartient.'
-      : 'Chaque jour, sonde un joueur pour connaître son rôle.')
+      ? 'Chaque jour, sonde un joueur de ton lieu pour connaître son rôle ; ce rôle est annoncé à tout le village, sans dire à qui il appartient.'
+      : 'Chaque jour, sonde un joueur de ton lieu pour connaître son rôle.')
   }
   if (has(PROTECT)) {
-    lines.push('Chaque jour, protège un joueur (toi compris) des loups-garous pour la nuit qui suit, jamais le même deux jours de suite.')
+    lines.push('Chaque jour, protège un joueur de ton lieu (toi compris) des loups-garous pour la nuit qui suit, jamais le même deux jours de suite.')
   }
   if (has(VILLAGE_IDIOT)) {
     lines.push(me.value?.roleRevealed
@@ -169,6 +173,9 @@ const description = computed(() => {
   }
   if (has(INFECT)) {
     lines.push('Une fois dans la partie, la nuit, décide que la victime de la meute sera infectée au lieu d\'être tuée : elle rejoint les loups-garous (si tu es encore en vie à l\'aube).')
+  }
+  if (has(TELEPORT)) {
+    lines.push('Une fois par nuit, téléporte un joueur, où qu\'il soit, sur un lieu au hasard : il ne saura pas que c\'est toi.')
   }
   if (has(DEVOUR)) {
     lines.push('Tu chasses avec la meute, mais tu joues seul : une nuit sur deux, dévore un joueur de ton lieu, qui meurt à l\'aube (si tu es encore en vie). Le salvateur ne protège pas de toi.')
@@ -222,6 +229,16 @@ const sights = computed(() => secrets.value.seenRoles)
 /** Salvateur: the protection of today (it holds until dawn) and of yesterday (that player cannot be protected today). */
 const protectionToday = computed(() => protectionOf(props.game, props.meId, props.game.day))
 const protectionYesterday = computed(() => protectionOf(props.game, props.meId, props.game.day - 1))
+
+// --- Trickster werewolf ---
+
+const teleportTargets = computed(() => props.game.players.filter((p) => canTeleport(props.game, props.meId, p, props.roles)))
+const teleportChoice = ref('')
+watch(teleportTargets, (targets) => {
+  if (!targets.some((p) => p.id === teleportChoice.value)) teleportChoice.value = ''
+})
+const teleportTonight = computed(() => tonightsTeleport(props.game, props.meId))
+const teleports = computed(() => secrets.value.teleports ?? [])
 
 // --- Assassin ---
 
@@ -491,6 +508,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
         </select>
         <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !seeChoice"><Icon name="eye" /> Sonder</button>
       </form>
+      <p v-else class="text-sm italic text-ink-soft" data-test="see-nobody">Personne à sonder sur ton lieu.</p>
       <ul v-if="sights.length" class="space-y-0.5 text-sm" data-test="sights">
         <li v-for="sight in sights" :key="sight.day + sight.playerId" class="text-ink-soft">
           Jour {{ sight.day }} : {{ nameOf(sight.playerId) }},
@@ -514,9 +532,27 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
         </select>
         <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !protectChoice"><Icon name="shield" /> Protéger</button>
       </form>
+      <p v-else class="text-sm italic text-ink-soft">Personne à protéger sur ton lieu.</p>
       <p v-if="!night && protectionYesterday && !protectionToday" class="text-xs text-ink-soft" data-test="protection-yesterday">
         Hier : {{ nameOf(protectionYesterday.playerId) }} (pas deux jours de suite)
       </p>
+    </section>
+
+    <!-- Trickster werewolf -->
+    <section v-if="alive && has(TELEPORT)" class="action" data-test="teleport-panel">
+      <h2 class="font-bold"><Icon name="teleport" /> Téléporter{{ night ? `, nuit ${game.day}` : '' }}</h2>
+      <p v-if="teleportTonight" class="text-sm text-ink" data-test="teleport-tonight">Fait cette nuit. Prochaine fois la nuit suivante.</p>
+      <p v-else-if="!night" class="text-sm text-ink-soft">Possible la nuit venue, sur n'importe quel joueur.</p>
+      <form v-else-if="teleportTargets.length" class="flex gap-2" data-test="teleport-form" @submit.prevent="teleportChoice && emit('teleport', teleportChoice)">
+        <select v-model="teleportChoice" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Joueur à téléporter">
+          <option value="" disabled hidden>Choisir un joueur…</option>
+          <option v-for="p in teleportTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select>
+        <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !teleportChoice"><Icon name="teleport" /> Téléporter</button>
+      </form>
+      <ul v-if="teleports.length" class="space-y-0.5 text-sm" data-test="teleports">
+        <li v-for="use in teleports" :key="use.day + use.playerId" class="text-ink-soft">Nuit {{ use.day }} : {{ nameOf(use.playerId) }}</li>
+      </ul>
     </section>
 
     <!-- Assassin -->

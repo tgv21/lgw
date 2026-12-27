@@ -41,7 +41,7 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
 
 1. **Lobbies** (`/`): the open lobbies; create one on a map, or join one.
 2. **Lobby** (`/lobbies/:id`): the members; the host chooses the map, the roles (from `GET /api/roles`, grouped by team: Villageois, Loups-Garous, Solo;
-   automatic: one werewolf per 4 players), the length of a day and of a night, and whether to hide the composition ("Cacher la composition", off by default: hidden, only the host sees the roles in the lobby, and the roles still in play are not shown during the game). What prevents the start is listed (e.g. not enough players for the map);
+   automatic: one werewolf per 4 players), the length of a day and of a night, and whether to hide the composition ("Cacher la composition", off by default: hidden, only the host sees the roles in the lobby, and the roles still in play are not shown during the game; "Montrer le nombre de joueurs par camp" then tells the size of each side only). The roles may also be left to chance ("Au hasard et cachés, par camp"): the host only gives the number of Villageois, Loups-Garous and Solo, the roles are drawn at the start, and nobody knows them, not even the host. What prevents the start is listed (e.g. not enough players for the map);
    the host starts once it is empty, and every member is taken to the game. Leaving the page (other than to the
    game) leaves the lobby; a closed tab is noticed by the backend, which removes the member after a short
    delay (a reload keeps the place). When the host leaves, another member becomes the host (told by a toast);
@@ -74,10 +74,10 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    your own vote. At dusk the result is announced in the log (the eliminated player, or nobody on a tie), and the eliminated player is shown "éliminé par
    le village". The other roles act from the role panel (a player to choose), the player list, or the card of a
    player on the map:
-   - **Voyante** / **Voyante bavarde**: by day (day 1 included), once per day, "Sonder" on a living player
+   - **Voyante** / **Voyante bavarde**: by day (day 1 included), once per day, "Sonder" on a living player of their place
      shows their role (toast, "Sonder" block, and their role in the list from then on). The role seen by
      the chatty seer is announced to everybody in the log, without saying whose.
-   - **Salvateur**: by day, once per day, "Protéger" on a living player (themselves included), never the same
+   - **Salvateur**: by day, once per day, "Protéger" on a living player of their place (themselves included), never the same
      two days in a row; the panel, the list ("protégé") and the map (a shield on the token) say who is protected for
      the coming night.
    - **Warwick**: a werewolf; at night, the map rings in red the places where a single player stands ("seul"), even where he does not see who it is; his own place is left out (the core
@@ -110,6 +110,8 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    - **Kira** (solo): at night, once per night, names the role of any player ("Deviner un rôle" block: the role is typed, with
      suggestions, accents and case ignored, picked with a click or the arrows and Enter); if right, the player dies at
      dawn, in secret (a corpse to report), if Kira is still alive: "mort d'une crise cardiaque".
+   - **Loup-Garou Trublion**: a werewolf who, once per night, "Téléporter": any other living player lands on a random
+     place. The player is told (pop-up and log), not by whom; the werewolf does not learn where.
    - **Infect Père des Loups**: a werewolf who, once per game at night, "Infecter": the pack's victim is infected
      instead of killed. Everybody learns that someone was infected; the infected player (told in secret) keeps their
      role, marks with the pack and moves once more at night; a lover stays in their couple and wins with it, and is a

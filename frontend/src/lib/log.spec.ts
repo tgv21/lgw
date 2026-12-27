@@ -98,6 +98,17 @@ describe('popsUp', () => {
     expect(popsUp(entry({ type: 'VOTE_RESULT', votes: {} }))).toBe(false)
     expect(popsUp(entry({ type: 'GAME_ENDED' }))).toBe(false)
   })
+
+  it('pops up the teleportation of the viewer, who is not told by whom', () => {
+    const teleported = entry({ type: 'TELEPORTED', playerId: 'alice', place: 'barn', secret: true })
+    expect(popsUp(teleported)).toBe(true)
+    expect(describeLogEntry(game, teleported, 'alice').title).toBe('Tu as été téléporté : barn')
+  })
+
+  it('tells that every place grew', () => {
+    expect(describeLogEntry(game, entry({ type: 'PLACES_ENLARGED', count: 1 })).text)
+      .toBe("Le village s'agrandit. Chaque lieu accueille un joueur de plus.")
+  })
 })
 
 describe('announcements of a death', () => {

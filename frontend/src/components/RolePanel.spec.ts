@@ -12,8 +12,9 @@ const game: Game = {
   phaseDurationSeconds: 60,
   players: [
     { id: 'sam', name: 'Sam', role: 'seer', team: 'VILLAGER', alive: true, position: 'square' },
-    { id: 'bob', name: 'Bob', role: null, team: null, alive: true, position: null },
+    { id: 'bob', name: 'Bob', role: null, team: null, alive: true, position: 'square' },
     { id: 'dan', name: 'Dan', role: null, team: null, alive: false, position: null },
+    { id: 'eve', name: 'Eve', role: null, team: null, alive: true, position: null },
   ],
 }
 
@@ -30,10 +31,38 @@ describe('RolePanel', () => {
     const panel = mount(RolePanel, { props: { game, meId: 'sam' } })
 
     const options = panel.findAll('[data-test="see-form"] option').map((o) => o.text())
-    expect(options).toEqual(['Choisir un joueur…', 'Bob']) // neither themselves nor the dead
+    expect(options).toEqual(['Choisir un joueur…', 'Bob']) // neither themselves, nor the dead, nor those who are elsewhere
     await panel.find('[data-test="see-form"] select').setValue('bob')
     await panel.find('[data-test="see-form"]').trigger('submit')
     expect(panel.emitted('see')).toEqual([['bob']])
+  })
+
+  it('tells the seer when nobody is on their place', () => {
+    const alone: Game = { ...game, players: game.players.map((p) => (p.id === 'bob' ? { ...p, position: null } : p)) }
+    const panel = mount(RolePanel, { props: { game: alone, meId: 'sam' } })
+
+    expect(panel.find('[data-test="see-form"]').exists()).toBe(false)
+    expect(panel.find('[data-test="see-nobody"]').text()).toBe('Personne à sonder sur ton lieu.')
+  })
+
+  it('lets the trickster werewolf teleport anybody else once a night', async () => {
+    const night: Game = {
+      ...game,
+      phase: 'NIGHT',
+      players: [{ ...game.players[0]!, role: 'trickster_werewolf', team: 'WEREWOLF' }, ...game.players.slice(1)],
+    }
+    const panel = mount(RolePanel, { props: { game: night, meId: 'sam' } })
+    expect(panel.findAll('[data-test="teleport-form"] option').map((o) => o.text())).toEqual(['Choisir un joueur…', 'Bob', 'Eve'])
+    await panel.find('[data-test="teleport-form"] select').setValue('eve')
+    await panel.find('[data-test="teleport-form"]').trigger('submit')
+    expect(panel.emitted('teleport')).toEqual([['eve']])
+
+    const done: Game = { ...night, secrets: { sam: { seenRoles: [], protections: [], loners: null, teleports: [{ day: 1, playerId: 'eve' }] } } }
+    await panel.setProps({ game: done })
+    expect(panel.find('[data-test="teleport-form"]').exists()).toBe(false)
+    expect(panel.find('[data-test="teleports"]').text()).toBe('Nuit 1 : Eve')
+    await panel.setProps({ game: { ...done, day: 2 } })
+    expect(panel.find('[data-test="teleport-form"]').exists()).toBe(true)
   })
 
   it('shows the vision of the day instead, and every vision', () => {

@@ -38,10 +38,10 @@ const game = (overrides: Partial<Game> = {}): Game => ({
   day: 1,
   phaseDurationSeconds: 60,
   players: [
-    player('sam', 'seer'),
-    player('bea', 'bodyguard'),
-    player('wolf', 'warwick', { team: 'WEREWOLF' }),
-    player('vic', null),
+    player('sam', 'seer', { position: 'square' }),
+    player('bea', 'bodyguard', { position: 'square' }),
+    player('wolf', 'warwick', { team: 'WEREWOLF', position: 'square' }),
+    player('vic', null, { position: 'square' }),
     player('dan', null, { alive: false }),
   ],
   ...overrides,
@@ -55,6 +55,7 @@ describe('seers', () => {
     expect(canSee(game(), 'sam', sam)).toBe(false) // themselves
     expect(canSee(game(), 'sam', dan)).toBe(false) // dead
     expect(canSee(game({ phase: 'NIGHT' }), 'sam', vic)).toBe(false)
+    expect(canSee(game(), 'sam', { ...vic!, position: null })).toBe(false) // elsewhere
     expect(canSee(game(), 'bea', vic)).toBe(false) // not a seer
 
     const seen = game({ secrets: { sam: { seenRoles: [{ day: 1, playerId: 'wolf', role: 'warwick' }], protections: [], loners: null } } })
@@ -81,6 +82,7 @@ describe('seers', () => {
       infected: null,
       pairing: null,
       couple: null,
+      teleports: [],
     })
     expect(mySecrets(game(), null).seenRoles).toEqual([])
   })
@@ -94,6 +96,7 @@ describe('bodyguard', () => {
     expect(canProtect(game(), 'bea', bea)).toBe(true)
     expect(canProtect(game(), 'bea', vic)).toBe(true)
     expect(canProtect(game(), 'bea', dan)).toBe(false)
+    expect(canProtect(game(), 'bea', { ...vic!, position: null })).toBe(false) // elsewhere
     expect(canProtect(game({ phase: 'NIGHT' }), 'bea', vic)).toBe(false)
     expect(canProtect(game(), 'sam', vic)).toBe(false)
     expect(canProtect(protecting(1, 'vic'), 'bea', sam)).toBe(false) // already used today

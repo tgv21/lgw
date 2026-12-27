@@ -33,6 +33,16 @@ describe('RolesInPlay', () => {
     expect(view.find('[data-role]').exists()).toBe(false)
   })
 
+  it('counts the players of each side when only the roles are hidden', () => {
+    const view = mount(RolesInPlay, {
+      props: { game: game({ compositionVisible: false, rolesInPlay: null, teamsVisible: true, teamsInPlay: { VILLAGER: 4, WEREWOLF: 2 } }) },
+    })
+
+    expect(view.findAll('[data-team]').map((li) => li.text())).toEqual(['4 Villageois', '2 Loups-Garous', '0 Solo'])
+    expect(view.find('[data-role]').exists()).toBe(false)
+    expect(view.find('[data-test="composition-hidden"]').exists()).toBe(false)
+  })
+
   it('shows what is left once the game is over', () => {
     const view = mount(RolesInPlay, { props: { game: game({ status: 'ENDED', rolesInPlay: { villager: 1 } }) } })
 

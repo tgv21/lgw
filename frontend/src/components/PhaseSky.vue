@@ -5,12 +5,14 @@ import { computed, ref, watch } from 'vue'
 import type { Phase } from '../api/types'
 import { FIR_PATH } from '../lib/scenery'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   phase: Phase
   /** End of the phase (ISO date), and its length; without them the sun or the moon stays at its highest. */
   endsAt?: string | null
   durationMs?: number
-}>()
+  /** What to add to the clock of the browser to get the one of the server, in ms (see lib/clock). */
+  clockOffset?: number
+}>(), { endsAt: null, durationMs: undefined, clockOffset: 0 })
 
 /** When the animation of the current phase started on this page. */
 const shownAt = ref(Date.now())
@@ -25,7 +27,7 @@ const course = computed(() => {
   if (Number.isNaN(end) || !props.durationMs) {
     return { animationDuration: '2s', animationDelay: '-1s', animationPlayState: 'paused' }
   }
-  return { animationDuration: `${props.durationMs}ms`, animationDelay: `${Math.round(end - props.durationMs - shownAt.value)}ms` }
+  return { animationDuration: `${props.durationMs}ms`, animationDelay: `${Math.round(end - props.durationMs - (shownAt.value + props.clockOffset))}ms` }
 })
 
 /** The horizon: firs of uneven sizes. */
