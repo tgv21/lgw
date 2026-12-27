@@ -21,8 +21,8 @@ public enum Ability {
 
     /** Vote against a living player during the day; the most voted player is eliminated at its end. */
     VOTE("Vote against another living player during the day. At the end of the day, the most voted player"
-            + " is eliminated by the village (nobody on a tie). Voting again replaces your vote. There is no"
-            + " vote on the first day.", false),
+            + " is eliminated by the village (the mayor decides on a tie). Voting again replaces your vote. On the"
+            + " first day, the vote elects the mayor instead.", false),
 
     /** See the role of another living player on the same place, during the day. */
     SEE("Learn the role of another living player standing on the same place as you, during the day.", false),

@@ -63,7 +63,7 @@ class CoreApplicationIntegrationTest {
             backend.createGame("g1", "village", List.of("p1", "p2"), Map.of("villager", 1, "werewolf", 1), 1);
             assertEquals("DAY", backend.receive("GAME_CREATED").get("phase").asText());
 
-            JsonNode night = backend.receive("PHASE_CHANGED");
+            JsonNode night = backend.receiveFirstNight();
             assertEquals("NIGHT", night.get("phase").asText(), "no vote on the first day");
             assertEquals(1, night.get("day").asInt());
             JsonNode day = backend.receive("PHASE_CHANGED");

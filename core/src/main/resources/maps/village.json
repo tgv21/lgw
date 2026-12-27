@@ -2,7 +2,7 @@
   "name": "village",
   "description": "A village around its square, between the forest and the river. 2 to 8 players.",
   "nodes": [
-    {"name": "square", "capacity": 6},
+    {"name": "square", "capacity": 5},
     {"name": "church", "capacity": 3},
     {"name": "tavern", "capacity": 4},
     {"name": "mill", "capacity": 2},

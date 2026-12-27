@@ -5,5 +5,5 @@ package com.lgw.core.game.event;
  * player...). The game, as the referee, decides whether it is applied.
  */
 public sealed interface GameEvent permits KillPlayerEvent, MovePlayerEvent, UseAbilityEvent, SendCoupleMessageEvent,
-        SkipPhaseEvent {
+        SkipPhaseEvent, BreakTieEvent, NameSuccessorEvent, RemoveCorpseEvent {
 }

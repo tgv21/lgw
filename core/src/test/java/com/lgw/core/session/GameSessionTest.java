@@ -14,7 +14,10 @@ import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.NameSuccessorEvent;
+import com.lgw.core.game.event.RemoveCorpseEvent;
 import com.lgw.core.game.event.SkipPhaseEvent;
+
 import com.lgw.core.game.event.UseAbilityEvent;
 import com.lgw.core.role.Ability;
 import com.lgw.core.role.Role;
@@ -101,6 +104,69 @@ class GameSessionTest {
         scheduler.fire();
         assertEquals(new GameUpdate.PhaseChanged(Phase.DAY, 2),
                 assertInstanceOf(Updated.class, listener.awaitCount(GAME_ID, 5).get(4)).updates().getFirst());
+    }
+
+    @Test
+    void aTieBreakIsShorterThanAPhase() {
+        session.start();
+        scheduler.awaitScheduled(1);
+        session.submit(new UseAbilityEvent(W1, Ability.VOTE, V1));
+        listener.awaitCount(GAME_ID, 2);
+        scheduler.fire();
+        scheduler.fire();
+        session.submit(new UseAbilityEvent(W1, Ability.VOTE, V1));
+        session.submit(new UseAbilityEvent(V1, Ability.VOTE, W1));
+        listener.awaitCount(GAME_ID, 6);
+
+        scheduler.fire();
+        List<GameUpdate> tie = assertInstanceOf(Updated.class, listener.awaitCount(GAME_ID, 7).get(6)).updates();
+        assertInstanceOf(GameUpdate.TieBreakStarted.class, tie.getFirst());
+        scheduler.awaitScheduled(2);
+        assertEquals(1, scheduler.activeCount());
+
+        scheduler.fire();
+        List<GameUpdate> night = assertInstanceOf(Updated.class, listener.awaitCount(GAME_ID, 8).get(7)).updates();
+        assertEquals(new GameUpdate.PhaseChanged(Phase.NIGHT, 2), night.getLast());
+        scheduler.awaitScheduled(3);
+        assertEquals(1, scheduler.activeCount());
+        assertEquals(scheduler.periods().getFirst(), scheduler.periods().getLast(), "a full night");
+    }
+
+    /** V1, elected mayor, dies during the first night, and their corpse is reported. */
+    private void openSuccession() {
+        session.start();
+        scheduler.awaitScheduled(1);
+        session.submit(new UseAbilityEvent(W1, Ability.VOTE, V1));
+        listener.awaitCount(GAME_ID, 2);
+        scheduler.fire();
+        session.submit(new KillPlayerEvent(V1));
+        session.submit(new RemoveCorpseEvent(V1));
+        List<GameUpdate> opened = assertInstanceOf(Accepted.class, listener.awaitCount(GAME_ID, 5).get(4)).updates();
+        assertEquals(new GameUpdate.SuccessionOpened(V1, Game.SUCCESSION_DURATION), opened.getLast());
+        assertEquals(List.of(TestGames.PHASE, Game.SUCCESSION_DURATION), scheduler.periods());
+        assertEquals(2, scheduler.activeCount(), "the phase goes on");
+    }
+
+    @Test
+    void theSuccessorOfTheMayorIsDrawnWhenTheTimeIsUp() {
+        openSuccession();
+
+        scheduler.fire(); // both timers: daybreak, then the succession
+        GameUpdate named = assertInstanceOf(Updated.class, listener.awaitCount(GAME_ID, 7).get(6)).updates().getFirst();
+        assertTrue(assertInstanceOf(GameUpdate.MayorNamed.class, named).random());
+        assertEquals(1, scheduler.activeCount());
+    }
+
+    @Test
+    void namingASuccessorStopsTheTimer() {
+        openSuccession();
+
+        session.submit(new NameSuccessorEvent(V1, V2));
+        listener.awaitCount(GAME_ID, 6);
+        assertEquals(1, scheduler.activeCount());
+        scheduler.fire();
+        assertEquals(new GameUpdate.PhaseChanged(Phase.DAY, 2),
+                assertInstanceOf(Updated.class, listener.awaitCount(GAME_ID, 7).get(6)).updates().getFirst());
     }
 
     private GameSession newSession(com.lgw.core.session.GameListener gameListener) {
@@ -193,8 +259,9 @@ class GameSessionTest {
         scheduler.fire();
 
         List<Notification> notifications = listener.awaitCount(GAME_ID, 4);
-        assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1))), notifications.get(1),
-                "no vote on the first day");
+        assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.MayorElected(Map.of(), null),
+                new GameUpdate.PhaseChanged(Phase.NIGHT, 1))), notifications.get(1),
+                "nobody voted for a mayor");
         assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.PhaseChanged(Phase.DAY, 2))), notifications.get(2));
         assertEquals(new Updated(GAME_ID, List.of(new GameUpdate.VoteResult(2, Map.of(), null),
                 new GameUpdate.PhaseChanged(Phase.NIGHT, 2))), notifications.get(3));

@@ -67,10 +67,10 @@ class DayVoteTest {
 
     @Test
     void theMostVotedPlayerMustBeAlone() {
-        assertEquals(Optional.of(P2), DayVote.mostVoted(ordered(P1, 1, P2, 2)));
-        assertEquals(Optional.empty(), DayVote.mostVoted(ordered(P1, 2, P2, 2)));
-        assertEquals(Optional.empty(), DayVote.mostVoted(Map.of()));
-        assertEquals(Optional.of(P1), DayVote.mostVoted(Map.of(P1, 1)));
+        assertEquals(List.of(P2), Tally.leaders(ordered(P1, 1, P2, 2)));
+        assertEquals(List.of(P1, P2), Tally.leaders(ordered(P1, 2, P2, 2)));
+        assertEquals(List.of(), Tally.leaders(Map.of()));
+        assertEquals(List.of(P1), Tally.leaders(Map.of(P1, 1)));
     }
 
     @Test

@@ -28,8 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link Ability#VOTE} and the elimination at the end of each day. There is no vote on day 1, so most
- * tests start on day 2.
+ * {@link Ability#VOTE} and the elimination at the end of each day. The vote of day 1 elects the mayor (see
+ * {@link GameMayorTest}), so the tests start on day 2, without mayor.
  */
 class GameVoteTest {
 
@@ -66,26 +66,6 @@ class GameVoteTest {
         roles.keySet().forEach(player -> positions.put(player, "a"));
         positions.put(W2, "c");
         return TestGames.game(GameId.of("g1"), roles, positions, new MutableClock());
-    }
-
-    @Test
-    void thereIsNoVoteOnTheFirstDay() {
-        Game firstDay = firstDayGame();
-
-        EventOutcome outcome = firstDay.apply(new UseAbilityEvent(V1, Ability.VOTE, W1));
-
-        assertEquals(EventOutcome.rejected("there is no VOTE on the first day"), outcome);
-        assertEquals(Optional.empty(), firstDay.voteOf(V1));
-        assertEquals(List.of(), firstDay.player(V1).orElseThrow().usesOf(Ability.VOTE),
-                "a vote refused on the first day is not recorded as a use");
-    }
-
-    @Test
-    void theFirstDayEndsWithoutVoteResult() {
-        Game firstDay = firstDayGame();
-
-        assertEquals(List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1)), firstDay.advancePhase());
-        assertTrue(firstDay.player(V1).orElseThrow().isAlive());
     }
 
     @Test

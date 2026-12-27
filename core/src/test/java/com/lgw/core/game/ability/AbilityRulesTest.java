@@ -132,7 +132,7 @@ class AbilityRulesTest {
     }
 
     @Test
-    void voteRecordsTheBallotFromTheSecondDay() {
+    void voteRecordsTheBallotFromTheFirstDay() {
         FakeContext context = new FakeContext();
         Player voter = context.add(new Player(P1, StandardRoles.VILLAGER), "a");
         context.add(new Player(P2, StandardRoles.WEREWOLF), "b");
@@ -141,7 +141,7 @@ class AbilityRulesTest {
         assertEquals(Map.of(P1, P2), context.votes);
 
         context.day = 1;
-        assertEquals(EventOutcome.rejected("there is no VOTE on the first day"), use(Ability.VOTE, context, voter, P2));
+        assertEquals(EventOutcome.applied(new GameUpdate.VoteCast(P1)), use(Ability.VOTE, context, voter, P2));
     }
 
     @Test

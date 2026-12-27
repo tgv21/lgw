@@ -34,4 +34,12 @@ class EventTypesTest {
     void namesTheSkipEvent() {
         assertEquals("SKIP_PHASE", EventTypes.of(new com.lgw.core.game.event.SkipPhaseEvent(PlayerId.of("p1"), true)));
     }
+
+    @Test
+    void namesTheEventsOfTheMayorAndTheReportOfACorpse() {
+        PlayerId p1 = PlayerId.of("p1");
+        assertEquals("BREAK_TIE", EventTypes.of(new com.lgw.core.game.event.BreakTieEvent(p1, p1)));
+        assertEquals("NAME_SUCCESSOR", EventTypes.of(new com.lgw.core.game.event.NameSuccessorEvent(p1, p1)));
+        assertEquals("REMOVE_CORPSE", EventTypes.of(new com.lgw.core.game.event.RemoveCorpseEvent(p1)));
+    }
 }

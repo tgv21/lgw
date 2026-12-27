@@ -142,6 +142,19 @@ final class DeathResolver {
     }
 
     /**
+     * Takes a corpse away before its time.
+     *
+     * @throws IllegalArgumentException if the player has no corpse
+     */
+    GameUpdate removeCorpse(PlayerId playerId) {
+        Corpse corpse = corpses.remove(playerId);
+        if (corpse == null) {
+            throw new IllegalArgumentException("player " + playerId + " has no corpse");
+        }
+        return new GameUpdate.CorpseRemoved(playerId, corpse.place());
+    }
+
+    /**
      * @return the corpses lying on the map, in order of death
      */
     List<Corpse> corpses() {

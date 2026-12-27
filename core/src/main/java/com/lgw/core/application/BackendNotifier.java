@@ -17,6 +17,8 @@ import com.lgw.core.protocol.DeathAbilityAvailableMessage;
 import com.lgw.core.protocol.InfectionAnnouncedMessage;
 import com.lgw.core.protocol.InfectionArmedMessage;
 import com.lgw.core.protocol.MarksCountedMessage;
+import com.lgw.core.protocol.MayorElectedMessage;
+import com.lgw.core.protocol.MayorNamedMessage;
 import com.lgw.core.protocol.PlayerInfectedMessage;
 import com.lgw.core.protocol.PreyChosenMessage;
 import com.lgw.core.protocol.RoleGuessedMessage;
@@ -38,6 +40,8 @@ import com.lgw.core.protocol.PlayerRevivedMessage;
 import com.lgw.core.protocol.RoleAnnouncedMessage;
 import com.lgw.core.protocol.RoleSeenMessage;
 import com.lgw.core.protocol.PlayerMovedMessage;
+import com.lgw.core.protocol.SuccessionOpenedMessage;
+import com.lgw.core.protocol.TieBreakStartedMessage;
 import com.lgw.core.protocol.VoteCastMessage;
 import com.lgw.core.protocol.VoteResultMessage;
 import com.lgw.core.session.GameListener;
@@ -141,16 +145,30 @@ public final class BackendNotifier implements GameListener {
                         teleported.to());
                 case GameUpdate.PlacesEnlarged enlarged ->
                         new PlacesEnlargedMessage(gameId.value(), enlarged.extraCapacity());
+                case GameUpdate.MayorElected elected -> new MayorElectedMessage(gameId.value(),
+                        votesByName(elected.votes()), elected.mayor() == null ? null : elected.mayor().value());
+                case GameUpdate.TieBreakStarted started -> new TieBreakStartedMessage(gameId.value(),
+                        started.mayor().value(), started.tied().stream().map(PlayerId::value).toList(),
+                        started.duration().toSeconds());
+                case GameUpdate.SuccessionOpened opened ->
+                        new SuccessionOpenedMessage(gameId.value(), opened.mayor().value(),
+                                opened.duration().toSeconds());
+                case GameUpdate.MayorNamed named -> new MayorNamedMessage(gameId.value(),
+                        named.previous().value(), named.mayor().value(), named.random());
                 case GameUpdate.InfectionAnnounced ignored -> new InfectionAnnouncedMessage(gameId.value());
             });
         }
     }
 
     private static VoteResultMessage voteResult(GameId gameId, GameUpdate.VoteResult result) {
-        Map<String, Integer> votes = new LinkedHashMap<>();
-        result.votes().forEach((player, count) -> votes.put(player.value(), count));
-        return new VoteResultMessage(gameId.value(), result.day(), votes,
+        return new VoteResultMessage(gameId.value(), result.day(), votesByName(result.votes()),
                 result.eliminated() == null ? null : result.eliminated().value());
+    }
+
+    private static Map<String, Integer> votesByName(Map<PlayerId, Integer> counts) {
+        Map<String, Integer> votes = new LinkedHashMap<>();
+        counts.forEach((player, count) -> votes.put(player.value(), count));
+        return votes;
     }
 
     @Override

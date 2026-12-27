@@ -5,12 +5,15 @@ import com.lgw.core.domain.GameTime;
 import com.lgw.core.domain.Phase;
 import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
+import com.lgw.core.game.event.BreakTieEvent;
 import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.EventOutcome;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.NameSuccessorEvent;
+import com.lgw.core.game.event.RemoveCorpseEvent;
 import com.lgw.core.game.event.SendCoupleMessageEvent;
 import com.lgw.core.game.event.SkipPhaseEvent;
 import com.lgw.core.game.event.UseAbilityEvent;
@@ -62,7 +65,7 @@ import java.util.random.RandomGenerator;
  * and at most once every {@linkplain GameSetup#moveCooldown() move cooldown}. Abilities are limited by the
  * {@link com.lgw.core.role.UsageLimit} their role grants them with; what each ability does is defined by
  * its {@link AbilityRules rule}, and the game calls the hooks of the {@link PassiveAbility passive} ones.
- * During each day but the first, the players able to {@link Ability#VOTE} vote in secret; when the day
+ * During each day, the players able to {@link Ability#VOTE} vote in secret; when the day
  * ends, the votes are revealed and the most voted player is eliminated (unless a passive ability, such
  * as {@link Ability#VILLAGE_IDIOT}, saves them). During each night the werewolves {@link Ability#MARK}
  * players on their place; when the night ends, the most marked player dies (drawn at random on a tie),
@@ -70,11 +73,23 @@ import java.util.random.RandomGenerator;
  * if a living infect father {@link Ability#INFECT armed} an infection; the deaths scheduled for dawn
  * ({@link Ability#DEVOUR}, {@link Ability#GUESS}) happen at the same moment. When a lover of a couple
  * dies, the other lover dies at once.
+ *
+ * <p>The vote of day 1 elects the <b>mayor</b> instead of eliminating a player. When a later vote is tied, the living
+ * mayor chooses among the most voted players ({@link BreakTieEvent}): the day goes on for {@link #TIE_BREAK_DURATION}
+ * at most, then ends without elimination. Once the mayor is dead and their corpse is gone, they name their successor
+ * ({@link NameSuccessorEvent}), or a living player is drawn at random after {@link #SUCCESSION_DURATION}
+ * ({@link #drawSuccessor()}); until then, nobody breaks the ties.
  */
 public final class Game {
 
-    /** First day with a vote: there is no vote on day 1. */
+    /** First day whose vote eliminates a player: the vote of day 1 elects the mayor. */
     public static final int FIRST_VOTE_DAY = VoteAbility.FIRST_VOTE_DAY;
+
+    /** Longest time the mayor has to break a tie (a phase, if it is shorter). */
+    public static final Duration TIE_BREAK_DURATION = Duration.ofSeconds(30);
+
+    /** Time the dead mayor has to name their successor, whatever the phase: one is then drawn at random. */
+    public static final Duration SUCCESSION_DURATION = Duration.ofSeconds(30);
 
     /** Every that many days, at daybreak, every place gains a seat: a group cannot block a place for ever. */
     public static final int DAYS_BETWEEN_ENLARGEMENTS = 2;
@@ -99,11 +114,21 @@ public final class Game {
     private Phase phase = Phase.DAY;
     private int day = 1;
     private GameResult result;
+    /** The mayor, still them once dead until they name their successor; {@code null} if nobody was elected. */
+    private PlayerId mayor;
+    /** Whether the dead mayor may name their successor. */
+    private boolean successionOpen;
+    /** The tied vote the mayor has to settle, {@code null} most of the time. */
+    private Tie tie;
+
+    /** The counted votes of a day, and its most voted players. */
+    private record Tie(Map<PlayerId, Integer> votes, List<PlayerId> tied) {
+    }
 
     /**
      * @param setup roles, map, starting places, phase duration and move cooldown
      * @param clock  time source of the movement cooldown
-     * @param random draws the victim of the werewolves among the most marked players on a tie, and where
+     * @param random draws the victim of the werewolves among the most marked players on a tie (and so the mayor), and where
      *               a teleported player lands
      */
     public Game(GameSetup setup, InstantSource clock, RandomGenerator random) {
@@ -141,6 +166,54 @@ public final class Game {
 
     public Duration phaseDuration() {
         return setup.phaseDuration();
+    }
+
+    /**
+     * @return how long the current phase lasts from its last change: shorter while the mayor breaks a tie
+     */
+    public Duration currentPhaseDuration() {
+        return isTieBreak() && TIE_BREAK_DURATION.compareTo(phaseDuration()) < 0 ? TIE_BREAK_DURATION : phaseDuration();
+    }
+
+    /**
+     * @return whether the vote of the day is over and tied, waiting for the choice of the mayor
+     */
+    public boolean isTieBreak() {
+        return tie != null;
+    }
+
+    /**
+     * @return whether the dead mayor may name their successor now
+     */
+    public boolean isSuccessionOpen() {
+        return successionOpen;
+    }
+
+    /**
+     * The dead mayor did not name their successor in time: a living player becomes mayor, drawn at random.
+     *
+     * @return the new mayor, or nothing if no successor is awaited or the game is over
+     */
+    public List<GameUpdate> drawSuccessor() {
+        if (!successionOpen || isOver()) {
+            return List.of();
+        }
+        List<PlayerId> living = players.values().stream().filter(Player::isAlive).map(Player::id).toList();
+        return living.isEmpty() ? List.of() : List.of(succeed(living.get(random.nextInt(living.size())), true));
+    }
+
+    private GameUpdate succeed(PlayerId successor, boolean random) {
+        PlayerId previous = mayor;
+        mayor = successor;
+        successionOpen = false;
+        return new GameUpdate.MayorNamed(previous, successor, random);
+    }
+
+    /**
+     * @return the mayor, dead or alive; empty before the election, or if nobody was elected
+     */
+    public Optional<PlayerId> mayor() {
+        return Optional.ofNullable(mayor);
     }
 
     /**
@@ -243,8 +316,9 @@ public final class Game {
 
     /**
      * Switches day to night or night to day (a new day starts after each night). When a day ends, its
-     * vote is counted first (except on day 1, which has no vote): the result is revealed and the most
-     * voted player is eliminated (or saved by a passive ability). When a night ends, the most marked
+     * vote is counted first: on day 1 it elects the mayor; later, the result is revealed and the most
+     * voted player is eliminated (or saved by a passive ability). On a tie, the phase does not change yet if the mayor
+     * is alive: they have to choose, and the next call ends the day without elimination. When a night ends, the most marked
      * player dies (unless protected, or infected instead), with the victims scheduled for dawn. If a
      * death ends the game, the next phase does not start. Otherwise the passive abilities are told that
      * the new phase started (e.g. {@link Ability#NIGHT_SPEED}), and the corpses lying there for one day
@@ -254,6 +328,11 @@ public final class Game {
      *         of the new phase), or nothing if the game is over
      */
     public List<GameUpdate> advancePhase() {
+        return advancePhase(null);
+    }
+
+    /** @param chosen who the mayor eliminates when they break a tie, otherwise {@code null} */
+    private List<GameUpdate> advancePhase(PlayerId chosen) {
         evaluateEnd();
         if (isOver()) {
             return List.of();
@@ -261,8 +340,21 @@ public final class Game {
         List<GameUpdate> updates = new ArrayList<>();
         if (phase == Phase.NIGHT) {
             updates.addAll(closeNight());
-        } else if (day >= FIRST_VOTE_DAY) {
-            updates.addAll(closeVote());
+        } else if (day < FIRST_VOTE_DAY) {
+            updates.add(closeElection());
+        } else if (tie != null) {
+            Map<PlayerId, Integer> votes = tie.votes();
+            tie = null;
+            updates.addAll(closeVote(votes, chosen));
+        } else {
+            Map<PlayerId, Integer> votes = countVotes();
+            List<PlayerId> leaders = Tally.leaders(votes);
+            if (leaders.size() > 1 && isAlive(mayor)) {
+                tie = new Tie(votes, leaders);
+                skipVotes.clear();
+                return List.of(new GameUpdate.TieBreakStarted(mayor, leaders, currentPhaseDuration()));
+            }
+            updates.addAll(closeVote(votes, leaders.size() == 1 ? leaders.getFirst() : null));
         }
         evaluateEnd();
         if (isOver()) {
@@ -281,6 +373,9 @@ public final class Game {
         }
         updates.addAll(deaths.removeExpiredCorpses(time()));
         updates.addAll(announcements);
+        if (!isOver()) {
+            updates.addAll(openSuccession());
+        }
         return List.copyOf(updates);
     }
 
@@ -319,14 +414,39 @@ public final class Game {
     }
 
     /** Only the ballots of living voters against living players count. */
-    private List<GameUpdate> closeVote() {
+    private Map<PlayerId, Integer> countVotes() {
         Map<PlayerId, Integer> votes = dayVote.count(this::isAlive, playerIds());
         dayVote.clear();
-        Optional<PlayerId> eliminated = DayVote.mostVoted(votes);
+        return votes;
+    }
+
+    /** The most voted player becomes mayor, drawn at random on a tie; nobody does without votes. */
+    private GameUpdate closeElection() {
+        Map<PlayerId, Integer> votes = countVotes();
+        List<PlayerId> leaders = Tally.leaders(votes);
+        if (!leaders.isEmpty()) {
+            mayor = leaders.size() == 1 ? leaders.getFirst() : leaders.get(random.nextInt(leaders.size()));
+        }
+        return new GameUpdate.MayorElected(votes, mayor);
+    }
+
+    /** @param eliminated {@code null} if nobody is */
+    private List<GameUpdate> closeVote(Map<PlayerId, Integer> votes, PlayerId eliminated) {
         List<GameUpdate> updates = new ArrayList<>();
-        updates.add(new GameUpdate.VoteResult(day, votes, eliminated.orElse(null)));
-        eliminated.ifPresent(playerId -> updates.addAll(eliminate(players.get(playerId))));
+        updates.add(new GameUpdate.VoteResult(day, votes, eliminated));
+        if (eliminated != null) {
+            updates.addAll(eliminate(players.get(eliminated)));
+        }
         return updates;
+    }
+
+    /** Tells the mayor, once, that they may name their successor: they are dead, and no corpse can bring them back. */
+    private List<GameUpdate> openSuccession() {
+        if (mayor == null || successionOpen || isAlive(mayor) || deaths.corpseOf(mayor).isPresent()) {
+            return List.of();
+        }
+        successionOpen = true;
+        return List.of(new GameUpdate.SuccessionOpened(mayor, SUCCESSION_DURATION));
     }
 
     /** The first passive ability that saves the player wins; otherwise the player dies. */
@@ -386,7 +506,8 @@ public final class Game {
 
     /**
      * Checks the event against the rules and applies it if it is valid. If every living player then wants to skip the
-     * phase (the last one voted, or the last one who did not died), it ends at once, as in {@link #advancePhase()}.
+     * phase (the last one voted, or the last one who did not died), it ends at once, as in {@link #advancePhase()}. So does
+     * a tie break when the mayor, or every tied player, dies.
      */
     public EventOutcome apply(GameEvent event) {
         Objects.requireNonNull(event, "event");
@@ -400,13 +521,19 @@ public final class Game {
             case UseAbilityEvent use -> applyAbility(use);
             case SendCoupleMessageEvent message -> applyCoupleMessage(message);
             case SkipPhaseEvent vote -> applySkipVote(vote);
+            case BreakTieEvent choice -> applyTieBreak(choice);
+            case NameSuccessorEvent choice -> applySuccession(choice);
+            case RemoveCorpseEvent removal -> applyCorpseRemoval(removal);
         };
         evaluateEnd();
-        if (!outcome.accepted() || isOver() || !everyoneSkips()) {
+        if (!outcome.accepted() || isOver()) {
             return outcome;
         }
         List<GameUpdate> updates = new ArrayList<>(outcome.updates());
-        updates.addAll(advancePhase());
+        updates.addAll(openSuccession());
+        if (everyoneSkips() || (tie != null && (!isAlive(mayor) || tie.tied().stream().noneMatch(this::isAlive)))) {
+            updates.addAll(advancePhase());
+        }
         return EventOutcome.applied(updates);
     }
 
@@ -429,6 +556,45 @@ public final class Game {
             skipVotes.remove(player.id());
         }
         return EventOutcome.applied(new GameUpdate.PhaseSkipVoted(player.id(), vote.skip()));
+    }
+
+    private EventOutcome applyTieBreak(BreakTieEvent choice) {
+        if (tie == null) {
+            return EventOutcome.rejected("there is no tie to break");
+        }
+        if (!choice.mayor().equals(mayor)) {
+            return EventOutcome.rejected("player " + choice.mayor() + " is not the mayor");
+        }
+        if (!tie.tied().contains(choice.target())) {
+            return EventOutcome.rejected("player " + choice.target() + " is not one of the most voted players");
+        }
+        if (!isAlive(choice.target())) {
+            return EventOutcome.rejected("player " + choice.target() + " is already dead");
+        }
+        return EventOutcome.applied(advancePhase(choice.target()));
+    }
+
+    private EventOutcome applySuccession(NameSuccessorEvent choice) {
+        if (!choice.mayor().equals(mayor)) {
+            return EventOutcome.rejected("player " + choice.mayor() + " is not the mayor");
+        }
+        if (!successionOpen) {
+            return EventOutcome.rejected("the mayor names a successor once dead, when their corpse is gone");
+        }
+        if (!players.containsKey(choice.successor())) {
+            return EventOutcome.rejected("unknown player: " + choice.successor());
+        }
+        if (!isAlive(choice.successor())) {
+            return EventOutcome.rejected("player " + choice.successor() + " is dead");
+        }
+        return EventOutcome.applied(succeed(choice.successor(), false));
+    }
+
+    private EventOutcome applyCorpseRemoval(RemoveCorpseEvent removal) {
+        if (deaths.corpseOf(removal.player()).isEmpty()) {
+            return EventOutcome.rejected("player " + removal.player() + " has no corpse");
+        }
+        return EventOutcome.applied(deaths.removeCorpse(removal.player()));
     }
 
     private EventOutcome applyKill(KillPlayerEvent kill) {
@@ -500,6 +666,9 @@ public final class Game {
         }
         if (user.isRevoked(ability)) {
             return EventOutcome.rejected("player " + user.id() + " can no longer use " + ability);
+        }
+        if (ability == Ability.VOTE && tie != null) {
+            return EventOutcome.rejected("the vote is over: the mayor breaks the tie");
         }
         GameTime now = time();
         if (!grant.get().limit().allows(user.usesOf(ability), now)) {
