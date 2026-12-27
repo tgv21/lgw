@@ -17,6 +17,7 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreCommand.MovePlayer.class, name = "MOVE_PLAYER"),
         @JsonSubTypes.Type(value = CoreCommand.UseAbility.class, name = "USE_ABILITY"),
         @JsonSubTypes.Type(value = CoreCommand.SendCoupleMessage.class, name = "SEND_COUPLE_MESSAGE"),
+        @JsonSubTypes.Type(value = CoreCommand.SkipPhase.class, name = "SKIP_PHASE"),
         @JsonSubTypes.Type(value = CoreCommand.ListMaps.class, name = "LIST_MAPS"),
         @JsonSubTypes.Type(value = CoreCommand.GetMap.class, name = "GET_MAP"),
         @JsonSubTypes.Type(value = CoreCommand.ListRoles.class, name = "LIST_ROLES"),
@@ -71,6 +72,13 @@ public sealed interface CoreCommand {
      * Answered by {@link CoreEvent.CoupleMessage} or {@link CoreEvent.EventRejected}.
      */
     record SendCoupleMessage(String gameId, String playerId, String text) implements CoreCommand {
+    }
+
+    /**
+     * {@code SKIP_PHASE}: a living player votes to skip the rest of the current phase ({@code skip}), or withdraws
+     * their vote. Answered by {@link CoreEvent.PhaseSkipVoted} or {@link CoreEvent.EventRejected}.
+     */
+    record SkipPhase(String gameId, String playerId, boolean skip) implements CoreCommand {
     }
 
     /**

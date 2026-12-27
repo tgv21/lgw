@@ -45,6 +45,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  *   <li>{@code POST /api/games/{id}/abilities}: the logged-in player uses an ability of their role, e.g. a
  *       werewolf's {@code MARK} → 200 (with {@code secondTarget} for {@code PAIR}, {@code role} for {@code GUESS})</li>
  *   <li>{@code POST /api/games/{id}/couple-messages}: the logged-in lover writes to the other one → 200</li>
+ *   <li>{@code POST /api/games/{id}/phase-skip}: the logged-in player votes to skip the phase, or withdraws their
+ *       vote → 200; it ends at once when every living player voted</li>
  *   <li>{@code GET /api/games/{id}/marks}: the marks of the werewolves during the current night, asked to the
  *       core ({@link GameMarks}). Only for the werewolves (403 for the other players); 409 once the game is
  *       over.</li>
@@ -118,6 +120,13 @@ public class GameController {
      * @param text     the message, at most 500 characters
      */
     public record CoupleMessageRequest(String playerId, @NotBlank String text) {
+    }
+
+    /**
+     * @param playerId who votes: optional, the logged-in player (required without one)
+     * @param skip     {@code true} to vote, {@code false} to withdraw the vote
+     */
+    public record PhaseSkipRequest(String playerId, @NotNull Boolean skip) {
     }
 
     private final GameService games;
@@ -224,6 +233,14 @@ public class GameController {
                                       @CurrentUser(required = false) DiscordUser user) {
         String player = actingPlayer(request.playerId(), user, "you can only write as yourself");
         return shown(games.sendCoupleMessage(gameId, player, request.text()), idOf(user));
+    }
+
+    /** An anonymous vote to skip the rest of the phase, or its withdrawal. */
+    @PostMapping("/{gameId}/phase-skip")
+    public GameView voteToSkipPhase(@PathVariable String gameId, @Valid @RequestBody PhaseSkipRequest request,
+                                    @CurrentUser(required = false) DiscordUser user) {
+        String player = actingPlayer(request.playerId(), user, "you can only vote as yourself");
+        return shown(games.voteToSkipPhase(gameId, player, request.skip()), idOf(user));
     }
 
     /** Reports a corpse of the player's place: the death is announced to everybody. */
