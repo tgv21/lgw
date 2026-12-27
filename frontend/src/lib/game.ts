@@ -118,7 +118,7 @@ export const ROLES: Record<string, RoleInfo> = {
   witch: { label: 'Sorcière', plural: 'Sorcières', team: 'VILLAGER' },
   bear_tamer: { label: "Montreur d'ours", plural: "Montreurs d'ours", team: 'VILLAGER' },
   hunter: { label: 'Chasseur', plural: 'Chasseurs', team: 'VILLAGER' },
-  cupid: { label: 'Cupidon', plural: 'Cupidons', team: 'VILLAGER' },
+  cupid: { label: 'Cupidon', plural: 'Cupidons', team: 'SOLO' },
   kira: { label: 'Kira', plural: 'Kiras', team: 'SOLO' },
   infect_father: { label: 'Infect Père des Loups', plural: 'Infects Pères des Loups', team: 'WEREWOLF' },
   trickster_werewolf: { label: 'Loup-Garou Trublion', plural: 'Loups-Garous Trublions', team: 'WEREWOLF' },

@@ -166,7 +166,7 @@ const description = computed(() => {
     lines.push('Chaque matin (dès le jour 2), ton ours grogne devant tout le village s\'il y a des loups-garous sur ton lieu, et dit combien.')
   }
   if (has(PAIR)) {
-    lines.push('La première nuit, unis deux joueurs (toi compris) : si l\'un meurt, l\'autre meurt de chagrin. Tu rejoins leur couple, qui gagne seul contre tous, sans mourir avec eux.')
+    lines.push('La première nuit, unis deux joueurs (toi compris) : si l\'un meurt, l\'autre meurt de chagrin. Tu rejoins leur couple, qui gagne seul contre tous, sans mourir avec eux. S\'ils meurent, tu gagnes avec le village ; sans couple formé, tu restes seul.')
   }
   if (has(GUESS)) {
     lines.push('Chaque nuit, nomme le rôle d\'un joueur, où qu\'il soit : si tu as vu juste, il meurt à l\'aube (si tu es encore en vie). Le salvateur ne protège pas de toi.')
