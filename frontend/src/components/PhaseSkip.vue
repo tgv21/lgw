@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The vote to skip the rest of the phase, for a living player. Anonymous: only the number of votes is shown, and not how
-// many are missing, which would betray a death nobody reported yet.
+// The vote to skip the rest of the phase, for a living player. Anonymous: not even the number of votes is
+// shown, which would help to guess how many players are alive.
 import type { Phase, PhaseSkip } from '../api/types'
 import Icon from './Icon.vue'
 
@@ -23,7 +23,6 @@ defineEmits<{ vote: [skip: boolean] }>()
     >
       <Icon name="skip" />
       {{ skip.voted ? 'Retirer mon vote' : phase === 'NIGHT' ? 'Passer la nuit' : 'Passer le jour' }}
-      <span v-if="skip.votes" class="font-normal tabular-nums" data-test="phase-skip-votes">{{ skip.votes }} vote{{ skip.votes > 1 ? 's' : '' }}</span>
     </button>
   </div>
 </template>
