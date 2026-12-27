@@ -372,7 +372,6 @@ export interface VoteResult {
 
 /** The anonymous votes to skip the current phase: it ends at once when every living player voted. */
 export interface PhaseSkip {
-  votes: number
   /** Whether the viewer voted. */
   voted: boolean
 }
