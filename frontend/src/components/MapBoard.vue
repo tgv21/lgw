@@ -15,6 +15,9 @@
 // At night, Warwick sees the places where a single player stands (his flair, kept up to date by the backend): a red
 // pulsing ring and a "seul" badge, even on the places where he does not see who it is.
 //
+// At night, the little girl sees how many players stand on every place ("3/4" instead of "?/4"), but not who:
+// a grey, see-through silhouette stands for each of them.
+//
 // The corpses the viewer found (those of their place, not reported yet) lie on the rim of the place, bottom left: a
 // skull per dead player. Hovering one opens its menu, like the card of a player (clicking locks it): "Signaler"
 // announces the death to everybody, and the witch may "Ressusciter" the player instead.
@@ -61,6 +64,7 @@ import {
   occupants,
   playerHue,
   roleColor,
+  headcounts,
   lonelyPlaces,
   protectionOf,
   recentDepartures,
@@ -128,6 +132,8 @@ interface Place extends MapNode {
   here: Player[]
   /** Whether the viewer knows who is on the place (otherwise `here` may miss players). */
   known: boolean
+  /** How many players stand there, as far as the viewer knows (they see them, or the little girl counts them). */
+  count: number | null
   full: boolean
   mine: boolean
   reachable: boolean
@@ -233,6 +239,8 @@ const lonely = computed(() => {
   if (props.game.status !== 'RUNNING' || props.game.phase !== 'NIGHT') return new Set<string>()
   return new Set(lonelyPlaces(props.game, props.meId))
 })
+/** The players the little girl counts at night, by place. */
+const counted = computed(() => headcounts(props.game, props.meId))
 /** The lovers the viewer knows. */
 const lovers = computed(() => new Set(knownLovers(props.game, props.meId)))
 /** The viewer is dead and their corpse still lies there: they see nothing until it is gone. */
@@ -248,6 +256,7 @@ const places = computed<Place[]>(() =>
   props.map.nodes.map((node) => {
     const here = people.value[node.name] ?? []
     const known = seesPlace(props.game, props.meId, node.name)
+    const count = known ? here.length : (counted.value[node.name] ?? null)
     return {
       ...node,
       // The size of the circle stays the one of the map; the seats gained during the game only count.
@@ -257,8 +266,9 @@ const places = computed<Place[]>(() =>
       r: radius(node),
       here,
       known,
+      count,
       // Around the viewer, the backend says which places are full, without saying who is there.
-      full: (known && here.length >= capacityOf(props.game, node)) || Boolean(props.game.fullPlaces?.includes(node.name)),
+      full: (count !== null && count >= capacityOf(props.game, node)) || Boolean(props.game.fullPlaces?.includes(node.name)),
       mine: Boolean(me.value?.alive && me.value.position === node.name),
       reachable: myNeighbours.value.has(node.name),
       move: canMoveTo(props.map, props.game, props.meId, node.name, props.cooldownLeft),
@@ -337,9 +347,9 @@ const ghosts = computed<Ghost[]>(() => {
     const to = places.value.find((p) => p.name === departure.to)
     const player = props.game.players.find((p) => p.id === departure.playerId)
     if (!from || !to || !player) return []
-    // Beside the players the viewer sees there, if any.
+    // Beside the players the viewer sees there, or the silhouettes of those they count, if any.
     const group = departures.filter((d) => d.to === departure.to)
-    const count = to.here.length + group.length
+    const count = Math.max(to.here.length + group.length, to.count ?? 0)
     const ring = count <= 1 ? 0 : Math.min(to.r - TOKEN_R - 2, 12 + count * 5)
     const angle = (2 * Math.PI * (to.here.length + group.indexOf(departure))) / count - Math.PI / 2
     const length = Math.hypot(to.x - from.x, to.y - from.y) || 1
@@ -366,8 +376,21 @@ const ghosts = computed<Ghost[]>(() => {
   })
 })
 
-/** The places where a departure is drawn: their drawing fades, like under the players. */
-const visited = computed(() => new Set(ghosts.value.map((ghost) => ghost.to.name)))
+/** The players the little girl counts without seeing them: a silhouette each, but for those she saw go there. */
+const silhouettes = computed(() =>
+  places.value.flatMap((place) => {
+    const count = place.count ?? 0
+    const shown = place.here.length + ghosts.value.filter((ghost) => ghost.to.name === place.name).length
+    const ring = count <= 1 ? 0 : Math.min(place.r - TOKEN_R - 2, 12 + count * 5)
+    return Array.from({ length: Math.max(count - shown, 0) }, (_, i) => {
+      const angle = (2 * Math.PI * (shown + i)) / count - Math.PI / 2
+      return { key: `${place.name}-${i}`, place: place.name, x: place.x + ring * Math.cos(angle), y: place.y + ring * Math.sin(angle) }
+    })
+  }),
+)
+
+/** The places where a departure or a silhouette is drawn: their drawing fades, like under the players. */
+const visited = computed(() => new Set([...ghosts.value.map((ghost) => ghost.to.name), ...silhouettes.value.map((s) => s.place)]))
 
 /** Radius of a corpse's mark. */
 const CORPSE_R = 11
@@ -599,7 +622,7 @@ function tokenCursor(token: Token): string {
 }
 
 function placeTitle(place: Place): string {
-  const count = place.known ? `${place.here.length}/${place.capacity}` : `?/${place.capacity}`
+  const count = `${place.count ?? '?'}/${place.capacity}`
   const hint = place.move.ok
     ? ' · cliquer pour y aller'
     : place.mine && moveBadge.value
@@ -715,7 +738,7 @@ function onPlaceClick(place: Place) {
           text-anchor="middle"
           :class="place.full && 'full'"
           class="name text-[17px] font-bold tabular-nums"
-        >{{ place.known ? `${place.here.length}/${place.capacity}` : place.full ? 'plein' : `?/${place.capacity}` }}</text>
+        >{{ place.count !== null ? `${place.count}/${place.capacity}` : place.full ? 'plein' : `?/${place.capacity}` }}</text>
         <!-- On the player's place: moves left this phase (gold), or why they cannot move now (dark). -->
         <g v-if="place.mine && moveBadge" class="pointer-events-none" data-test="move-badge" :data-waiting="moveBadge.waiting">
           <rect
@@ -736,6 +759,18 @@ function onPlaceClick(place: Place) {
             :at="{ x: place.x - 13, y: place.y - place.r - 12, size: 15 }"
           />
         </g>
+      </g>
+
+      <!-- Players the little girl counts without knowing who they are; the clicks go to the place. -->
+      <g
+        v-for="silhouette in silhouettes"
+        :key="`silhouette-${silhouette.key}`"
+        :data-silhouette="silhouette.place"
+        class="pointer-events-none"
+        opacity="0.55"
+      >
+        <circle :cx="silhouette.x" :cy="silhouette.y" :r="TOKEN_R" fill="#6b7280" stroke="var(--print-dark)" stroke-width="2" />
+        <Icon name="person" class="text-white" :at="{ x: silhouette.x, y: silhouette.y, size: 20 }" />
       </g>
 
       <!-- Corpses found on the viewer's place; clicking one opens its menu. -->

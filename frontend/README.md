@@ -86,6 +86,8 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    - **Warwick**: a werewolf; at night, the map rings in red the places where a single player stands ("seul"), even where he does not see who it is; his own place is left out (the core
      counts him when he is alone). No button: the backend asks again at
      nightfall and after every move and death of the night, and counts the changed places itself meanwhile.
+   - **Petite fille**: at night, the map tells her how many players stand on every place ("3/4" instead of "?/4"), but not
+     who they are: a grey, see-through silhouette stands for each. No button: like Warwick's flair, the backend keeps the counts up to date.
    - **Idiot du village**: votes; the first time the village designates them, they survive: the log reveals them
      to everybody and they lose the vote ("révélé, ne vote plus" in the list).
    - **Assassin**: plays alone (team `SOLO`, "Solitaire"): every solo player is a side of their own and wins

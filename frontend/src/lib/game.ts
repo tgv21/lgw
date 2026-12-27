@@ -125,6 +125,7 @@ export const ROLES: Record<string, RoleInfo> = {
   witch: { label: 'Sorcière', plural: 'Sorcières', team: 'VILLAGER' },
   bear_tamer: { label: "Montreur d'ours", plural: "Montreurs d'ours", team: 'VILLAGER' },
   hunter: { label: 'Chasseur', plural: 'Chasseurs', team: 'VILLAGER' },
+  little_girl: { label: 'Petite fille', plural: 'Petites filles', team: 'VILLAGER' },
   cupid: { label: 'Cupidon', plural: 'Cupidons', team: 'SOLO' },
   kira: { label: 'Kira', plural: 'Kiras', team: 'SOLO' },
   infect_father: { label: 'Infect Père des Loups', plural: 'Infects Pères des Loups', team: 'WEREWOLF' },
@@ -218,6 +219,9 @@ export const PROTECT = 'PROTECT'
 /** Warwick's ability: at night, list the places where exactly one living player stands. */
 export const SPOT_LONERS = 'SPOT_LONERS'
 
+/** The little girl's ability: at night, how many living players stand on each place, not who. */
+export const COUNT_PLAYERS = 'COUNT_PLAYERS'
+
 /** The assassin's ability: at night, kill at once a living player on the same place; never two nights in a row. */
 export const ASSASSINATE = 'ASSASSINATE'
 
@@ -270,6 +274,7 @@ const KNOWN_ABILITIES: Record<string, string[]> = {
   witch: [RESURRECT, VOTE],
   bear_tamer: [VOTE, GROWL],
   hunter: [SHOOT, VOTE, SENSE_MARKS],
+  little_girl: [COUNT_PLAYERS, VOTE],
   cupid: [PAIR, VOTE],
   kira: [GUESS, VOTE],
   infect_father: [MARK, INFECT, VOTE, NIGHT_SPEED],
@@ -324,6 +329,7 @@ export function mySecrets(game: Game | null | undefined, viewerId: string | null
     pairing: found?.pairing ?? null,
     couple: found?.couple ?? null,
     teleports: found?.teleports ?? [],
+    headcount: found?.headcount ?? null,
   }
 }
 
@@ -334,6 +340,12 @@ export function mySecrets(game: Game | null | undefined, viewerId: string | null
 export function lonelyPlaces(game: Game | null | undefined, viewerId: string | null | undefined): string[] {
   const own = findPlayer(game, viewerId)?.position
   return (mySecrets(game, viewerId).loners?.places ?? []).filter((place) => place !== own)
+}
+
+/** How many players stand on each place, for the viewer who counts them at night (the little girl); empty otherwise. */
+export function headcounts(game: Game | null | undefined, viewerId: string | null | undefined): Record<string, number> {
+  if (game?.status !== 'RUNNING' || game.phase !== 'NIGHT') return {}
+  return mySecrets(game, viewerId).headcount?.counts ?? {}
 }
 
 /** The role the viewer saw today with `SEE`, if any. */
