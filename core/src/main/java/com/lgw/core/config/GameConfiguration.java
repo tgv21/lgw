@@ -23,16 +23,24 @@ import java.util.Map;
  * @param phaseDurationSeconds duration of a day and of a night, in seconds (at least 60)
  * @param moveCooldownSeconds  minimum delay between two moves of the same player, in seconds (from 1 to
  *                             {@code phaseDurationSeconds}), or {@code null} for the default one (20)
+ * @param randomCouple         whether two players drawn at random are lovers from the start, without a cupid
  */
 public record GameConfiguration(GameId gameId, String mapName, List<PlayerId> players,
                                 Map<String, Integer> roleComposition, Integer phaseDurationSeconds,
-                                Integer moveCooldownSeconds) {
+                                Integer moveCooldownSeconds, boolean randomCouple) {
 
     public GameConfiguration {
         players = players == null ? null : Collections.unmodifiableList(new ArrayList<>(players));
         roleComposition = roleComposition == null
                 ? null
                 : Collections.unmodifiableMap(new LinkedHashMap<>(roleComposition));
+    }
+
+    /** Without a random couple. */
+    public GameConfiguration(GameId gameId, String mapName, List<PlayerId> players,
+                             Map<String, Integer> roleComposition, Integer phaseDurationSeconds,
+                             Integer moveCooldownSeconds) {
+        this(gameId, mapName, players, roleComposition, phaseDurationSeconds, moveCooldownSeconds, false);
     }
 
     /** With the default move cooldown. */

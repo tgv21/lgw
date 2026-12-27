@@ -21,9 +21,11 @@ import java.util.Objects;
  * @param phaseDuration duration of a day and of a night (strictly positive)
  * @param moveCooldown  minimum delay between two moves of the same player (strictly positive, at most
  *                      {@code phaseDuration})
+ * @param randomCouple  whether two players drawn at random are lovers from the start (see {@link Game#drawCouple()})
  */
 public record GameSetup(GameId gameId, Map<PlayerId, Role> roles, MapDefinition map,
-                        Map<PlayerId, String> positions, Duration phaseDuration, Duration moveCooldown) {
+                        Map<PlayerId, String> positions, Duration phaseDuration, Duration moveCooldown,
+                        boolean randomCouple) {
 
     public GameSetup {
         Objects.requireNonNull(gameId, "gameId");
@@ -50,6 +52,12 @@ public record GameSetup(GameId gameId, Map<PlayerId, Role> roles, MapDefinition 
         }
         roles = Collections.unmodifiableMap(new LinkedHashMap<>(roles));
         positions = Collections.unmodifiableMap(ordered);
+    }
+
+    /** Without a random couple. */
+    public GameSetup(GameId gameId, Map<PlayerId, Role> roles, MapDefinition map, Map<PlayerId, String> positions,
+                     Duration phaseDuration, Duration moveCooldown) {
+        this(gameId, roles, map, positions, phaseDuration, moveCooldown, false);
     }
 
     /** With the {@linkplain MovementRules#defaultCooldown(Duration) default move cooldown}. */

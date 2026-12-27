@@ -34,6 +34,14 @@ class MessageCodecTest {
     }
 
     @Test
+    void decodesTheRandomCoupleOfCreateGame() throws ProtocolException {
+        CreateGameMessage message = (CreateGameMessage) codec.decode(
+                "{\"type\":\"CREATE_GAME\",\"phaseDurationSeconds\":120,\"randomCouple\":true}");
+
+        assertEquals(true, message.randomCouple());
+    }
+
+    @Test
     void decodesTheMoveCooldownOfCreateGame() throws ProtocolException {
         CreateGameMessage message = (CreateGameMessage) codec.decode(
                 "{\"type\":\"CREATE_GAME\",\"phaseDurationSeconds\":120,\"moveCooldownSeconds\":15}");

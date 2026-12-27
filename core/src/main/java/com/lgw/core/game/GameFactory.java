@@ -58,7 +58,7 @@ public final class GameFactory {
         Duration moveCooldown = configuration.moveCooldownSeconds() == null
                 ? MovementRules.defaultCooldown(phaseDuration)
                 : Duration.ofSeconds(configuration.moveCooldownSeconds());
-        return new Game(new GameSetup(configuration.gameId(), playerRoles, map, positions, phaseDuration, moveCooldown),
-                clock, random);
+        return new Game(new GameSetup(configuration.gameId(), playerRoles, map, positions, phaseDuration, moveCooldown,
+                configuration.randomCouple()), clock, random);
     }
 }

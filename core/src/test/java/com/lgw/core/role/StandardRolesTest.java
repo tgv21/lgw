@@ -121,7 +121,7 @@ class StandardRolesTest {
     @Test
     void theCupidPairsOnceAGame() {
         assertEquals("cupid", StandardRoles.CUPID.name());
-        assertEquals(Team.VILLAGER, StandardRoles.CUPID.baseTeam());
+        assertEquals(Team.SOLO, StandardRoles.CUPID.baseTeam());
         assertEquals(2, StandardRoles.CUPID.defaultSpeed());
         assertEquals(List.of(new AbilityGrant(Ability.PAIR, UsageLimit.perGame(1)), AbilityGrant.unlimited(Ability.VOTE)),
                 StandardRoles.CUPID.abilities());

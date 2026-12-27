@@ -128,8 +128,8 @@ public final class Game {
     /**
      * @param setup roles, map, starting places, phase duration and move cooldown
      * @param clock  time source of the movement cooldown
-     * @param random draws the victim of the werewolves among the most marked players on a tie (and so the mayor), and where
-     *               a teleported player lands
+     * @param random draws the victim of the werewolves among the most marked players on a tie (and so the mayor), where
+     *               a teleported player lands, and the random couple
      */
     public Game(GameSetup setup, InstantSource clock, RandomGenerator random) {
         this.setup = Objects.requireNonNull(setup, "setup");
@@ -200,6 +200,32 @@ public final class Game {
         }
         List<PlayerId> living = players.values().stream().filter(Player::isAlive).map(Player::id).toList();
         return living.isEmpty() ? List.of() : List.of(succeed(living.get(random.nextInt(living.size())), true));
+    }
+
+    /**
+     * Draws the random couple of the game, if its setup asks for one: two different players, whatever their roles,
+     * become lovers. To call once, when the game starts.
+     *
+     * @return the couple formed, told to each lover; nothing if the game has no random couple, or already has it
+     */
+    public List<GameUpdate> drawCouple() {
+        if (!setup.randomCouple() || !couples.isEmpty() || isOver()) {
+            return List.of();
+        }
+        List<PlayerId> candidates = new ArrayList<>(playerIds());
+        PlayerId first = candidates.remove(random.nextInt(candidates.size()));
+        PlayerId second = candidates.get(random.nextInt(candidates.size()));
+        return bindLovers(first, second);
+    }
+
+    /** Makes two players the lovers of a new couple, the last of {@link #couples}. */
+    private List<GameUpdate> bindLovers(PlayerId first, PlayerId second) {
+        Couple couple = new Couple(couples.size() + 1, first, second);
+        players.get(first).enterCouple(couple);
+        players.get(second).enterCouple(couple);
+        couples.add(couple);
+        return List.of(new GameUpdate.CoupleFormed(couple.number(), first, second),
+                new GameUpdate.CoupleFormed(couple.number(), second, first));
     }
 
     private GameUpdate succeed(PlayerId successor, boolean random) {
@@ -826,16 +852,13 @@ public final class Game {
 
         @Override
         public List<GameUpdate> formCouple(PlayerId matchmaker, PlayerId firstLover, PlayerId secondLover) {
-            Couple couple = new Couple(couples.size() + 1, firstLover, secondLover);
-            Player first = players.get(firstLover);
-            Player second = players.get(secondLover);
-            first.enterCouple(couple);
-            second.enterCouple(couple);
-            couples.add(couple);
-            List<GameUpdate> updates = new ArrayList<>();
-            updates.add(new GameUpdate.CoupleFormed(couple.number(), firstLover, secondLover));
-            updates.add(new GameUpdate.CoupleFormed(couple.number(), secondLover, firstLover));
+            List<GameUpdate> updates = new ArrayList<>(bindLovers(firstLover, secondLover));
+            Couple couple = couples.getLast();
             Player cupid = players.get(matchmaker);
+            // The cupid does not play alone any more: with the couple, then for the village once it is broken.
+            if (cupid.ownTeam().isSolo()) {
+                cupid.changeTeam(Team.VILLAGER);
+            }
             if (cupid.couple().isEmpty()) {
                 couple.join(matchmaker);
                 cupid.enterCouple(couple);
