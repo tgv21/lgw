@@ -113,6 +113,12 @@ final class Game {
      * the players who saw the corpse.
      */
     private final Map<String, Set<String>> hiddenDeaths = new LinkedHashMap<>();
+    /** The mayor as everybody knows them, still them once dead until they name their successor; {@code null} if none. */
+    private String mayor;
+    /** The most voted players, while the mayor chooses who is eliminated; empty most of the time. */
+    private List<String> tied = List.of();
+    /** Until when the dead mayor may name their successor; {@code null} most of the time. */
+    private Instant successionEndsAt;
     /** Grows with every change (see {@link GameView#revision()}). */
     private long revision;
     /** Players killed by each assassin ({@code ASSASSINATE}), oldest first. */
@@ -389,6 +395,11 @@ final class Game {
         if (couple != null && couple.lovers().contains(player)) {
             couple.broken()[0] = true;
         }
+        if (HUNTER_ROLE.equals(roles.get(player)) && !shots.containsKey(player)) {
+            // The core confirms it right after (DEATH_ABILITY_AVAILABLE): the hunter must not join the voice of the dead
+            // in between.
+            deathAbilities.put(player, new PendingDeathAbility(GameService.SHOOT, phaseIndex(phase, day)));
+        }
         Set<String> knowers = secretKnowers(player, killer, cause, couple);
         if (knowers != null) {
             // A murder in the dark: only the victim and the murderers know it, until the corpse is reported.
@@ -410,6 +421,8 @@ final class Game {
     private static final String WEREWOLVES = "WEREWOLVES";
     private static final String ASSASSIN = "ASSASSIN";
     private static final String HUNTER = "HUNTER";
+    /** The role of the players who shoot once dead. */
+    private static final String HUNTER_ROLE = "hunter";
     private static final String KIRA = "KIRA";
     private static final String WHITE_WEREWOLF = "WHITE_WEREWOLF";
     private static final String LOVE = "LOVE";
@@ -510,7 +523,39 @@ final class Game {
         Map<String, Integer> copy = Collections.unmodifiableMap(new LinkedHashMap<>(counts == null ? Map.of() : counts));
         voteResults.add(new GameView.VoteResultView(day, copy, eliminated));
         votes.clear();
+        tied = List.of();
         log.add(GameView.LogEntry.vote(at, phase, day, copy, eliminated));
+    }
+
+    /** The election of day 1 is over; {@code elected} is {@code null} if nobody voted ({@code MAYOR_ELECTED}). */
+    synchronized void electMayor(Map<String, Integer> counts, String elected, Instant at) {
+        mayor = elected;
+        votes.clear();
+        log.add(GameView.LogEntry.mayorElected(at, phase, day, counts, elected));
+    }
+
+    /**
+     * The vote is tied: the mayor has {@code duration} to choose who is eliminated among {@code players}
+     * ({@code TIE_BREAK_STARTED}).
+     */
+    synchronized void startTieBreak(List<String> players, Duration duration, Instant at) {
+        tied = List.copyOf(players);
+        skipVoters.clear();
+        // The day now ends after that time: as if it had started one phase before.
+        phaseStartedAt = at.plus(duration).minus(phaseDuration);
+        log.add(GameView.LogEntry.tieBreak(at, phase, day, mayor, tied));
+    }
+
+    /** The dead mayor may name their successor until {@code endsAt} ({@code SUCCESSION_OPENED}). */
+    synchronized void openSuccession(Instant endsAt) {
+        successionEndsAt = endsAt;
+    }
+
+    /** The dead mayor {@code previous} named {@code successor}, or they were drawn at {@code random} ({@code MAYOR_NAMED}). */
+    synchronized void nameMayor(String previous, String successor, boolean random, Instant at) {
+        mayor = successor;
+        successionEndsAt = null;
+        log.add(GameView.LogEntry.mayorNamed(at, phase, day, previous, successor, random));
     }
 
     /**
@@ -845,6 +890,7 @@ final class Game {
         movesThisPhase.clear();
         // Votes only last a day (VOTE_RESULT already cleared them, unless it was lost).
         votes.clear();
+        tied = List.of();
         skipVoters.clear();
         // The places of the loners are only worth the night they were asked.
         loners.clear();
@@ -855,8 +901,8 @@ final class Game {
     }
 
     /**
-     * The first day with a vote: the core refuses {@code VOTE} on day 1. Mirrors its rule, to announce the opening of
-     * the vote.
+     * The first day whose vote eliminates a player (the vote of day 1 elects the mayor). Mirrors the rule of the core, to
+     * announce the opening of the vote.
      */
     static final int FIRST_VOTE_DAY = 2;
 
@@ -886,7 +932,8 @@ final class Game {
             String place = positions.get(player);
             if (living && place != null) {
                 inPlay.computeIfAbsent("place:" + place, key -> new HashSet<>()).add(player);
-            } else if (living || corpses.containsKey(player)) {
+            } else if (living || corpses.containsKey(player) || deathAbilityOf(player) != null) {
+                // A dead hunter who may still shoot does not hear the dead: they would tell them whom to shoot.
                 inPlay.put("alone:" + player, Set.of(player));
             } else {
                 dead.add(player);
@@ -918,7 +965,8 @@ final class Game {
                 corpses.entrySet().stream().map(entry -> new GameView.Corpse(entry.getKey(), entry.getValue())).toList(),
                 fullPlaces(), List.of(), revision, new GameView.Secrecy(copyOfHiddenDeaths(), fullAround(), pack,
                         coupleSight(), List.copyOf(departures.values()), Set.copyOf(skipVoters)), null, teamsVisible, teamsInPlay(),
-                extraCapacity, null, phaseSkip());
+                extraCapacity, null, phaseSkip(),
+                mayor == null ? null : new GameView.Mayor(mayor, tied, status == GameStatus.RUNNING ? successionEndsAt : null));
     }
 
     /** For each member of a couple, its lovers. */

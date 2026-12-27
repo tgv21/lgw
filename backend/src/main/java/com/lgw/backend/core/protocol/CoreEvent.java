@@ -56,7 +56,11 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreEvent.InfectionArmed.class, name = "INFECTION_ARMED"),
         @JsonSubTypes.Type(value = CoreEvent.PlayerInfected.class, name = "PLAYER_INFECTED"),
         @JsonSubTypes.Type(value = CoreEvent.InfectionAnnounced.class, name = "INFECTION_ANNOUNCED"),
-        @JsonSubTypes.Type(value = CoreEvent.PhaseSkipVoted.class, name = "PHASE_SKIP_VOTED")
+        @JsonSubTypes.Type(value = CoreEvent.PhaseSkipVoted.class, name = "PHASE_SKIP_VOTED"),
+        @JsonSubTypes.Type(value = CoreEvent.MayorElected.class, name = "MAYOR_ELECTED"),
+        @JsonSubTypes.Type(value = CoreEvent.TieBreakStarted.class, name = "TIE_BREAK_STARTED"),
+        @JsonSubTypes.Type(value = CoreEvent.SuccessionOpened.class, name = "SUCCESSION_OPENED"),
+        @JsonSubTypes.Type(value = CoreEvent.MayorNamed.class, name = "MAYOR_NAMED")
 })
 public sealed interface CoreEvent {
 
@@ -70,6 +74,10 @@ public sealed interface CoreEvent {
     String SEND_COUPLE_MESSAGE = "SEND_COUPLE_MESSAGE";
     /** Protocol name of the {@code SKIP_PHASE} event, as found in {@link EventRejected#eventType()}. */
     String SKIP_PHASE = "SKIP_PHASE";
+    /** Protocol name of the {@code BREAK_TIE} event, as found in {@link EventRejected#eventType()}. */
+    String BREAK_TIE = "BREAK_TIE";
+    /** Protocol name of the {@code NAME_SUCCESSOR} event, as found in {@link EventRejected#eventType()}. */
+    String NAME_SUCCESSOR = "NAME_SUCCESSOR";
     /** Protocol name of the {@code GET_MARKS} query, as found in {@link QueryRejected#query()}. */
     String GET_MARKS = "GET_MARKS";
 
@@ -250,11 +258,13 @@ public sealed interface CoreEvent {
     /**
      * {@code VOTE_RESULT}: the day is over, its votes are revealed. Comes before the {@link PlayerKilled} of the
      * eliminated player (cause {@link #CAUSE_VOTE}) and the {@link PhaseChanged} to the night; sent every day from
-     * day 2, even without votes (day 1 has no vote: it ends with the {@link PhaseChanged} alone).
+     * day 2, even without votes (day 1 ends with {@link MayorElected} instead). On a tie, it waits for the mayor
+     * ({@link TieBreakStarted}).
      *
      * @param day          number of the day that ends
      * @param votes        number of votes against each player who got at least one (player id → count)
-     * @param eliminatedId the only most voted player, {@code null} if nobody voted or on a tie
+     * @param eliminatedId the most voted player, or the one the mayor chose on a tie; {@code null} if nobody voted, or
+     *                     on a tie nobody broke
      */
     record VoteResult(String gameId, int day, Map<String, Integer> votes, String eliminatedId) implements CoreEvent {
 
@@ -262,6 +272,48 @@ public sealed interface CoreEvent {
             // Keeps the order of the core (Map.copyOf would not).
             votes = votes == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(votes));
         }
+    }
+
+    /**
+     * {@code MAYOR_ELECTED}: day 1 is over, and so is the election of the mayor. Before the {@link PhaseChanged}. Public.
+     *
+     * @param votes    number of votes for each player who got at least one
+     * @param playerId the mayor, {@code null} if nobody voted
+     */
+    record MayorElected(String gameId, Map<String, Integer> votes, String playerId) implements CoreEvent {
+
+        public MayorElected {
+            votes = votes == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(votes));
+        }
+    }
+
+    /**
+     * {@code TIE_BREAK_STARTED}: the vote of the day is tied; the day goes on until the mayor chooses who is eliminated
+     * ({@code BREAK_TIE}), or for {@code durationSeconds}. The {@link VoteResult} follows. Public.
+     *
+     * @param playerId the mayor
+     * @param tied     the most voted players
+     */
+    record TieBreakStarted(String gameId, String playerId, List<String> tied, long durationSeconds)
+            implements CoreEvent {
+
+        public TieBreakStarted {
+            tied = tied == null ? List.of() : List.copyOf(tied);
+        }
+    }
+
+    /**
+     * {@code SUCCESSION_OPENED}: the mayor is dead and their corpse is gone: they may name their successor
+     * ({@code NAME_SUCCESSOR}) within {@code durationSeconds}. Private to them.
+     */
+    record SuccessionOpened(String gameId, String playerId, long durationSeconds) implements CoreEvent {
+    }
+
+    /**
+     * {@code MAYOR_NAMED}: the dead mayor {@code previousId} made {@code playerId} the new mayor, or did not
+     * in time and they were drawn at {@code random}. Public.
+     */
+    record MayorNamed(String gameId, String previousId, String playerId, boolean random) implements CoreEvent {
     }
 
     /**

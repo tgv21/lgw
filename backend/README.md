@@ -183,14 +183,16 @@ keeps a copy of each game updated from the core's answers (in memory for now).
 |----------------------------------|------------------------------------------------------|----------------------------------------------------------|
 | `POST /api/games`                | `{"map":"village","players":["a","b",…],"roles":{"villager":3,"werewolf":2},"phaseDurationSeconds":120,"moveCooldownSeconds":20}` (`phaseDurationSeconds` and `moveCooldownSeconds` optional) | 201 + game: the core validated the configuration, started the game by day, gave the roles and placed the players on the spawn points. 422 if the core rejects the configuration (unknown map, player count not supported by the map…) |
 | `GET /api/games`                 |                                                      | every game, most recent first                            |
-| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `moveCooldownSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`, `speed`, `movesLeft`, `nextMoveAt`, `roleRevealed`, `lostAbilities`, `gainedAbilities`), `voteResults`, `compositionVisible`, `rolesInPlay`, `teamsVisible`, `teamsInPlay`, `extraCapacity`, `serverTime`, winners, `log`, `secrets`, `corpses`, `fullPlaces`, `departures`, `revision`. 404 if unknown |
+| `GET /api/games/{id}`            |                                                      | the game: status, map, `phase` (`DAY` / `NIGHT`), `day` (1, 2…), `phaseDurationSeconds`, `moveCooldownSeconds`, `phaseEndsAt` (while running), players (`name`, `avatarUrl`, `role`, `team`, `alive`, `position`, `killedBy`, `deathCause`, `voted`, `votedFor`, `speed`, `movesLeft`, `nextMoveAt`, `roleRevealed`, `lostAbilities`, `gainedAbilities`), `voteResults`, `compositionVisible`, `rolesInPlay`, `teamsVisible`, `teamsInPlay`, `extraCapacity`, `serverTime`, winners, `log`, `secrets`, `corpses`, `fullPlaces`, `departures`, `mayor`, `revision`. 404 if unknown |
 | `GET /api/games/{id}/events`     |                                                      | the game live, as this player sees it (Server-Sent Events, see below). 404 if unknown |
 | `GET /api/games/{id}/map`        |                                                      | the map set of the game                                  |
 | `POST /api/games/{id}/moves`     | `{"destination":"well"}`                             | 200 + game: the logged-in player moves. 403 for `"playerId"` of someone else. 409 if the referee refuses: place not adjacent, full or unknown, dead player, no move left this phase, or the player moved less than `moveCooldownSeconds` ago |
-| `POST /api/games/{id}/abilities` | `{"ability":"MARK","target":"a"}`, `{"ability":"VOTE","target":"a"}`, `SEE`, `PROTECT`, `ASSASSINATE`, `RESURRECT` (target: the dead player), `{"ability":"SPOT_LONERS"}`, `{"ability":"PAIR","target":"a","secondTarget":"b"}`, `{"ability":"GUESS","target":"a","role":"seer"}`, `SHOOT` (dead hunter), `DEVOUR`, `{"ability":"INFECT"}`, `TELEPORT` | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (a dead hunter may `SHOOT` during the phase of their death and the next one; or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, passive ability (`NIGHT_SPEED`, `GOSSIP`, `VILLAGE_IDIOT`), ability lost (the revealed idiot's `VOTE`), wrong phase, vote on day 1, same player protected two days in a row, target elsewhere or dead, already marked by this werewolf, limit reached |
+| `POST /api/games/{id}/abilities` | `{"ability":"MARK","target":"a"}`, `{"ability":"VOTE","target":"a"}`, `SEE`, `PROTECT`, `ASSASSINATE`, `RESURRECT` (target: the dead player), `{"ability":"SPOT_LONERS"}`, `{"ability":"PAIR","target":"a","secondTarget":"b"}`, `{"ability":"GUESS","target":"a","role":"seer"}`, `SHOOT` (dead hunter), `DEVOUR`, `{"ability":"INFECT"}`, `TELEPORT` | 200 + game: the logged-in player uses an ability of their role. 403 if they are not a living player of the game (a dead hunter may `SHOOT` during the phase of their death and the next one; or for `"playerId"` of someone else), 409 if the referee refuses: not their role's ability, passive ability (`NIGHT_SPEED`, `GOSSIP`, `VILLAGE_IDIOT`), ability lost (the revealed idiot's `VOTE`), wrong phase, vote while the mayor breaks a tie, same player protected two days in a row, target elsewhere or dead, already marked by this werewolf, limit reached |
 | `POST /api/games/{id}/couple-messages` | `{"text":"see you at the mill"}`          | 200 + game: the logged-in lover writes to the other one (`secrets.<lover>.couple.messages`). 403 if they are not a living lover of an unbroken couple, 409 if the text is blank, longer than 500 characters, or the game is over |
 | `POST /api/games/{id}/phase-skip` | `{"skip":true}` (`false`: withdraw)                | 200 + game: the logged-in player votes to skip the rest of the phase, which ends at once when every living player voted. 403 if they are not a player of the game, 409 if they are dead or the game is over |
-| `POST /api/games/{id}/reports`   | `{"corpse":"a"}`                                     | 200 + game: the logged-in player reports the corpse of `a`, lying on their place: the death is announced to everybody (handled by the backend alone). 403 for `"playerId"` of someone else, 409 if the game is over, the player is dead, or no corpse of `a` lies on their place |
+| `POST /api/games/{id}/tie-break` | `{"target":"a"}`                                     | 200 + game: the logged-in player, the mayor, chooses who is eliminated among the tied players. 403 if they are not a player of the game, 409 if they are not the mayor, there is no tie or the target is not tied |
+| `POST /api/games/{id}/successor` | `{"target":"a"}`                                     | 200 + game: the logged-in player, the dead mayor whose corpse is gone, makes a living player the new mayor. 403 if they are not a player of the game, 409 if the referee refuses |
+| `POST /api/games/{id}/reports`   | `{"corpse":"a"}`                                     | 200 + game: the logged-in player reports the corpse of `a`, lying on their place: the death is announced to everybody (decided by the backend, which then tells the core that the corpse is gone: `REMOVE_CORPSE`). 403 for `"playerId"` of someone else, 409 if the game is over, the player is dead, or no corpse of `a` lies on their place |
 | `GET /api/games/{id}/marks`      |                                                      | the marks of the current night, asked to the core (`GET_MARKS`): `{"gameId":"g1","phase":"NIGHT","day":1,"marks":{"a":["w1","w2"]}}` (marked player → werewolves who marked them; only marked players). Werewolves only (dead or alive), 403 for the other players. 409 once the game is over, 404 if unknown |
 | `POST /api/games/{id}/kills`     | `{"target":"a"}`                                     | 200 + game: **administration**, kills `target` whatever the phase (`killedBy` stays null). Administrators only (`LGW_ADMINS`), 403 for the other players. 409 if the referee refuses (unknown or dead target, game over) |
 
@@ -223,16 +225,22 @@ other werewolves can ask again. When the night ends, the player marked by the mo
 then cleared. This death answers no request: it comes on its own, before the `PHASE_CHANGED` to the day (or
 `GAME_ENDED` if it ends the game).
 
-**Vote**: by day **from day 2** (the core refuses a vote on day 1, `there is no VOTE on the first day`, and
-sends no `VOTE_RESULT` at its end), every living player whose role has `VOTE` (every role; not the revealed idiot) votes against
+**Vote**: by day (on day 1 to elect the mayor, see below; from day 2 to eliminate a player), every living player whose role has `VOTE` (every role; not the revealed idiot) votes against
 another living player, wherever they stand (`{"ability":"VOTE","target":"a"}`); voting again the same day
 replaces the vote. The answer comes once the core accepted it (`VOTE_CAST`): `voted` is `true` for the voter,
 seen by everybody, and `votedFor` (the target) is only shown to the voter. When the day ends, the core reveals
 the votes: `voteResults` gets `{"day":2,"votes":{"a":2,"b":1},"eliminatedId":"a"}` (`votes`: only the players
-who got some; `eliminatedId`: the only most voted player, `null` on a tie or without votes), the eliminated
+who got some; `eliminatedId`: the only most voted player, `null` on a tie the mayor did not break, or without votes), the eliminated
 player dies (`deathCause` `VOTE`, no `killedBy`), and the votes of the day are cleared. `deathCause` (`ADMIN`,
 `WEREWOLVES`, `VOTE`, `ASSASSIN`, `LOVE`, `HUNTER`, `KIRA`, `WHITE_WEREWOLF`, `LEFT` for a player who joined another lobby, see Lobbies) is public once the
 death is announced (see Corpses).
+
+**Mayor**: `mayor` is `null` until the vote of day 1 elects one (`MAYOR_ELECTED`), and stays so if nobody voted; then
+`{"playerId":"a","tied":[],"successionEndsAt":null}`. When a vote is tied and the mayor is alive, `tied` lists the tied
+players and `phaseEndsAt` is the end of the time the mayor has (`TIE_BREAK_STARTED`, 30 s at most); the votes are closed
+and the day ends with their choice. Once the mayor is dead and their corpse gone (reported or not), `successionEndsAt` is
+set, for them only: they name the next one before that date (30 s), otherwise the core draws one at random. Until then `playerId` does not change, so that it does not betray a
+secret death.
 
 **Log**: `log` lists what the narrator announced, oldest first. Most entries are public; a `secret` one (`"secret":true`)
 is only listed for the players it is told to (and the dead and spectators; everybody once the game is over).
@@ -243,8 +251,11 @@ that do not apply are left out:
 |--------------------|----------------------------------------------------------------------------|
 | `GAME_STARTED`     | —                                                                          |
 | `PHASE_CHANGED`    | `phase` and `day` are the new phase                                        |
+| `MAYOR_ELECTED`    | `votes` (player id → count), `playerId` the mayor (absent without votes)   |
+| `TIE_BREAK`        | `playerId` the mayor who has to choose, `players` the tied players         |
+| `MAYOR_NAMED`      | `playerId` the new mayor, `players` the previous one, `reason` `RANDOM` if drawn at random |
 | `VOTE_STARTED`     | the vote of `day` is open: each day from day 2, right after its `PHASE_CHANGED` |
-| `VOTE_RESULT`      | `votes` (player id → count), `playerId` the eliminated player (absent on a tie or without votes); `day` is the day voted |
+| `VOTE_RESULT`      | `votes` (player id → count), `playerId` the eliminated player (absent on a tie the mayor did not break, or without votes); `day` is the day voted |
 | `PLAYER_DIED`      | `playerId`, `cause` (`ADMIN`, `WEREWOLVES`, `VOTE`, `ASSASSIN`, `LOVE`, `HUNTER`, `KIRA`, `WHITE_WEREWOLF`, `LEFT`), `role` and `team` of the dead player; `reporterId` when the report of the corpse announced it; `infected` `true` when the dead player had been infected (only with the role). Never the killer. Secret, without `role` nor `team`, for a death by the werewolves (told to the victim and the pack), the assassin, Kira or the white werewolf (the victim and the killer), and for a lover dying of grief (`LOVE`) while the death of the other lover is still secret (told to whoever knew it). The hunter's shot is public |
 | `DEATH_ABILITY`    | `playerId` died but may still use `ability` (`SHOOT`) during this phase and the next. Secret: told to them |
 | `MARKS_SENSED`     | `playerId` the hunter, `count` the werewolves who marked them during the night that ends. Secret: told to them |
@@ -474,7 +485,8 @@ configured category:
 | `<uuid>` | in a game, a group of players who hear each other. Hidden: the list of channels would tell who is with whom |
 
 - **Groups**: the living players of a place are a group, a player alone too (they hear nobody). The dead who see the
-  whole map share one group; a dead player whose corpse is still on the map is alone (they may be brought back to life).
+  whole map share one group; a dead player whose corpse is still on the map is alone (they may be brought back to life),
+  and so is a dead hunter who may still shoot: they only join the dead once they shot, or once it is too late.
 - **As few channels as possible**: a channel belongs to a group, not to a place, and is reused by any group of any
   game. The players who stay on a place keep their channel, those who move change; but
   players leaving together for an empty place, with nobody staying behind, keep theirs. A channel (of a lobby or a group) is created when
@@ -543,7 +555,7 @@ The console shows only the test results; what each test class prints (Spring and
 `target/surefire-reports/<test class>-output.txt`, next to the reports of the failures.
 
 The end-to-end test (`e2e/GameEndToEndTest`) is skipped without `-Dlgw.core.jar`. It checks the map sets
-the backend stored, plays whole games (villagers win, werewolves win, moves on the map, no vote on day 1), checks the
+the backend stored, plays whole games (villagers win, werewolves win, moves on the map, the mayor elected on day 1), checks the
 configurations and moves the core rejects, runs games at the same time, and kills the core to check the
 stored maps are still served and the backend reconnects to it once restarted.
 

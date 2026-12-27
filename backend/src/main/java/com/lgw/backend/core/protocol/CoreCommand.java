@@ -18,6 +18,9 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreCommand.UseAbility.class, name = "USE_ABILITY"),
         @JsonSubTypes.Type(value = CoreCommand.SendCoupleMessage.class, name = "SEND_COUPLE_MESSAGE"),
         @JsonSubTypes.Type(value = CoreCommand.SkipPhase.class, name = "SKIP_PHASE"),
+        @JsonSubTypes.Type(value = CoreCommand.BreakTie.class, name = "BREAK_TIE"),
+        @JsonSubTypes.Type(value = CoreCommand.NameSuccessor.class, name = "NAME_SUCCESSOR"),
+        @JsonSubTypes.Type(value = CoreCommand.RemoveCorpse.class, name = "REMOVE_CORPSE"),
         @JsonSubTypes.Type(value = CoreCommand.ListMaps.class, name = "LIST_MAPS"),
         @JsonSubTypes.Type(value = CoreCommand.GetMap.class, name = "GET_MAP"),
         @JsonSubTypes.Type(value = CoreCommand.ListRoles.class, name = "LIST_ROLES"),
@@ -79,6 +82,27 @@ public sealed interface CoreCommand {
      * their vote. Answered by {@link CoreEvent.PhaseSkipVoted} or {@link CoreEvent.EventRejected}.
      */
     record SkipPhase(String gameId, String playerId, boolean skip) implements CoreCommand {
+    }
+
+    /**
+     * {@code BREAK_TIE}: the mayor chooses who is eliminated among the most voted players of a tied vote.
+     * Answered by {@link CoreEvent.VoteResult} or {@link CoreEvent.EventRejected}.
+     */
+    record BreakTie(String gameId, String playerId, String target) implements CoreCommand {
+    }
+
+    /**
+     * {@code NAME_SUCCESSOR}: the dead mayor, once their corpse is gone, makes {@code target} the new mayor.
+     * Answered by {@link CoreEvent.MayorNamed} or {@link CoreEvent.EventRejected}.
+     */
+    record NameSuccessor(String gameId, String playerId, String target) implements CoreCommand {
+    }
+
+    /**
+     * {@code REMOVE_CORPSE}: the corpse of {@code playerId} was reported, the core takes it away too.
+     * Answered by {@link CoreEvent.CorpseRemoved} or {@link CoreEvent.EventRejected}.
+     */
+    record RemoveCorpse(String gameId, String playerId) implements CoreCommand {
     }
 
     /**
