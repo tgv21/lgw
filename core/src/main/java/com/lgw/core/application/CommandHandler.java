@@ -227,7 +227,8 @@ public final class CommandHandler {
             throw new InvalidConfigurationException("game id is missing");
         }
         return new GameConfiguration(GameId.of(message.gameId()), message.map(), toPlayers(message.players()),
-                message.roles(), message.phaseDurationSeconds(), message.moveCooldownSeconds());
+                message.roles(), message.phaseDurationSeconds(), message.moveCooldownSeconds(),
+                Boolean.TRUE.equals(message.randomCouple()));
     }
 
     private static List<PlayerId> toPlayers(List<String> rawPlayers) throws InvalidConfigurationException {

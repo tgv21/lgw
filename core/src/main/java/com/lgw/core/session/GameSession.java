@@ -165,6 +165,10 @@ public final class GameSession implements Runnable {
     public void run() {
         try {
             notifySafely(() -> listener.onGameStarted(game.start()));
+            List<GameUpdate> couple = game.drawCouple();
+            if (!couple.isEmpty()) {
+                notifySafely(() -> listener.onGameUpdated(game.id(), couple));
+            }
             startPhaseTimer();
             processUntilOverOrStopped();
             closeSubmissions();

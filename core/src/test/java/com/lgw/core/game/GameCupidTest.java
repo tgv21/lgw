@@ -57,8 +57,8 @@ class GameCupidTest {
     }
 
     @Test
-    void startsInTheVillageWithASpeedOfTwo() {
-        assertEquals(Team.VILLAGER, game.teams().get(CUPID));
+    void startsAloneWithASpeedOfTwo() {
+        assertEquals(Team.SOLO, game.teams().get(CUPID));
         assertEquals(2, game.speeds().get(CUPID));
     }
 

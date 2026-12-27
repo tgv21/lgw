@@ -537,7 +537,7 @@ class CoreServerIntegrationTest {
         byName.forEach((name, role) -> {
             String team = switch (name) {
                 case "warwick", "werewolf", "infect_father", "trickster_werewolf" -> "WEREWOLF";
-                case "assassin", "kira", "white_werewolf" -> "SOLO";
+                case "assassin", "kira", "white_werewolf", "cupid" -> "SOLO";
                 default -> "VILLAGER";
             };
             assertEquals(team, role.get("baseTeam").asText(), name);

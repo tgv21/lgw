@@ -142,6 +142,7 @@ reads the map files).
 - the players make at least 2 different sides: the base teams of the roles, each player of a
   `SOLO` role counting as a team of their own (2 assassins are enough, 1 is not);
 - the composition accounts for exactly the number of players;
+- with a random couple: at least 3 players, and no role with `PAIR` (cupid);
 - the phase duration is given, in seconds, and is at least **60** (one minute,
   `ConfigurationValidator.MIN_PHASE_DURATION_SECONDS`);
 - the map set exists and has spawn points for this number of players.
@@ -161,7 +162,7 @@ reads the map files).
 | `assassin`    | `SOLO`     | 3     | `ASSASSINATE` (1 per phase, not two days in a row), `VOTE`                |
 | `bear_tamer`  | `VILLAGER` | 2     | `VOTE`, `GROWL` (passive)                                                 |
 | `hunter`      | `VILLAGER` | 2     | `SHOOT` (1 per game, once dead), `VOTE`, `SENSE_MARKS` (passive)          |
-| `cupid`       | `VILLAGER` | 2     | `PAIR` (1 per game, first night), `VOTE`                                  |
+| `cupid`       | `SOLO`     | 2     | `PAIR` (1 per game, first night), `VOTE`                                  |
 | `kira`        | `SOLO`     | 3     | `GUESS` (1 per phase), `VOTE`                                             |
 | `infect_father` | `WEREWOLF` | 2   | `WEREWOLF` package, `INFECT` (1 per game), `VOTE`                         |
 | `trickster_werewolf` | `WEREWOLF` | 2 | `WEREWOLF` package, `TELEPORT` (1 per phase), `VOTE`                 |
@@ -190,7 +191,9 @@ internal to the core: `ROLE_LIST` lists the abilities of a role one by one, thos
 **Solo team**: `SOLO` is not a real team. Every player of that team plays alone, against everyone
 else, other `SOLO` players included: two assassins are not together. A `SOLO` player wins only if
 they are the last living player (`GAME_ENDED` with `winningTeam` `SOLO` and that player alone as
-winner). It is the base team of the solo roles (the assassin, Kira, the white werewolf).
+winner). It is the base team of the solo roles (the assassin, Kira, the white werewolf, the cupid).
+The **cupid** only plays alone until they form a couple: they then win with it and, if it breaks, are in the
+`VILLAGER` team. A cupid who formed no couple during the first night stays alone.
 
 **Couples**: `COUPLE` is not a single team either: it is the team of the members of a couple, and
 **each couple is a side of its own** (two couples never win together). A couple is built on two
@@ -207,6 +210,10 @@ brought back to life by the witch is not in the couple any more. The couple wins
 `winningTeam` `COUPLE` and its members, lovers first, dead or alive). The two living
 lovers of a couple may write to each other at will (`SEND_COUPLE_MESSAGE` → `COUPLE_MESSAGE`); when a
 player becomes a lover, they are told with the name of the other lover (`COUPLE_FORMED`).
+
+**Random couple**: with `randomCouple` in `CREATE_GAME`, two players drawn at random, whatever their roles, are lovers
+from the start: their two `COUPLE_FORMED` follow `GAME_CREATED` (whose teams are still those of the roles). Nobody else
+is in the couple. It needs at least 3 players, and no cupid in the composition.
 
 ### Abilities
 
@@ -449,7 +456,7 @@ are dropped).
 
 | type          | fields                                                        |
 |---------------|---------------------------------------------------------------|
-| `CREATE_GAME` | `gameId`, `map`, `players` (string[]), `roles` (role name → count), `phaseDurationSeconds` (int ≥ 60), `moveCooldownSeconds` (optional int, 1 to `phaseDurationSeconds`, default 20) |
+| `CREATE_GAME` | `gameId`, `map`, `players` (string[]), `roles` (role name → count), `phaseDurationSeconds` (int ≥ 60), `moveCooldownSeconds` (optional int, 1 to `phaseDurationSeconds`, default 20), `randomCouple` (optional boolean, default `false`) |
 | `MOVE_PLAYER` | `gameId`, `playerId`, `destination`                           |
 | `USE_ABILITY` | `gameId`, `playerId`, `ability`, `target` (optional), `secondTarget` (optional, `PAIR`), `role` (optional, `GUESS`) |
 | `SEND_COUPLE_MESSAGE` | `gameId`, `playerId` (a lover), `text`                |

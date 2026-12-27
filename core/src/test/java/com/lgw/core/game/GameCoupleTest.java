@@ -14,12 +14,17 @@ import com.lgw.core.role.Role;
 import com.lgw.core.role.StandardRoles;
 import com.lgw.core.testsupport.MutableClock;
 import com.lgw.core.testsupport.TestGames;
+import com.lgw.core.testsupport.TestMaps;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -84,6 +89,72 @@ class GameCoupleTest {
         for (PlayerId member : List.of(V1, W1, CUPID)) {
             assertEquals(Optional.empty(), game.player(member).orElseThrow().couple(), member.value());
         }
+    }
+
+    @Test
+    void theCupidPlaysAloneUntilTheyFormACouple() {
+        Game game = game(CUPID, StandardRoles.CUPID, V1, StandardRoles.VILLAGER, V2, StandardRoles.VILLAGER,
+                W1, StandardRoles.WEREWOLF);
+        assertEquals(Team.SOLO, game.teams().get(CUPID));
+
+        game.apply(new KillPlayerEvent(W1));
+
+        assertFalse(game.isOver(), "a cupid without a couple is not with the village");
+    }
+
+    @Test
+    void aCupidWhoOutlivesTheirCoupleWinsWithTheVillage() {
+        Game game = pairedGame();
+        game.apply(new KillPlayerEvent(V1));
+
+        game.apply(new KillPlayerEvent(W2));
+
+        GameResult result = game.result().orElseThrow();
+        assertEquals(Team.VILLAGER, result.winningTeam());
+        assertTrue(result.winners().contains(CUPID));
+    }
+
+    /** v1, v2, v3, w1 with a random couple. */
+    private Game randomCoupleGame(long seed) {
+        Map<PlayerId, Role> roles = new LinkedHashMap<>();
+        roles.put(V1, StandardRoles.VILLAGER);
+        roles.put(V2, StandardRoles.VILLAGER);
+        roles.put(V3, StandardRoles.VILLAGER);
+        roles.put(W1, StandardRoles.WEREWOLF);
+        Map<PlayerId, String> positions = new LinkedHashMap<>();
+        roles.keySet().forEach(player -> positions.put(player, "a"));
+        return new Game(new GameSetup(GAME_ID, roles, TestMaps.line(), positions, Duration.ofSeconds(60),
+                Duration.ofSeconds(20), true), clock, new Random(seed));
+    }
+
+    @Test
+    void theRandomCoupleIsDrawnOnceAmongAllThePlayers() {
+        Set<PlayerId> drawn = new HashSet<>();
+        for (int seed = 0; seed < 50; seed++) {
+            Game game = randomCoupleGame(seed);
+
+            List<GameUpdate> updates = game.drawCouple();
+
+            Couple couple = game.couples().getFirst();
+            PlayerId first = couple.lovers().get(0);
+            PlayerId second = couple.lovers().get(1);
+            assertEquals(List.of(new GameUpdate.CoupleFormed(1, first, second),
+                    new GameUpdate.CoupleFormed(1, second, first)), updates);
+            assertEquals(List.of(first, second), couple.members(), "no cupid");
+            assertEquals(Team.COUPLE, game.teams().get(first));
+            assertFalse(game.isOver());
+            assertEquals(List.of(), game.drawCouple(), "only once");
+            drawn.addAll(couple.lovers());
+        }
+        assertEquals(Set.of(V1, V2, V3, W1), drawn);
+    }
+
+    @Test
+    void thereIsNoRandomCoupleUnlessAskedFor() {
+        Game game = game(V1, StandardRoles.VILLAGER, V2, StandardRoles.VILLAGER, W1, StandardRoles.WEREWOLF);
+
+        assertEquals(List.of(), game.drawCouple());
+        assertEquals(List.of(), game.couples());
     }
 
     @Test

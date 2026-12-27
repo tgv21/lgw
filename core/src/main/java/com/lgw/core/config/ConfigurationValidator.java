@@ -4,6 +4,7 @@ import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.map.MapCatalog;
 import com.lgw.core.map.MapDefinition;
+import com.lgw.core.role.Ability;
 import com.lgw.core.role.Role;
 import com.lgw.core.role.RoleCatalog;
 
@@ -26,6 +27,8 @@ import java.util.Set;
  *       a side is a base team, except that every player of a {@link Team#SOLO} role is a side of their
  *       own;</li>
  *   <li>the composition accounts for exactly as many players as provided;</li>
+ *   <li>a random couple needs at least {@value #MIN_PLAYERS_WITH_A_COUPLE} players (otherwise everybody would be on its
+ *       side) and no role forming couples ({@link Ability#PAIR});</li>
  *   <li>the phase duration is at least {@value #MIN_PHASE_DURATION_SECONDS} seconds (by default);</li>
  *   <li>the move cooldown, if chosen, is between {@value #MIN_MOVE_COOLDOWN_SECONDS} second and the
  *       phase duration;</li>
@@ -35,6 +38,9 @@ import java.util.Set;
 public final class ConfigurationValidator {
 
     public static final int MIN_TEAMS = 2;
+
+    /** Fewest players of a game with a random couple: the two lovers, and somebody against them. */
+    public static final int MIN_PLAYERS_WITH_A_COUPLE = 3;
 
     /** Shortest allowed duration of a day and of a night, in seconds. */
     public static final int MIN_PHASE_DURATION_SECONDS = 60;
@@ -80,9 +86,24 @@ public final class ConfigurationValidator {
             throw new InvalidConfigurationException("role composition accounts for " + composedPlayers
                     + " players but " + providedPlayers + " players were provided");
         }
+        if (configuration.randomCouple()) {
+            validateRandomCouple(configuration.roleComposition(), providedPlayers);
+        }
         validatePhaseDuration(configuration.phaseDurationSeconds());
         validateMoveCooldown(configuration.moveCooldownSeconds(), configuration.phaseDurationSeconds());
         validateMap(configuration.mapName(), providedPlayers);
+    }
+
+    private void validateRandomCouple(Map<String, Integer> composition, int players) throws InvalidConfigurationException {
+        if (players < MIN_PLAYERS_WITH_A_COUPLE) {
+            throw new InvalidConfigurationException("a random couple needs at least " + MIN_PLAYERS_WITH_A_COUPLE
+                    + " players");
+        }
+        for (String name : composition.keySet()) {
+            if (roles.find(name).orElseThrow().has(Ability.PAIR)) {
+                throw new InvalidConfigurationException("a random couple cannot be drawn with the role " + name);
+            }
+        }
     }
 
     private static void validatePlayers(List<PlayerId> players) throws InvalidConfigurationException {

@@ -93,6 +93,16 @@ class ConfigurationValidatorTest {
     }
 
     @Test
+    void aRandomCoupleNeedsThreePlayersAndNoCupid() {
+        assertDoesNotThrow(() -> validator.validate(
+                new GameConfiguration(G1, "line", players(5), roles(3, 2), PHASE, null, true)));
+        assertRejected(new GameConfiguration(G1, "line", players(2), roles(1, 1), PHASE, null, true),
+                "a random couple needs at least 3 players");
+        assertRejected(new GameConfiguration(G1, "line", players(5), Map.of("villager", 3, "werewolf", 1, "cupid", 1),
+                PHASE, null, true), "a random couple cannot be drawn with the role cupid");
+    }
+
+    @Test
     void rejectsMissingOrEmptyComposition() {
         assertRejected(config(players(2), null), "role composition is empty");
         assertRejected(config(players(2), Map.of()), "role composition is empty");

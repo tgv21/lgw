@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * The roles shipped with the core. Every role votes. The werewolf, Warwick, the infect father, the trickster
  * werewolf and the white werewolf are werewolves ({@link AbilityPackage#WEREWOLF}): they also mark at night and move one more time
- * during the night. The assassin, Kira and the white werewolf play alone ({@link Team#SOLO}).
+ * during the night. The assassin, Kira, the white werewolf and the cupid play alone ({@link Team#SOLO}).
  */
 public final class StandardRoles {
 
@@ -74,8 +74,11 @@ public final class StandardRoles {
             List.of(new AbilityGrant(Ability.SHOOT, UsageLimit.perGame(1)), VOTE,
                     AbilityGrant.passive(Ability.SENSE_MARKS)));
 
-    /** A villager who forms a couple during the first night, and joins it. */
-    public static final Role CUPID = new Role("cupid", Team.VILLAGER, DEFAULT_SPEED,
+    /**
+     * Forms a couple during the first night, and wins with it, against everyone else. If the couple dies, the cupid
+     * plays for the village; without a couple, alone.
+     */
+    public static final Role CUPID = new Role("cupid", Team.SOLO, DEFAULT_SPEED,
             List.of(new AbilityGrant(Ability.PAIR, UsageLimit.perGame(1)), VOTE));
 
     /** Plays alone, and fast. Guesses the role of a player each night: right, the player dies at dawn. */

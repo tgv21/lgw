@@ -14,10 +14,18 @@ import java.util.Map;
  * @param phaseDurationSeconds duration of a day and of a night, in seconds (at least 60)
  * @param moveCooldownSeconds  minimum delay between two moves of the same player, in seconds (from 1 to
  *                             {@code phaseDurationSeconds}); optional, 20 by default
+ * @param randomCouple         whether two players drawn at random are lovers from the start, without a cupid;
+ *                             optional, {@code false} by default
  */
 public record CreateGameMessage(String gameId, String map, List<String> players, Map<String, Integer> roles,
-                                Integer phaseDurationSeconds, Integer moveCooldownSeconds)
+                                Integer phaseDurationSeconds, Integer moveCooldownSeconds, Boolean randomCouple)
         implements IncomingMessage {
+
+    /** Without a random couple. */
+    public CreateGameMessage(String gameId, String map, List<String> players, Map<String, Integer> roles,
+                             Integer phaseDurationSeconds, Integer moveCooldownSeconds) {
+        this(gameId, map, players, roles, phaseDurationSeconds, moveCooldownSeconds, null);
+    }
 
     /** With the default move cooldown. */
     public CreateGameMessage(String gameId, String map, List<String> players, Map<String, Integer> roles,
