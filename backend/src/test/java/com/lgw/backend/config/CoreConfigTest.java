@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.lgw.backend.core.CoreProperties;
 import com.lgw.backend.core.CoreSocketClient;
+import com.lgw.backend.lobby.CompositionProperties;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -20,7 +21,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 /** The core client is closed when the application stops. */
 class CoreConfigTest {
 
-    @EnableConfigurationProperties(CoreProperties.class)
+    @EnableConfigurationProperties({CoreProperties.class, CompositionProperties.class})
     static class TestConfig {
     }
 

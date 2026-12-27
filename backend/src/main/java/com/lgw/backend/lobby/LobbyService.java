@@ -46,7 +46,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>A player creates a lobby and becomes its host; others join and leave. The host chooses the map, the
  * roles (by default, one werewolf per 4 players, at least one; or only the size of each team, the roles being then
- * drawn at the start in secret, see {@link RoleDraw}) and the duration of a day and of a night, and
+ * drawn at the start in secret, see {@link RoleDraw}; or nothing, a balanced composition being then drawn at the start,
+ * see {@link BalancedDraw}) and the duration of a day and of a night, and
  * starts the game once the lobby is ready: {@link #problems} lists what is wrong (number of players not
  * supported by the map, unknown role, roles not matching the number of players…). The core still has the last
  * word: it may reject the configuration (→ 422).
@@ -65,6 +66,9 @@ public class LobbyService implements AutoCloseable {
     static final String VILLAGER = "villager";
     static final String WEREWOLF = "werewolf";
 
+    /** Fewest players of a game with a random couple ({@code MIN_PLAYERS_WITH_A_COUPLE} of the core). */
+    private static final int MIN_PLAYERS_WITH_A_COUPLE = 3;
+
     private final GameService games;
     private final MapService maps;
     private final RoleService roles;
@@ -75,6 +79,7 @@ public class LobbyService implements AutoCloseable {
     private final Map<String, Lobby> lobbies = new ConcurrentHashMap<>();
     private final List<Consumer<String>> changeListeners = new CopyOnWriteArrayList<>();
     private final RoleDraw roleDraw = new RoleDraw(new SecureRandom());
+    private final BalancedDraw balancedDraw;
     private final Duration absenceGrace;
     private final Delays delays;
     /** Runs the {@link #delays} when they are not given (tests give their own); {@code null} otherwise. */
@@ -93,23 +98,26 @@ public class LobbyService implements AutoCloseable {
      * @param defaultMoveCooldownSeconds  minimum time between two moves of a player when the host did not choose one
      * @param absenceGrace                how long a member may have no open stream on the lobby (closed tab, page
      *                                    reloaded, network down) before leaving it
+     * @param composition                 how the balanced compositions are drawn
      */
     public LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds,
-                        int defaultMoveCooldownSeconds, Duration absenceGrace) {
+                        int defaultMoveCooldownSeconds, Duration absenceGrace, CompositionProperties composition) {
         this(games, maps, roles, defaultPhaseDurationSeconds, defaultMoveCooldownSeconds, absenceGrace,
-                () -> UUID.randomUUID().toString());
+                () -> UUID.randomUUID().toString(), composition);
     }
 
     /** @param idGenerator ids of the new lobbies (see {@link com.lgw.backend.deploy.VersionedIds}) */
     public LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds,
-                        int defaultMoveCooldownSeconds, Duration absenceGrace, Supplier<String> idGenerator) {
+                        int defaultMoveCooldownSeconds, Duration absenceGrace, Supplier<String> idGenerator,
+                        CompositionProperties composition) {
         this(games, maps, roles, defaultPhaseDurationSeconds, defaultMoveCooldownSeconds, Clock.systemUTC(),
-                idGenerator, absenceGrace, null);
+                idGenerator, absenceGrace, null, composition);
     }
 
     /** @param delays runs the departures of the absent members; {@code null}: a timer thread of the service */
     LobbyService(GameService games, MapService maps, RoleService roles, int defaultPhaseDurationSeconds,
-                 int defaultMoveCooldownSeconds, Clock clock, Supplier<String> idGenerator, Duration absenceGrace, Delays delays) {
+                 int defaultMoveCooldownSeconds, Clock clock, Supplier<String> idGenerator, Duration absenceGrace, Delays delays,
+                 CompositionProperties composition) {
         this.games = games;
         this.maps = maps;
         this.roles = roles;
@@ -118,6 +126,7 @@ public class LobbyService implements AutoCloseable {
         this.clock = clock;
         this.idGenerator = idGenerator;
         this.absenceGrace = absenceGrace;
+        this.balancedDraw = new BalancedDraw(composition, new SecureRandom());
         if (delays == null) {
             ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
                     Thread.ofPlatform().name("lobby-departures").daemon().factory());
@@ -375,6 +384,7 @@ public class LobbyService implements AutoCloseable {
         int moveCooldown;
         boolean compositionVisible;
         boolean teamsVisible;
+        boolean randomCouple;
         Map<String, PlayerProfile> profiles;
         synchronized (lobby) {
             requireHost(lobby, user);
@@ -390,9 +400,15 @@ public class LobbyService implements AutoCloseable {
             players = lobby.memberIds();
             // The core wants strictly positive counts: the roles nobody plays are left out.
             composition = new LinkedHashMap<>();
-            Map<String, Integer> chosen = lobby.randomTeams != null
-                    ? roleDraw.draw(lobby.randomTeams, roles.listRoles())
-                    : effectiveRoles(lobby);
+            Map<String, Integer> chosen;
+            if (lobby.balancedRoles) {
+                balancedDraw.warnAboutWeights(roles.listRoles());
+                chosen = balancedDraw.draw(players.size(), drawableRoles(lobby));
+            } else if (lobby.randomTeams != null) {
+                chosen = roleDraw.draw(lobby.randomTeams, drawableRoles(lobby));
+            } else {
+                chosen = effectiveRoles(lobby);
+            }
             chosen.forEach((role, count) -> {
                 if (count > 0) {
                     composition.put(role, count);
@@ -402,12 +418,13 @@ public class LobbyService implements AutoCloseable {
             moveCooldown = moveCooldown(lobby.moveCooldownSeconds, lobby.phaseDurationSeconds);
             compositionVisible = lobby.compositionVisible && lobby.randomTeams == null;
             teamsVisible = lobby.teamsVisible || lobby.randomTeams != null;
+            randomCouple = lobby.randomCouple;
             profiles = lobby.members.values().stream()
                     .collect(Collectors.toMap(LobbyView.Member::id, m -> new PlayerProfile(m.name(), m.avatarUrl())));
         }
         try {
             GameView game = games.createGame(map, players, composition, phaseDuration, moveCooldown, user.id(),
-                    profiles, compositionVisible, teamsVisible);
+                    profiles, compositionVisible, teamsVisible, randomCouple);
             synchronized (lobby) {
                 lobby.status = LobbyStatus.STARTED;
                 lobby.gameId = game.id();
@@ -435,6 +452,11 @@ public class LobbyService implements AutoCloseable {
         return roles;
     }
 
+    /** The roles to draw from: every role of the core, but those forming couples when one is already drawn. */
+    private List<GameRole> drawableRoles(Lobby lobby) {
+        return roles.listRoles().stream().filter(role -> !lobby.randomCouple || !role.has(GameService.PAIR)).toList();
+    }
+
     private List<String> problems(Lobby lobby) {
         List<String> problems = new ArrayList<>();
         int players = lobby.members.size();
@@ -446,6 +468,19 @@ public class LobbyService implements AutoCloseable {
         } else if (!map.get().playerCounts().contains(players)) {
             problems.add("the map " + lobby.map + " is for " + counts(map.get().playerCounts())
                     + " players, there " + (players == 1 ? "is 1 player" : "are " + players + " players"));
+        }
+        if (lobby.randomCouple && players < MIN_PLAYERS_WITH_A_COUPLE) {
+            problems.add("a random couple needs at least " + MIN_PLAYERS_WITH_A_COUPLE + " players");
+        }
+        if (lobby.balancedRoles) {
+            if (!roles.isLoaded()) {
+                problems.add("the roles are not loaded yet (is the core up?)");
+            } else if (!balancedDraw.isPossible(drawableRoles(lobby))) {
+                problems.add("composition.yml gives no weight to any villager, or to any werewolf");
+            } else if (players < 2) {
+                problems.add("the roles must make at least 2 teams");
+            }
+            return problems;
         }
         boolean drawn = lobby.randomTeams != null;
         Map<String, Integer> composition = drawn ? lobby.randomTeams : effectiveRoles(lobby);
@@ -467,7 +502,7 @@ public class LobbyService implements AutoCloseable {
         for (Map.Entry<String, Integer> entry : composition.entrySet()) {
             // To draw, any role of the team tells its side.
             Optional<GameRole> role = drawn
-                    ? roles.listRoles().stream().filter(r -> r.baseTeam().equals(entry.getKey())).findFirst()
+                    ? drawableRoles(lobby).stream().filter(r -> r.baseTeam().equals(entry.getKey())).findFirst()
                     : roles.findStored(entry.getKey());
             if (role.isEmpty()) {
                 problems.add("unknown " + (drawn ? "team " : "role ") + entry.getKey());
@@ -475,6 +510,10 @@ public class LobbyService implements AutoCloseable {
                 soloPlayers += entry.getValue();
             } else if (entry.getValue() > 0) {
                 teams.add(role.get().baseTeam());
+            }
+            if (!drawn && lobby.randomCouple && entry.getValue() > 0
+                    && role.filter(r -> r.has(GameService.PAIR)).isPresent()) {
+                problems.add("a random couple cannot be drawn with the role " + entry.getKey());
             }
         }
         if (teams.size() + soloPlayers < 2) {
@@ -516,8 +555,10 @@ public class LobbyService implements AutoCloseable {
             closeIfGameOver(lobby);
             boolean drawn = lobby.randomTeams != null;
             boolean teamsVisible = drawn || lobby.teamsVisible;
+            // Not drawn before the start: neither the roles nor the size of the teams are known.
+            boolean balanced = lobby.balancedRoles;
             return new LobbyView(lobby.id, lobby.status, lobby.hostId, lobby.map,
-                    drawn ? null : Collections.unmodifiableMap(new LinkedHashMap<>(effectiveRoles(lobby))),
+                    drawn || balanced ? null : Collections.unmodifiableMap(new LinkedHashMap<>(effectiveRoles(lobby))),
                     !drawn && lobby.roles != null,
                     phaseDuration(lobby.phaseDurationSeconds),
                     moveCooldown(lobby.moveCooldownSeconds, lobby.phaseDurationSeconds),
@@ -526,8 +567,8 @@ public class LobbyService implements AutoCloseable {
                     lobby.status == LobbyStatus.WAITING ? List.copyOf(problems(lobby)) : List.of(),
                     lobby.gameId, lobby.createdAt, null, teamsVisible,
                     drawn ? Collections.unmodifiableMap(new TreeMap<>(lobby.randomTeams))
-                            : teamsVisible ? teams(effectiveRoles(lobby)) : null,
-                    drawn);
+                            : teamsVisible && !balanced ? teams(effectiveRoles(lobby)) : null,
+                    drawn, balanced, lobby.randomCouple);
         }
     }
 

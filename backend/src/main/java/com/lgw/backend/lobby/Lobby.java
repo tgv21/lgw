@@ -28,6 +28,10 @@ final class Lobby {
     boolean teamsVisible;
     /** Players per team when the roles are drawn at the start, unknown to everybody; {@code null}: they are not. */
     Map<String, Integer> randomTeams;
+    /** Whether a balanced composition is drawn at the start, see {@link BalancedDraw}. */
+    boolean balancedRoles;
+    /** Whether two players drawn at random are lovers from the start; there is then no cupid. */
+    boolean randomCouple;
     final Map<String, LobbyView.Member> members = new LinkedHashMap<>();
     /** Number of open event streams of each player following the lobby (members or not). */
     final Map<String, Integer> streams = new HashMap<>();
@@ -45,12 +49,14 @@ final class Lobby {
 
     void apply(Settings settings) {
         this.map = settings.map();
-        this.roles = settings.roles() == null ? null : new LinkedHashMap<>(settings.roles());
+        this.balancedRoles = Boolean.TRUE.equals(settings.balancedRoles());
+        this.randomCouple = Boolean.TRUE.equals(settings.randomCouple());
+        this.roles = balancedRoles || settings.roles() == null ? null : new LinkedHashMap<>(settings.roles());
         this.phaseDurationSeconds = settings.phaseDurationSeconds();
         this.moveCooldownSeconds = settings.moveCooldownSeconds();
         this.compositionVisible = !Boolean.FALSE.equals(settings.compositionVisible());
         this.teamsVisible = Boolean.TRUE.equals(settings.teamsVisible());
-        this.randomTeams = settings.randomTeams() == null ? null : new TreeMap<>(settings.randomTeams());
+        this.randomTeams = balancedRoles || settings.randomTeams() == null ? null : new TreeMap<>(settings.randomTeams());
     }
 
     List<String> memberIds() {
@@ -78,10 +84,23 @@ final class Lobby {
      *                             then drawn when the game starts, and nobody knows them, not even the host
      *                             ({@code roles}, {@code compositionVisible} and {@code teamsVisible} are ignored);
      *                             {@code null}: not drawn
+     * @param balancedRoles        whether a balanced composition is drawn when the game starts, nobody knowing it before
+     *                             ({@code roles} and {@code randomTeams} are then ignored; {@code compositionVisible}
+     *                             tells whether it is shown once the game runs); {@code null}: no
+     * @param randomCouple         whether two players drawn at random are lovers from the start: no role may then form
+     *                             couples (the cupid); {@code null}: no
      */
     record Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds,
                     Integer moveCooldownSeconds, Boolean compositionVisible, Boolean teamsVisible,
-                    Map<String, Integer> randomTeams) {
+                    Map<String, Integer> randomTeams, Boolean balancedRoles, Boolean randomCouple) {
+
+        /** Settings with neither a balanced composition nor a random couple. */
+        Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds,
+                 Integer moveCooldownSeconds, Boolean compositionVisible, Boolean teamsVisible,
+                 Map<String, Integer> randomTeams) {
+            this(map, roles, phaseDurationSeconds, moveCooldownSeconds, compositionVisible, teamsVisible, randomTeams,
+                    null, null);
+        }
 
         /** Settings whose roles are not drawn at random. */
         Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds,

@@ -18,6 +18,7 @@ import com.lgw.backend.lobby.LobbyExceptions.NotHostException;
 import com.lgw.backend.map.MapService;
 import com.lgw.backend.role.RoleService;
 import com.lgw.backend.testsupport.FakeCore;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,7 +51,8 @@ class LobbyServiceTest {
     private final AtomicInteger ids = new AtomicInteger();
     private final LobbyService lobbies = new LobbyService(games, maps, roles, PHASE, COOLDOWN,
             Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC), () -> "l" + ids.incrementAndGet(),
-            GRACE, this::later);
+            GRACE, this::later, new CompositionProperties(
+                    Map.of("villager", BigDecimal.ONE, "werewolf", BigDecimal.ONE.negate()), BigDecimal.ZERO, 2, 5));
 
     /** A task the service asked to run later: the test runs it with {@link #runDelayed}. */
     private static final class Delayed {
@@ -505,12 +507,80 @@ class LobbyServiceTest {
         LobbyView started = lobbies.start("l1", ALICE);
 
         assertThat(started.visibleTo("alice").roles()).isNull();
-        // The only werewolf and solo roles of the fake core.
+        // The only werewolf role of the fake core, and one of its solo roles.
         assertThat(core.commandsOf(CoreCommand.CreateGame.class).getFirst().roles())
-                .isEqualTo(Map.of("werewolf", 1, "assassin", 1));
+                .isIn(Map.of("werewolf", 1, "assassin", 1), Map.of("werewolf", 1, "cupid", 1));
         GameView game = games.getGame(started.gameId()).visibleTo("alice");
         assertThat(game.rolesInPlay()).isNull();
         assertThat(game.teamsInPlay()).isNotNull();
+    }
+
+    private static Lobby.Settings balanced(boolean compositionVisible) {
+        // The roles and the teams are ignored.
+        return new Lobby.Settings("duo", roles(5, 5), null, null, compositionVisible, true, Map.of("SOLO", 9), true, null);
+    }
+
+    private static Lobby.Settings withCouple(String map, Map<String, Integer> roles, Map<String, Integer> teams) {
+        return new Lobby.Settings(map, roles, null, null, null, null, teams, null, true);
+    }
+
+    @Test
+    void aRandomCoupleReplacesTheCupid() {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, withCouple("hamlet", roles(1, 1), null));
+        assertThat(lobbies.join("l1", BOB).problems()).containsExactly("a random couple needs at least 3 players");
+        lobbies.join("l1", CAROL);
+
+        assertThat(lobbies.updateSettings("l1", ALICE,
+                withCouple("hamlet", Map.of("villager", 1, "werewolf", 1, "cupid", 1), null)).problems())
+                .containsExactly("a random couple cannot be drawn with the role cupid");
+
+        // Drawn roles: the assassin is the only solo role left.
+        LobbyView lobby = lobbies.updateSettings("l1", ALICE,
+                withCouple("hamlet", null, Map.of("VILLAGER", 1, "WEREWOLF", 1, "SOLO", 1)));
+        assertThat(lobby.problems()).isEmpty();
+        assertThat(lobby.visibleTo("bob").randomCouple()).isTrue();
+        lobbies.start("l1", ALICE);
+
+        CoreCommand.CreateGame sent = core.commandsOf(CoreCommand.CreateGame.class).getFirst();
+        assertThat(sent.randomCouple()).isTrue();
+        assertThat(sent.roles()).isEqualTo(Map.of("villager", 1, "werewolf", 1, "assassin", 1));
+    }
+
+    @Test
+    void aBalancedCompositionIsDrawnAtTheStartWithoutTheHostKnowingItBefore() {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, balanced(true));
+        assertThat(lobbies.get("l1").problems()).contains("the roles must make at least 2 teams");
+
+        LobbyView host = lobbies.join("l1", BOB).visibleTo("alice");
+
+        assertThat(host.problems()).isEmpty();
+        assertThat(host.balancedRoles()).isTrue();
+        assertThat(host.randomRoles()).isFalse();
+        assertThat(host.customRoles()).isFalse();
+        assertThat(host.roles()).isNull();
+        assertThat(host.teams()).isNull();
+
+        LobbyView started = lobbies.start("l1", ALICE);
+
+        assertThat(core.commandsOf(CoreCommand.CreateGame.class).getFirst().roles()).isEqualTo(roles(1, 1));
+        assertThat(games.getGame(started.gameId()).visibleTo("alice").rolesInPlay()).isNotNull();
+    }
+
+    @Test
+    void aHiddenBalancedCompositionStaysHiddenFromTheHostDuringTheGame() {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, balanced(false));
+        lobbies.join("l1", BOB);
+
+        LobbyView started = lobbies.start("l1", ALICE);
+
+        assertThat(started.visibleTo("alice").roles()).isNull();
+        assertThat(games.getGame(started.gameId()).visibleTo("alice").rolesInPlay()).isNull();
     }
 
     @Test

@@ -508,7 +508,8 @@ public sealed interface CoreEvent {
     }
 
     /**
-     * {@code COUPLE_FORMED}: a cupid paired two lovers ({@code PAIR}); sent once per lover, to that lover only.
+     * {@code COUPLE_FORMED}: a cupid paired two lovers ({@code PAIR}), or they are the random couple of the game (right after
+     * {@code GAME_CREATED}); sent once per lover, to that lover only.
      *
      * @param couple    number of the couple in the game, from 1
      * @param playerId  the lover told

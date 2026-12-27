@@ -61,6 +61,10 @@ public class LobbyController {
      * @param randomTeams          players per team ({@code VILLAGER}, {@code WEREWOLF}, {@code SOLO}), to draw the roles
      *                             at the start without telling anybody, not even the host; omitted or {@code null}: not
      *                             drawn
+     * @param balancedRoles        whether to draw a balanced composition at the start ({@code roles} and
+     *                             {@code randomTeams} are then ignored); omitted or {@code null}: no
+     * @param randomCouple         whether two players drawn at random are lovers from the start, without a cupid;
+     *                             omitted or {@code null}: no
      */
     public record SettingsRequest(@NotBlank String map, Map<@NotBlank String, @NotNull Integer> roles,
                                   @Min(value = GameService.MIN_PHASE_DURATION_SECONDS,
@@ -68,11 +72,13 @@ public class LobbyController {
                                   Integer moveCooldownSeconds,
                                   Boolean compositionVisible,
                                   Boolean teamsVisible,
-                                  Map<@NotBlank String, @NotNull Integer> randomTeams) {
+                                  Map<@NotBlank String, @NotNull Integer> randomTeams,
+                                  Boolean balancedRoles,
+                                  Boolean randomCouple) {
 
         Lobby.Settings toSettings() {
             return new Lobby.Settings(map, roles, phaseDurationSeconds, moveCooldownSeconds, compositionVisible,
-                    teamsVisible, randomTeams);
+                    teamsVisible, randomTeams, balancedRoles, randomCouple);
         }
     }
 
