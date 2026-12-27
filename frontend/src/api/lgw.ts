@@ -44,6 +44,8 @@ export const api = {
     http.post<Game>(`/api/games/${id(gameId)}/abilities`, { ability, target, ...extra }),
   /** A living lover writes to the other one (500 characters at most). */
   sendCoupleMessage: (gameId: string, text: string) => http.post<Game>(`/api/games/${id(gameId)}/couple-messages`, { text }),
+  /** An anonymous vote to skip the rest of the phase (or its withdrawal): it takes every living player. */
+  skipPhase: (gameId: string, skip: boolean) => http.post<Game>(`/api/games/${id(gameId)}/phase-skip`, { skip }),
   /** Reports the corpse of `corpse`, lying on the player's place: the death is announced to everybody. */
   report: (gameId: string, corpse: string) => http.post<Game>(`/api/games/${id(gameId)}/reports`, { corpse }),
   /** The marks of the current night: werewolves only (403 for the others). */

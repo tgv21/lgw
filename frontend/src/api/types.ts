@@ -363,6 +363,13 @@ export interface VoteResult {
   eliminatedId: string | null
 }
 
+/** The anonymous votes to skip the current phase: it ends at once when every living player voted. */
+export interface PhaseSkip {
+  votes: number
+  /** Whether the viewer voted. */
+  voted: boolean
+}
+
 export interface Game {
   id: string
   status: GameStatus
@@ -375,6 +382,8 @@ export interface Game {
   moveCooldownSeconds?: number
   /** End of the current phase (ISO date) while the game runs. */
   phaseEndsAt?: string | null
+  /** The votes to skip the phase; missing once the game is over, or with an older backend. */
+  phaseSkip?: PhaseSkip | null
   players: Player[]
   /** The vote of each day that ended, oldest first. */
   voteResults?: VoteResult[]

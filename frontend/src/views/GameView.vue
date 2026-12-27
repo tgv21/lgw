@@ -41,6 +41,7 @@ import { describeLogEntry, popsUp } from '../lib/log'
 import Icon from '../components/Icon.vue'
 import CoupleChat from '../components/CoupleChat.vue'
 import GameLog from '../components/GameLog.vue'
+import PhaseSkip from '../components/PhaseSkip.vue'
 import PhaseSky from '../components/PhaseSky.vue'
 import MapBoard from '../components/MapBoard.vue'
 import PlayerList from '../components/PlayerList.vue'
@@ -339,6 +340,14 @@ async function report(corpse: string) {
   await act(() => api.report(props.id, corpse))
 }
 
+/** The last vote missing ends the phase: its announcement says it. */
+async function skipPhase(skip: boolean) {
+  const moment = phaseLabel(game.value?.phase, game.value?.day)
+  if ((await act(() => api.skipPhase(props.id, skip))) && skip && moment === phaseLabel(game.value?.phase, game.value?.day)) {
+    toast('Vote anonyme compté. La phase se termine dès que tous les vivants ont voté.', 'skip')
+  }
+}
+
 async function vote(target: string) {
   if (await act(() => api.useAbility(props.id, VOTE, target))) {
     toast(`Tu votes contre ${findPlayer(game.value, target)?.name ?? target}.`)
@@ -409,11 +418,14 @@ async function vote(target: string) {
             </p>
             <h1 class="truncate text-sm text-ink-soft" :class="running && 'max-sm:sr-only'">Carte <span class="font-bold">{{ game.map }}</span>, {{ alive }} vivant{{ alive > 1 ? 's' : '' }}</h1>
           </div>
-          <p v-if="running && me?.alive" class="line-clamp-2 h-[2.8rem] text-sm sm:h-[1.4rem] sm:truncate" data-test="move-hint">
-            <span v-if="movesLeft === 0" class="text-accent">Plus de déplacement avant {{ night ? "l'aube" : 'la nuit' }}. Choisis un joueur pour agir.</span>
-            <span v-else-if="cooldownLeft > 0" class="text-accent tabular-nums">Déplacement possible dans {{ Math.ceil(cooldownLeft / 1000) }} s<template v-if="movesLeft !== null">, encore {{ movesLeft }} cette {{ night ? 'nuit' : 'journée' }}</template></span>
-            <span v-else class="text-ink-soft"><template v-if="movesLeft !== null">Encore {{ movesLeft }} déplacement{{ movesLeft > 1 ? 's' : '' }} cette {{ night ? 'nuit' : 'journée' }}. </template>Choisis un lieu en pointillés, ou un joueur pour agir.</span>
-          </p>
+          <div v-if="running && me?.alive" class="gap-3 space-y-2 sm:flex sm:h-9 sm:items-center sm:justify-between sm:space-y-0">
+            <p class="line-clamp-2 h-[2.8rem] min-w-0 text-sm sm:block sm:h-[1.4rem] sm:truncate" data-test="move-hint">
+              <span v-if="movesLeft === 0" class="text-accent">Plus de déplacement avant {{ night ? "l'aube" : 'la nuit' }}. Choisis un joueur pour agir.</span>
+              <span v-else-if="cooldownLeft > 0" class="text-accent tabular-nums">Déplacement possible dans {{ Math.ceil(cooldownLeft / 1000) }} s<template v-if="movesLeft !== null">, encore {{ movesLeft }} cette {{ night ? 'nuit' : 'journée' }}</template></span>
+              <span v-else class="text-ink-soft"><template v-if="movesLeft !== null">Encore {{ movesLeft }} déplacement{{ movesLeft > 1 ? 's' : '' }} cette {{ night ? 'nuit' : 'journée' }}. </template>Choisis un lieu en pointillés, ou un joueur pour agir.</span>
+            </p>
+            <PhaseSkip v-if="game.phaseSkip" :phase="game.phase" :skip="game.phaseSkip" :busy="busy" class="shrink-0" @vote="skipPhase" />
+          </div>
         </div>
         <MapBoard
           v-if="map"
