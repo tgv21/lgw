@@ -36,6 +36,7 @@ import com.lgw.core.protocol.PlayerMarkedMessage;
 import com.lgw.core.protocol.PlacesEnlargedMessage;
 import com.lgw.core.protocol.PlayerProtectedMessage;
 import com.lgw.core.protocol.PlayerTeleportedMessage;
+import com.lgw.core.protocol.PlayersCountedMessage;
 import com.lgw.core.protocol.PlayerRevivedMessage;
 import com.lgw.core.protocol.RoleAnnouncedMessage;
 import com.lgw.core.protocol.RoleSeenMessage;
@@ -112,6 +113,8 @@ public final class BackendNotifier implements GameListener {
                         new IdiotRevealedMessage(gameId.value(), revealed.player().value());
                 case GameUpdate.LonersSpotted spotted ->
                         new LonersSpottedMessage(gameId.value(), spotted.player().value(), spotted.places());
+                case GameUpdate.PlayersCounted counted ->
+                        new PlayersCountedMessage(gameId.value(), counted.player().value(), counted.counts());
                 case GameUpdate.CorpseAppeared corpse ->
                         new CorpseAppearedMessage(gameId.value(), corpse.player().value(), corpse.place());
                 case GameUpdate.CorpseRemoved corpse ->

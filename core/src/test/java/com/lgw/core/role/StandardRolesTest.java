@@ -165,6 +165,14 @@ class StandardRolesTest {
     }
 
     @Test
+    void theLittleGirlIsAVillagerWhoCountsPlayers() {
+        assertEquals("little_girl", StandardRoles.LITTLE_GIRL.name());
+        assertEquals(Team.VILLAGER, StandardRoles.LITTLE_GIRL.baseTeam());
+        assertEquals(List.of(AbilityGrant.unlimited(Ability.COUNT_PLAYERS), AbilityGrant.unlimited(Ability.VOTE)),
+                StandardRoles.LITTLE_GIRL.abilities());
+    }
+
+    @Test
     void theWerewolvesAreTheWerewolfTeamAndTheWhiteWerewolf() {
         assertEquals(Set.of(StandardRoles.WEREWOLF, StandardRoles.WARWICK, StandardRoles.INFECT_FATHER,
                         StandardRoles.TRICKSTER_WEREWOLF, StandardRoles.WHITE_WEREWOLF),
@@ -203,7 +211,7 @@ class StandardRolesTest {
                 StandardRoles.CHATTY_SEER, StandardRoles.BODYGUARD, StandardRoles.WARWICK, StandardRoles.ASSASSIN,
                 StandardRoles.WITCH, StandardRoles.BEAR_TAMER, StandardRoles.HUNTER, StandardRoles.CUPID,
                 StandardRoles.KIRA, StandardRoles.INFECT_FATHER, StandardRoles.TRICKSTER_WEREWOLF,
-                StandardRoles.WHITE_WEREWOLF), StandardRoles.ALL);
+                StandardRoles.WHITE_WEREWOLF, StandardRoles.LITTLE_GIRL), StandardRoles.ALL);
     }
 
     @ParameterizedTest

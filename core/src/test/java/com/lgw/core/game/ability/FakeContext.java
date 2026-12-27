@@ -86,6 +86,14 @@ final class FakeContext implements AbilityContext {
     }
 
     @Override
+    public Map<String, Integer> occupancies() {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        places.forEach(place -> counts.put(place, (int) players.keySet().stream()
+                .filter(id -> place.equals(positionOf(id).orElse(null))).count()));
+        return counts;
+    }
+
+    @Override
     public void castVote(PlayerId voter, PlayerId target) {
         votes.put(voter, target);
     }

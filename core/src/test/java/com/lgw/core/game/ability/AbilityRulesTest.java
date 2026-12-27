@@ -52,7 +52,8 @@ class AbilityRulesTest {
     @Test
     void eachActiveAbilityHasItsPhaseAndTargetRules() {
         Map<Ability, Phase> phases = Map.of(Ability.MARK, Phase.NIGHT, Ability.VOTE, Phase.DAY, Ability.SEE, Phase.DAY,
-                Ability.PROTECT, Phase.DAY, Ability.SPOT_LONERS, Phase.NIGHT);
+                Ability.PROTECT, Phase.DAY, Ability.SPOT_LONERS, Phase.NIGHT,
+                Ability.COUNT_PLAYERS, Phase.NIGHT);
         phases.forEach((ability, phase) ->
                 assertEquals(phase, ((PhaseAbility) AbilityRules.of(ability)).phase(), ability.name()));
         Set<Ability> targeted = Set.of(Ability.MARK, Ability.VOTE, Ability.SEE, Ability.PROTECT);

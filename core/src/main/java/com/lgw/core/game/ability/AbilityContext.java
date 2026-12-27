@@ -9,6 +9,7 @@ import com.lgw.core.game.event.DeathCause;
 import com.lgw.core.game.event.GameUpdate;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -47,6 +48,11 @@ public interface AbilityContext {
      * @return the places where exactly {@code occupancy} living players stand, in map order
      */
     List<String> placesWithOccupancy(int occupancy);
+
+    /**
+     * @return the number of living players on every place (0 included), in map order
+     */
+    Map<String, Integer> occupancies();
 
     /**
      * Records a secret ballot of the current day, replacing the previous one of the voter.

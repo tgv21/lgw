@@ -777,6 +777,13 @@ public final class Game {
         }
 
         @Override
+        public Map<String, Integer> occupancies() {
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            mapState.graph().nodes().forEach(node -> counts.put(node.name(), mapState.occupancy(node.name())));
+            return counts;
+        }
+
+        @Override
         public void castVote(PlayerId voter, PlayerId target) {
             dayVote.cast(voter, target);
         }

@@ -44,7 +44,8 @@ com.lgw.core
 │   ├── Role             # name + base team + default speed + packages + own abilities (AbilityGrant: ability + usage limit)
 │   ├── UsageLimit       # how often an ability may be used (polymorphic, see below)
 │   ├── StandardRoles    # villager, werewolf, idiot, seer, chatty_seer, bodyguard, warwick, assassin, witch,
-│   │                    #   bear_tamer, hunter, cupid, kira, infect_father, trickster_werewolf, white_werewolf
+│   │                    #   bear_tamer, hunter, cupid, kira, infect_father, trickster_werewolf, white_werewolf,
+│   │                    #   little_girl
 │   └── RoleCatalog      # every known role, by name
 ├── map/                 # map sets: pure data + rules, no threads, no I/O
 │   ├── MapGraph         # undirected, unweighted, connected graph of places (MapNode + capacity)
@@ -162,6 +163,7 @@ reads the map files).
 | `assassin`    | `SOLO`     | 3     | `ASSASSINATE` (1 per phase, not two days in a row), `VOTE`                |
 | `bear_tamer`  | `VILLAGER` | 2     | `VOTE`, `GROWL` (passive)                                                 |
 | `hunter`      | `VILLAGER` | 2     | `SHOOT` (1 per game, once dead), `VOTE`, `SENSE_MARKS` (passive)          |
+| `little_girl` | `VILLAGER` | 2     | `COUNT_PLAYERS`, `VOTE`                                                   |
 | `cupid`       | `SOLO`     | 2     | `PAIR` (1 per game, first night), `VOTE`                                  |
 | `kira`        | `SOLO`     | 3     | `GUESS` (1 per phase), `VOTE`                                             |
 | `infect_father` | `WEREWOLF` | 2   | `WEREWOLF` package, `INFECT` (1 per game), `VOTE`                         |
@@ -229,6 +231,7 @@ AbilityRule (sealed)
 │   ├── ShootAbility         usableWhenDead: any phase, only once dead, until the end of the phase after the death
 │   └── PhaseAbility         usable during one phase only (+ optional extra condition)
 │       ├── SpotLonersAbility        NIGHT, no target
+│       ├── CountPlayersAbility      NIGHT, no target
 │       ├── PairAbility              NIGHT of day 1, two different living players in no couple
 │       ├── GuessAbility             NIGHT, a living player + a role name; right → dies at dawn
 │       ├── InfectAbility            NIGHT, no target; the victim of the werewolves is infected
@@ -344,6 +347,9 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
   - `SPOT_LONERS` (Warwick): only during the `NIGHT`, unlimited, no target (a given one is
     ignored). The answer is `LONERS_SPOTTED` (**for Warwick only**): the places where exactly one
     living player stands at that moment (Warwick included, if alone), in map order.
+  - `COUNT_PLAYERS` (little girl): only during the `NIGHT`, unlimited, no target (a given one is
+    ignored). The answer is `PLAYERS_COUNTED` (**for the little girl only**): how many living players
+    stand on every place at that moment (0 included, herself included), but not who.
   - `ASSASSINATE` (assassin): only during the `NIGHT`, once per night and **never two nights in a
     row** (`everyOtherPhase`); needs a living target, not the assassin, on the **same place**. The
     target dies at once: `PLAYER_KILLED` with `cause` `ASSASSIN` and the assassin as `killerId`, and
@@ -487,9 +493,9 @@ are dropped).
 
 Role names: `villager`, `werewolf`, `idiot`, `seer`, `chatty_seer`, `bodyguard`, `warwick`,
 `assassin`, `witch`, `bear_tamer`, `hunter`, `cupid`, `kira`, `infect_father`, `trickster_werewolf`,
-`white_werewolf`.
+`white_werewolf`, `little_girl`.
 Team names: `VILLAGER`, `WEREWOLF`, `SOLO`, `COUPLE`. Ability names: `MARK`, `VOTE`, `SEE`, `PROTECT`,
-`ASSASSINATE`, `RESURRECT`, `SPOT_LONERS`, `SHOOT`, `PAIR`, `GUESS`, `INFECT`, `TELEPORT`, `DEVOUR`
+`ASSASSINATE`, `RESURRECT`, `SPOT_LONERS`, `COUNT_PLAYERS`, `SHOOT`, `PAIR`, `GUESS`, `INFECT`, `TELEPORT`, `DEVOUR`
 (`NIGHT_SPEED`, `GOSSIP`, `VILLAGE_IDIOT`, `SENSE_MARKS` and `GROWL` are passive: they cannot be used).
 
 ### Core → backend
@@ -524,6 +530,7 @@ Team names: `VILLAGER`, `WEREWOLF`, `SOLO`, `COUPLE`. Ability names: `MARK`, `VO
 | `PLAYER_PROTECTED` | `gameId`, `playerId` (the bodyguard), `target`    | `PROTECT` accepted — for the bodyguard only |
 | `IDIOT_REVEALED` | `gameId`, `playerId`                                | village idiot voted out, after `VOTE_RESULT` — for the whole village |
 | `LONERS_SPOTTED` | `gameId`, `playerId`, `places` (string[], map order) | `SPOT_LONERS` accepted — for that player only |
+| `PLAYERS_COUNTED` | `gameId`, `playerId`, `counts` (place → number of living players, every place, map order) | `COUNT_PLAYERS` accepted — for that player only |
 | `VOTE_CAST`      | `gameId`, `playerId` (the voter; no target)         | vote accepted                          |
 | `VOTE_RESULT`    | `gameId`, `day`, `votes` (player id → count, only players with votes), `eliminatedId` (`null` on a tie nobody broke / no vote) | end of each day from day 2, before `PHASE_CHANGED` |
 | `MAYOR_ELECTED`  | `gameId`, `votes` (player id → count), `playerId` (`null` without votes) | end of day 1, before `PHASE_CHANGED` — for every player |

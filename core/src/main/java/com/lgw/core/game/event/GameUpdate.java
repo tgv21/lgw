@@ -285,6 +285,21 @@ public sealed interface GameUpdate {
     }
 
     /**
+     * How many living players stand on each place, at the time of the request. Private to the player who
+     * used {@code COUNT_PLAYERS}.
+     *
+     * @param player the player who asked
+     * @param counts number of living players on every place (0 included), in map order
+     */
+    record PlayersCounted(PlayerId player, Map<String, Integer> counts) implements GameUpdate {
+
+        public PlayersCounted {
+            Objects.requireNonNull(player, "player");
+            counts = Collections.unmodifiableMap(new LinkedHashMap<>(counts));
+        }
+    }
+
+    /**
      * End of the vote of a day.
      *
      * @param day        number of the day that ends

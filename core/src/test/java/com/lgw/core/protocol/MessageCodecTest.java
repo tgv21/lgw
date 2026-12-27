@@ -339,6 +339,18 @@ class MessageCodecTest {
     }
 
     @Test
+    void encodesPlayersCounted() throws Exception {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put("mill", 2);
+        counts.put("farm", 0);
+        JsonNode json = encode(new PlayersCountedMessage("g1", "p1", counts));
+
+        assertEquals("PLAYERS_COUNTED", json.get("type").asText());
+        assertEquals("p1", json.get("playerId").asText());
+        assertEquals("{\"mill\":2,\"farm\":0}", json.get("counts").toString());
+    }
+
+    @Test
     void encodesMarks() throws Exception {
         Map<String, List<String>> marks = new LinkedHashMap<>();
         marks.put("p3", List.of("p1", "p2"));

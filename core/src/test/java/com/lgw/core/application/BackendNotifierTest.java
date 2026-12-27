@@ -41,6 +41,7 @@ import com.lgw.core.protocol.OutgoingMessage;
 import com.lgw.core.protocol.MarksMessage;
 import com.lgw.core.protocol.PhaseChangedMessage;
 import com.lgw.core.protocol.PlayerKilledMessage;
+import com.lgw.core.protocol.PlayersCountedMessage;
 import com.lgw.core.protocol.PlayerMarkedMessage;
 import com.lgw.core.protocol.PlayerMovedMessage;
 import com.lgw.core.protocol.VoteCastMessage;
@@ -139,6 +140,14 @@ class BackendNotifierTest {
         notifier.onGameUpdated(GAME_ID, List.of(new GameUpdate.IdiotRevealed(PlayerId.of("p3"))));
 
         assertEquals(List.of(new IdiotRevealedMessage("g1", "p3")), sent);
+    }
+
+    @Test
+    void reportsTheCountedPlayers() {
+        notifier.onEventAccepted(GAME_ID, new UseAbilityEvent(PlayerId.of("p1"), Ability.COUNT_PLAYERS, null),
+                List.of(new GameUpdate.PlayersCounted(PlayerId.of("p1"), Map.of("farm", 2, "mill", 0))));
+
+        assertEquals(List.of(new PlayersCountedMessage("g1", "p1", Map.of("farm", 2, "mill", 0))), sent);
     }
 
     @Test
