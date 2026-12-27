@@ -38,8 +38,8 @@ class GamePhaseTest {
 
     @Test
     void alternatesDayAndNight() {
-        assertEquals(List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1)), game.advancePhase(),
-                "no vote on the first day");
+        assertEquals(List.of(new GameUpdate.MayorElected(Map.of(), null),
+                new GameUpdate.PhaseChanged(Phase.NIGHT, 1)), game.advancePhase(), "nobody dies on the first day");
         assertEquals(Phase.NIGHT, game.phase());
         assertEquals(1, game.day(), "the night belongs to the day before it");
 

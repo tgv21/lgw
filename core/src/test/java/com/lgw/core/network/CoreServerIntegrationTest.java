@@ -138,7 +138,7 @@ class CoreServerIntegrationTest {
         assertEquals("MARK can only be used during the night", rejected.get("reason").asText());
 
         scheduler.fire();
-        JsonNode night = backend.receive("PHASE_CHANGED");
+        JsonNode night = backend.receiveFirstNight();
         assertEquals("g1", night.get("gameId").asText());
         assertEquals("NIGHT", night.get("phase").asText());
         assertEquals(1, night.get("day").asInt());
@@ -205,9 +205,12 @@ class CoreServerIntegrationTest {
         assertEquals("VILLAGER", created.get("teams").get(idiot).asText());
         scheduler.awaitScheduled(1);
 
-        backend.useAbility("g1", villagers.getFirst(), "VOTE", werewolf);
-        assertEquals("there is no VOTE on the first day", backend.receive("EVENT_REJECTED").get("reason").asText());
+        backend.useAbility("g1", werewolf, "VOTE", idiot);
+        backend.receive("VOTE_CAST");
         scheduler.fire();
+        JsonNode elected = backend.receive("MAYOR_ELECTED");
+        assertEquals(idiot, elected.get("playerId").asText());
+        assertEquals(1, elected.get("votes").get(idiot).asInt());
         assertEquals("NIGHT", backend.receive("PHASE_CHANGED").get("phase").asText(), "no VOTE_RESULT on day 1");
         scheduler.fire();
         assertEquals(2, backend.receive("PHASE_CHANGED").get("day").asInt());
@@ -293,7 +296,7 @@ class CoreServerIntegrationTest {
         assertEquals(bodyguard, protection.get("playerId").asText());
         assertEquals(villager, protection.get("target").asText());
         scheduler.fire();
-        assertEquals("NIGHT", backend.receive("PHASE_CHANGED").get("phase").asText());
+        assertEquals("NIGHT", backend.receiveFirstNight().get("phase").asText());
         backend.useAbility("g1", werewolf, "MARK", villager);
         backend.receive("PLAYER_MARKED");
 
@@ -317,7 +320,7 @@ class CoreServerIntegrationTest {
         String villager = playersWithRole(created, "villager").getFirst();
         scheduler.awaitScheduled(1);
         scheduler.fire();
-        backend.receive("PHASE_CHANGED");
+        backend.receiveFirstNight();
 
         backend.useAbility("g1", trickster, "TELEPORT", villager);
 
@@ -347,7 +350,7 @@ class CoreServerIntegrationTest {
         List<String> villagers = playersWithRole(created, "villager");
         scheduler.awaitScheduled(1);
         scheduler.fire();
-        backend.receive("PHASE_CHANGED");
+        backend.receiveFirstNight();
         scheduler.fire();
         backend.receive("PHASE_CHANGED");
 
@@ -380,7 +383,7 @@ class CoreServerIntegrationTest {
         assertEquals("SPOT_LONERS can only be used during the night",
                 backend.receive("EVENT_REJECTED").get("reason").asText());
         scheduler.fire();
-        backend.receive("PHASE_CHANGED");
+        backend.receiveFirstNight();
 
         // The 3 spawn points of the hamlet are distinct: everyone is alone, listed in map order.
         backend.useAbility("g1", warwick, "SPOT_LONERS", null);
@@ -425,7 +428,7 @@ class CoreServerIntegrationTest {
         assertEquals("ASSASSINATE can only be used during the night",
                 backend.receive("EVENT_REJECTED").get("reason").asText());
         scheduler.fire();
-        backend.receive("PHASE_CHANGED");
+        backend.receiveFirstNight();
 
         backend.useAbility("g1", assassin, "ASSASSINATE", villager);
         JsonNode killed = backend.receive("PLAYER_KILLED");
@@ -459,7 +462,7 @@ class CoreServerIntegrationTest {
         gatherAtTheWell(backend, created);
 
         scheduler.fire();
-        backend.receive("PHASE_CHANGED");
+        backend.receiveFirstNight();
         backend.useAbility("g1", werewolf, "MARK", victim);
         backend.receive("PLAYER_MARKED");
         scheduler.fire();
@@ -717,7 +720,7 @@ class CoreServerIntegrationTest {
         String start = created.get("positions").get(werewolf).asText();
         scheduler.awaitScheduled(1);
         scheduler.fire();
-        assertEquals("NIGHT", backend.receive("PHASE_CHANGED").get("phase").asText());
+        assertEquals("NIGHT", backend.receiveFirstNight().get("phase").asText());
 
         // On the hamlet, the well is next to every spawn point: go back and forth.
         List<String> path = List.of("well", start, "well", start);
@@ -981,7 +984,7 @@ class CoreServerIntegrationTest {
         String werewolf = playersWithRole(created, "werewolf").getFirst();
         scheduler.awaitScheduled(1);
         scheduler.fire();
-        assertEquals("NIGHT", backend.receive("PHASE_CHANGED").get("phase").asText());
+        assertEquals("NIGHT", backend.receiveFirstNight().get("phase").asText());
 
         backend.useAbility("g1", cupid, "PAIR", villagers.get(0), villagers.get(1), null);
         JsonNode formed = backend.receive("COUPLE_FORMED");
@@ -1049,7 +1052,7 @@ class CoreServerIntegrationTest {
         assertEquals(3, created.get("speeds").get(kira).asInt());
         scheduler.awaitScheduled(1);
         scheduler.fire();
-        backend.receive("PHASE_CHANGED");
+        backend.receiveFirstNight();
 
         backend.useAbility("g1", kira, "GUESS", seer, null, null);
         assertEquals("GUESS needs a role", backend.receive("EVENT_REJECTED").get("reason").asText());

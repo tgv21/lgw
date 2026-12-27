@@ -85,7 +85,8 @@ class GameCorpseTest {
         assertEquals(List.of(new GameUpdate.PlayerKilled(V1, null, DeathCause.ADMIN),
                 new GameUpdate.CorpseAppeared(V1, "a")), game.apply(new KillPlayerEvent(V1)).updates());
 
-        assertEquals(List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1)), game.advancePhase(), "still there at night");
+        assertEquals(List.of(new GameUpdate.MayorElected(Map.of(), null),
+                new GameUpdate.PhaseChanged(Phase.NIGHT, 1)), game.advancePhase(), "still there at night");
         assertEquals(1, game.corpses().size());
 
         List<GameUpdate> nextDay = game.advancePhase();

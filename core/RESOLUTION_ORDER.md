@@ -24,7 +24,8 @@ pipeline, the game calls a **hook** on the passive abilities of each player (`Pa
 Players are always visited in **configuration order** (the order of the players in `CREATE_GAME`),
 and the abilities of a player in role order, then the abilities gained during the game.
 
-Events sent by the backend (`MOVE_PLAYER`, `USE_ABILITY`, `KILL_PLAYER`, `SEND_COUPLE_MESSAGE`, `SKIP_PHASE`) are
+Events sent by the backend (`MOVE_PLAYER`, `USE_ABILITY`, `KILL_PLAYER`, `SEND_COUPLE_MESSAGE`, `SKIP_PHASE`,
+`BREAK_TIE`, `NAME_SUCCESSOR`, `REMOVE_CORPSE`) are
 not part of this order: the game thread applies them one by one, in arrival order, between two phase
 changes. Most night actions only **record** something (marks, protections, infection, deaths
 scheduled for dawn) that is resolved at the end of the night, below.
@@ -34,11 +35,17 @@ made it unanimous, in the order below.
 
 ## End of a day
 
-Day 1 has no vote: its end goes straight to [Start of the next phase](#start-of-the-next-phase).
+Day 1 elects the mayor: `MAYOR_ELECTED` (always sent; the most voted player, drawn at random on a tie,
+nobody without votes), then [Start of the next phase](#start-of-the-next-phase).
+
+From day 2, if the vote is tied and the mayor is alive, the day does not end yet: `TIE_BREAK_STARTED`.
+The steps below follow once the mayor chose (`BREAK_TIE`), or without elimination when the time is up,
+or when the mayor or every tied player is dead.
 
 1. **Vote count**: only the ballots of living voters against living players count. `VOTE_RESULT`
    (always sent, even without votes).
-2. **Elimination** of the only most voted player, if any (nobody on a tie):
+2. **Elimination** of the only most voted player, if any, or of the tied one the mayor chose (otherwise
+   nobody on a tie):
    1. the `onVotedOut` hooks of that player, in order: the first one that saves them replaces the
       death (`IDIOT_REVEALED` for the village idiot);
    2. otherwise the player dies with cause `VOTE`: see [A death](#a-death) (no corpse).
@@ -100,6 +107,10 @@ a death resolves in this order:
       `DEATH_ABILITY_AVAILABLE` included), before step 2 below;
    2. every member of the couple (lovers first, then the cupid), dead or alive, gets back the team
       they are supposed to have: `COUPLE_LEFT` for each.
+
+A dead **mayor** may name a successor once no corpse of theirs is left: `SUCCESSION_OPENED` comes after the
+death when it leaves no corpse, otherwise after the `CORPSE_REMOVED` of their corpse.
+Without a choice in 30 s, `MAYOR_NAMED` comes on its own, between two events: a phase change does not wait for it.
 
 The end of the game is checked after the whole death (and, at a phase change, after all the deaths of
 the step), never in the middle of a couple's deaths.

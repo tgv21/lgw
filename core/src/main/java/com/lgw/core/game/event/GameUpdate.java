@@ -5,6 +5,7 @@ import com.lgw.core.domain.PlayerId;
 import com.lgw.core.domain.Team;
 import com.lgw.core.role.Ability;
 
+import java.time.Duration;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,6 +67,64 @@ public sealed interface GameUpdate {
 
         public PhaseSkipVoted {
             Objects.requireNonNull(player, "player");
+        }
+    }
+
+    /**
+     * End of the election of the mayor, when day 1 ends. Public.
+     *
+     * @param votes number of votes for each player who got at least one
+     * @param mayor the elected player, {@code null} if nobody voted
+     */
+    record MayorElected(Map<PlayerId, Integer> votes, PlayerId mayor) implements GameUpdate {
+
+        public MayorElected {
+            votes = Collections.unmodifiableMap(new LinkedHashMap<>(votes));
+        }
+    }
+
+    /**
+     * The vote of the day is tied: the day goes on, for a short time, until the mayor chooses who is eliminated. Public.
+     *
+     * @param mayor    who chooses
+     * @param tied     the most voted players
+     * @param duration time left to choose; nobody is eliminated without a choice
+     */
+    record TieBreakStarted(PlayerId mayor, List<PlayerId> tied, Duration duration) implements GameUpdate {
+
+        public TieBreakStarted {
+            Objects.requireNonNull(mayor, "mayor");
+            Objects.requireNonNull(duration, "duration");
+            tied = List.copyOf(tied);
+        }
+    }
+
+    /**
+     * The mayor is dead and their corpse is gone: they may name their successor. Private to them.
+     *
+     * @param mayor    the dead mayor
+     * @param duration time left to choose; the successor is then drawn at random
+     */
+    record SuccessionOpened(PlayerId mayor, Duration duration) implements GameUpdate {
+
+        public SuccessionOpened {
+            Objects.requireNonNull(mayor, "mayor");
+            Objects.requireNonNull(duration, "duration");
+        }
+    }
+
+    /**
+     * The dead mayor has a successor. Public.
+     *
+     * @param previous the dead mayor
+     * @param mayor    the new mayor
+     * @param random   whether they were drawn at random, for want of a choice in time
+     */
+    record MayorNamed(PlayerId previous, PlayerId mayor, boolean random) implements GameUpdate {
+
+        public MayorNamed {
+            Objects.requireNonNull(previous, "previous");
+            Objects.requireNonNull(mayor, "mayor");
         }
     }
 
@@ -230,7 +289,8 @@ public sealed interface GameUpdate {
      *
      * @param day        number of the day that ends
      * @param votes      number of votes against each player who got at least one
-     * @param eliminated the only most voted player, {@code null} if nobody voted or on a tie
+     * @param eliminated the most voted player, or the one the mayor chose on a tie; {@code null} if nobody voted, or on
+     *                   a tie the mayor did not break
      */
     record VoteResult(int day, Map<PlayerId, Integer> votes, PlayerId eliminated) implements GameUpdate {
 

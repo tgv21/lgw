@@ -28,7 +28,7 @@ public final class GameSession implements Runnable {
 
     private static final System.Logger LOG = System.getLogger(GameSession.class.getName());
 
-    private sealed interface Task permits Process, Stop, PhaseTick, ReportMarks {
+    private sealed interface Task permits Process, Stop, PhaseTick, SuccessionTimeout, ReportMarks {
     }
 
     private record ReportMarks() implements Task {
@@ -36,6 +36,10 @@ public final class GameSession implements Runnable {
 
     /** @param timer the timer it comes from: a tick of a timer replaced since is ignored */
     private record PhaseTick(int timer) implements Task {
+    }
+
+    /** @param timer the timer it comes from, as for {@link PhaseTick} */
+    private record SuccessionTimeout(int timer) implements Task {
     }
 
     private record Process(GameEvent event) implements Task {
@@ -54,6 +58,9 @@ public final class GameSession implements Runnable {
     /** The running phase timer and its number; confined to the game thread. */
     private PhaseScheduler.Cancellable phaseTicks;
     private int phaseTimer;
+    /** The time left to the dead mayor to name their successor, {@code null} most of the time; same confinement. */
+    private PhaseScheduler.Cancellable successionTimeout;
+    private int successionTimer;
     private volatile Thread thread;
     private volatile boolean ended;
 
@@ -171,6 +178,7 @@ public final class GameSession implements Runnable {
             Thread.currentThread().interrupt();
         } finally {
             stopPhaseTimer();
+            stopSuccessionTimer();
             onTermination.accept(this);
         }
     }
@@ -179,7 +187,7 @@ public final class GameSession implements Runnable {
     private void startPhaseTimer() {
         stopPhaseTimer();
         int timer = ++phaseTimer;
-        phaseTicks = phaseScheduler.schedule(() -> enqueuePhaseTick(timer), game.phaseDuration());
+        phaseTicks = phaseScheduler.schedule(() -> enqueue(new PhaseTick(timer)), game.currentPhaseDuration());
     }
 
     private void stopPhaseTimer() {
@@ -189,11 +197,29 @@ public final class GameSession implements Runnable {
         }
     }
 
+    /** Starts the timer when a succession opens, stops it once there is a successor. It does not depend on the phases. */
+    private void updateSuccessionTimer() {
+        if (!game.isSuccessionOpen()) {
+            stopSuccessionTimer();
+        } else if (successionTimeout == null) {
+            int timer = ++successionTimer;
+            successionTimeout = phaseScheduler.schedule(() -> enqueue(new SuccessionTimeout(timer)),
+                    Game.SUCCESSION_DURATION);
+        }
+    }
+
+    private void stopSuccessionTimer() {
+        if (successionTimeout != null) {
+            successionTimeout.cancel();
+            successionTimeout = null;
+        }
+    }
+
     /** Called by the scheduler thread: the switch itself happens on the game thread. */
-    private void enqueuePhaseTick(int timer) {
+    private void enqueue(Task tick) {
         synchronized (submissionLock) {
             if (acceptingEvents) {
-                tasks.add(new PhaseTick(timer));
+                tasks.add(tick);
             }
         }
     }
@@ -205,6 +231,11 @@ public final class GameSession implements Runnable {
                 case PhaseTick(int timer) -> {
                     if (timer == phaseTimer) {
                         advancePhase();
+                    }
+                }
+                case SuccessionTimeout(int timer) -> {
+                    if (timer == successionTimer) {
+                        drawSuccessor();
                     }
                 }
                 case ReportMarks ignored -> reportMarks();
@@ -220,7 +251,21 @@ public final class GameSession implements Runnable {
     }
 
     private void advancePhase() {
+        boolean tieBreak = game.isTieBreak();
         List<GameUpdate> updates = game.advancePhase();
+        if (game.isTieBreak() != tieBreak) {
+            // The mayor has less time than a phase to break a tie; the night then lasts its full duration.
+            startPhaseTimer();
+        }
+        updateSuccessionTimer();
+        if (!updates.isEmpty()) {
+            notifySafely(() -> listener.onGameUpdated(game.id(), updates));
+        }
+    }
+
+    private void drawSuccessor() {
+        List<GameUpdate> updates = game.drawSuccessor();
+        updateSuccessionTimer();
         if (!updates.isEmpty()) {
             notifySafely(() -> listener.onGameUpdated(game.id(), updates));
         }
@@ -228,11 +273,13 @@ public final class GameSession implements Runnable {
 
     private void process(GameEvent event) {
         GameTime before = game.time();
+        boolean tieBreak = game.isTieBreak();
         EventOutcome outcome = game.apply(event);
-        if (!game.time().equals(before)) {
-            // Every living player wanted to skip the phase.
+        if (!game.time().equals(before) || game.isTieBreak() != tieBreak) {
+            // Every living player wanted to skip the phase, or the mayor broke a tie.
             startPhaseTimer();
         }
+        updateSuccessionTimer();
         if (outcome.accepted()) {
             notifySafely(() -> listener.onEventAccepted(game.id(), event, outcome.updates()));
         } else {
@@ -255,6 +302,8 @@ public final class GameSession implements Runnable {
                         notifySafely(() -> listener.onEventRejected(game.id(), event, "game is over"));
                 case ReportMarks ignored -> reportMarks();
                 case PhaseTick ignored -> {
+                }
+                case SuccessionTimeout ignored -> {
                 }
                 case Stop ignored -> {
                 }

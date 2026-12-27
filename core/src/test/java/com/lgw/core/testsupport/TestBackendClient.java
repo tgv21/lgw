@@ -152,6 +152,16 @@ public final class TestBackendClient implements Closeable {
     }
 
     /**
+     * Receives the end of day 1, when nobody voted for a mayor.
+     *
+     * @return the {@code PHASE_CHANGED} to the first night
+     */
+    public JsonNode receiveFirstNight() throws IOException {
+        receive("MAYOR_ELECTED");
+        return receive("PHASE_CHANGED");
+    }
+
+    /**
      * @return whether the core closed the connection (end of stream) within the read timeout
      */
     public boolean isClosedByPeer() throws IOException {

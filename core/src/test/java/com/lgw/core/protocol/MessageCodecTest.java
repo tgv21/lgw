@@ -507,6 +507,26 @@ class MessageCodecTest {
     }
 
     @Test
+    void readsAndWritesTheMessagesOfTheMayor() throws Exception {
+        assertEquals(new BreakTieMessage("g1", "p1", "p2"),
+                codec.decode("{\"type\":\"BREAK_TIE\",\"gameId\":\"g1\",\"playerId\":\"p1\",\"target\":\"p2\"}"));
+        assertEquals(new NameSuccessorMessage("g1", "p1", "p2"),
+                codec.decode("{\"type\":\"NAME_SUCCESSOR\",\"gameId\":\"g1\",\"playerId\":\"p1\",\"target\":\"p2\"}"));
+        assertEquals(new RemoveCorpseMessage("g1", "p1"),
+                codec.decode("{\"type\":\"REMOVE_CORPSE\",\"gameId\":\"g1\",\"playerId\":\"p1\"}"));
+        JsonNode tie = encode(new TieBreakStartedMessage("g1", "p1", List.of("p2", "p3"), 30));
+        assertEquals("TIE_BREAK_STARTED", tie.get("type").asText());
+        assertEquals("p3", tie.get("tied").get(1).asText());
+        assertEquals(30, tie.get("durationSeconds").asInt());
+        JsonNode succession = encode(new SuccessionOpenedMessage("g1", "p1", 30));
+        assertEquals("SUCCESSION_OPENED", succession.get("type").asText());
+        assertEquals(30, succession.get("durationSeconds").asInt());
+        JsonNode named = encode(new MayorNamedMessage("g1", "p1", "p2", true));
+        assertEquals("p1", named.get("previousId").asText());
+        assertTrue(named.get("random").asBoolean());
+    }
+
+    @Test
     void readsAndWritesTheVotesToSkipThePhase() throws Exception {
         assertEquals(new SkipPhaseMessage("g1", "p1", true),
                 codec.decode("{\"type\":\"SKIP_PHASE\",\"gameId\":\"g1\",\"playerId\":\"p1\",\"skip\":true}"));

@@ -140,9 +140,11 @@ class GameManagerTest {
 
         scheduler.fire();
 
-        assertEquals(new Updated(GameId.of("g1"), List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
+        assertEquals(new Updated(GameId.of("g1"), List.of(new GameUpdate.MayorElected(Map.of(), null),
+                new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
                 listener.await(Updated.class, u -> u.gameId().equals(GameId.of("g1"))));
-        assertEquals(new Updated(GameId.of("g2"), List.of(new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
+        assertEquals(new Updated(GameId.of("g2"), List.of(new GameUpdate.MayorElected(Map.of(), null),
+                new GameUpdate.PhaseChanged(Phase.NIGHT, 1))),
                 listener.await(Updated.class, u -> u.gameId().equals(GameId.of("g2"))));
     }
 

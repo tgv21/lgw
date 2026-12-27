@@ -106,7 +106,9 @@ reads the map files).
    day number grows when `DAY` comes back). The first switch happens one period after the start.
    When a `DAY` ends, its vote is counted first: `VOTE_RESULT`, then the `PLAYER_KILLED` of the
    eliminated player (if any), then `PHASE_CHANGED` to the `NIGHT` (unless the elimination ended
-   the game). **Day 1 has no vote**: it ends with `PHASE_CHANGED` alone. When a `NIGHT` ends, the
+   the game). The vote of **day 1 elects the mayor** instead: `MAYOR_ELECTED`, then
+   `PHASE_CHANGED`. On a tie from day 2, a living mayor first gets up to 30 s to decide
+   (`TIE_BREAK_STARTED`, see Mayor). When a `NIGHT` ends, the
    hunters learn how many werewolves marked them (`MARKS_COUNTED`), then the most marked player dies
    (`PLAYER_KILLED`, `CORPSE_APPEARED`) or is infected (`PLAYER_INFECTED`, `INFECTION_ANNOUNCED`),
    then the victims scheduled for dawn die (Kira, white werewolf, in the order they acted), then
@@ -224,7 +226,7 @@ AbilityRule (sealed)
 │       ├── GuessAbility             NIGHT, a living player + a role name; right → dies at dawn
 │       ├── InfectAbility            NIGHT, no target; the victim of the werewolves is infected
 │       └── TargetedAbility  + target given, known, alive, not the user (unless allowed)
-│           ├── VoteAbility          DAY, from day 2
+│           ├── VoteAbility          DAY (day 1: election of the mayor)
 │           ├── SeeAbility           DAY
 │           ├── ProtectAbility       DAY, self allowed, not the same player two days in a row
 │           ├── MarkAbility          NIGHT, same place, once per target
@@ -290,7 +292,7 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
   right after `PLAYER_KILLED`), except when the village votes them out (`VOTE`) or the assassin kills
   them (`ASSASSIN`) (`DeathCause.leavesCorpse()`). A corpse lies there for **one day**: it disappears
   when the phase of the death comes back the next day (`CORPSE_REMOVED`, right after that
-  `PHASE_CHANGED`). The victim of the werewolves (who dies when night `n` ends) thus lies there
+  `PHASE_CHANGED`), or as soon as the backend sends `REMOVE_CORPSE` (it was reported; same answer). The victim of the werewolves (who dies when night `n` ends) thus lies there
   during day `n + 1`. A corpse takes no room on the place. When a player dies, their ballot, their
   marks and their protection, and those against them, are dropped (so nothing of it counts again if
   they come back to life).
@@ -302,16 +304,27 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
     if the target moves away afterwards). A werewolf may mark **as many players as it likes**, but
     each player only once (`player <id> is already marked by <werewolf>`); another werewolf
     included. The answer is `PLAYER_MARKED`; nobody dies right away.
-  - `VOTE` (every role): only during the `DAY`, **from day 2** (`there is no VOTE on
-    the first day`; `Game.FIRST_VOTE_DAY`); needs a target that exists, is not
+  - `VOTE` (every role): only during the `DAY`: for a mayor on day 1, against a player from
+    day 2 (`Game.FIRST_VOTE_DAY`), and no more once the mayor is breaking a tie; needs a target that exists, is not
     the player themselves and is alive, **wherever** they stand. Voting again the same day
     replaces the previous vote. The answer is `VOTE_CAST`, which names the voter only: votes stay
     secret until the end of the day.
 - **End of the vote**, when the `DAY` ends: only the votes of living voters against living players
   count (a vote of or against a player who died during the day is dropped). `VOTE_RESULT` reveals
   the number of votes against each player who got at least one. The only most voted player is
-  eliminated (`PLAYER_KILLED` with `cause` `VOTE`, `killerId` `null`); nobody is eliminated on a tie
-  or without votes. The ballots are then cleared for the next day.
+  eliminated (`PLAYER_KILLED` with `cause` `VOTE`, `killerId` `null`); nobody is eliminated
+  without votes, or on a tie the mayor does not break. The ballots are then cleared for the next day.
+- **Mayor**: at the end of day 1, the most voted player becomes mayor (`MAYOR_ELECTED`, with the
+  number of votes); drawn at random on a tie, nobody without votes.
+  - **Tie** (from day 2): if the mayor is alive, `TIE_BREAK_STARTED` lists the tied players and the
+    day goes on for 30 s at most (`Game.TIE_BREAK_DURATION`, never longer than a phase), without
+    votes. `BREAK_TIE` by the mayor names one of them (possibly themselves): `VOTE_RESULT`, the
+    elimination and the night follow at once. Without a choice in time, or if the mayor or every
+    tied player dies meanwhile, nobody is eliminated. Without a living mayor, a tie eliminates nobody.
+  - **Succession**: a dead mayor whose corpse is gone (or who left none) gets `SUCCESSION_OPENED` and
+    may name a living player with `NAME_SUCCESSOR` (`MAYOR_NAMED`) within 30 s
+    (`Game.SUCCESSION_DURATION`), whatever the phase; the successor is then drawn at random among the
+    living players. Until then, nobody else is mayor. A mayor brought back to life stays mayor.
   - `SEE` (seer, chatty seer): only during the `DAY` (day 1 included), once per day; needs a
     target that exists, is not the player themselves, is alive and stands **on the same place**. The answer
     is `ROLE_SEEN` (**for the seer only**: target and role). For the chatty seer (`GOSSIP`), it is
@@ -410,7 +423,7 @@ to start, exit code `1`, if one is invalid). Currently: `hamlet` (2–4 players)
 {
   "name": "village",
   "description": "free text",
-  "nodes": [ {"name": "square", "capacity": 6}, {"name": "church", "capacity": 3} ],
+  "nodes": [ {"name": "square", "capacity": 5}, {"name": "church", "capacity": 3} ],
   "edges": [ ["square", "church"] ],
   "spawns": { "2": ["square", "church"] }
 }
@@ -441,6 +454,9 @@ are dropped).
 | `USE_ABILITY` | `gameId`, `playerId`, `ability`, `target` (optional), `secondTarget` (optional, `PAIR`), `role` (optional, `GUESS`) |
 | `SEND_COUPLE_MESSAGE` | `gameId`, `playerId` (a lover), `text`                |
 | `SKIP_PHASE`  | `gameId`, `playerId`, `skip` (boolean: vote, or withdraw the vote) |
+| `BREAK_TIE`   | `gameId`, `playerId` (the mayor), `target` (one of the tied players) |
+| `NAME_SUCCESSOR` | `gameId`, `playerId` (the dead mayor), `target` (a living player) |
+| `REMOVE_CORPSE` | `gameId`, `playerId` (the dead player): their corpse was reported |
 | `KILL_PLAYER` | `gameId`, `target` — admin command                            |
 | `LIST_MAPS`   | —                                                             |
 | `GET_MAP`     | `map`                                                         |
@@ -491,7 +507,7 @@ Team names: `VILLAGER`, `WEREWOLF`, `SOLO`, `COUPLE`. Ability names: `MARK`, `VO
 | `CORPSE_APPEARED` | `gameId`, `playerId`, `place`                      | right after a `PLAYER_KILLED` that leaves a corpse — for the whole village |
 | `PLAYER_TELEPORTED` | `gameId`, `playerId` (the trickster werewolf), `target`, `from`, `to` | `TELEPORT` accepted — for the target, without the trickster |
 | `PLACES_ENLARGED` | `gameId`, `extraCapacity` (seats every place gained since the start) | start of day 3, 5, 7…, right after `PHASE_CHANGED` — for every player |
-| `CORPSE_REMOVED` | `gameId`, `playerId`, `place`                       | one day after the death, right after `PHASE_CHANGED` — for the whole village |
+| `CORPSE_REMOVED` | `gameId`, `playerId`, `place`                       | one day after the death, right after `PHASE_CHANGED`, or `REMOVE_CORPSE` accepted — for the whole village |
 | `PLAYER_REVIVED` | `gameId`, `reviverId` (the witch), `playerId`, `place` | `RESURRECT` accepted — for the whole village |
 | `PLAYER_MARKED`  | `gameId`, `playerId` (the werewolf), `target`       | mark accepted                          |
 | `MARKS`          | `gameId`, `phase`, `day`, `marks` (marked player id → werewolf ids, only marked players) | answer to `GET_MARKS` |
@@ -502,7 +518,11 @@ Team names: `VILLAGER`, `WEREWOLF`, `SOLO`, `COUPLE`. Ability names: `MARK`, `VO
 | `IDIOT_REVEALED` | `gameId`, `playerId`                                | village idiot voted out, after `VOTE_RESULT` — for the whole village |
 | `LONERS_SPOTTED` | `gameId`, `playerId`, `places` (string[], map order) | `SPOT_LONERS` accepted — for that player only |
 | `VOTE_CAST`      | `gameId`, `playerId` (the voter; no target)         | vote accepted                          |
-| `VOTE_RESULT`    | `gameId`, `day`, `votes` (player id → count, only players with votes), `eliminatedId` (`null` on a tie / no vote) | end of each day from day 2, before `PHASE_CHANGED` |
+| `VOTE_RESULT`    | `gameId`, `day`, `votes` (player id → count, only players with votes), `eliminatedId` (`null` on a tie nobody broke / no vote) | end of each day from day 2, before `PHASE_CHANGED` |
+| `MAYOR_ELECTED`  | `gameId`, `votes` (player id → count), `playerId` (`null` without votes) | end of day 1, before `PHASE_CHANGED` — for every player |
+| `TIE_BREAK_STARTED` | `gameId`, `playerId` (the mayor), `tied` (string[]), `durationSeconds` | tied vote with a living mayor — for every player |
+| `SUCCESSION_OPENED` | `gameId`, `playerId` (the dead mayor), `durationSeconds` | the corpse of the mayor is gone — for them only |
+| `MAYOR_NAMED`    | `gameId`, `previousId`, `playerId` (the new mayor), `random` (boolean) | `NAME_SUCCESSOR` accepted, or drawn at `random` when the time is up — for every player |
 | `PHASE_CHANGED`  | `gameId`, `phase` (`DAY`/`NIGHT`), `day`            | every `phaseDurationSeconds`, or at once when every living player voted `SKIP_PHASE` |
 | `PHASE_SKIP_VOTED` | `gameId`, `playerId`, `skip`                      | `SKIP_PHASE` accepted — anonymous: only for the voter |
 | `PLAYER_MOVED`   | `gameId`, `playerId`, `from`, `to`                  | move accepted                          |

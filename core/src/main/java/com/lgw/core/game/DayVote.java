@@ -62,12 +62,4 @@ final class DayVote {
         ballots.remove(player);
         ballots.values().removeIf(player::equals);
     }
-
-    /**
-     * @return the only player with the most votes, empty if nobody got a vote or if several are tied
-     */
-    static Optional<PlayerId> mostVoted(Map<PlayerId, Integer> votes) {
-        List<PlayerId> leaders = Tally.leaders(votes);
-        return leaders.size() == 1 ? Optional.of(leaders.getFirst()) : Optional.empty();
-    }
 }

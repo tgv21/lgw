@@ -52,7 +52,8 @@ class GameSkipPhaseTest {
         skip(V3);
         assertEquals(Phase.DAY, game.phase(), "one vote is missing");
 
-        assertEquals(List.of(new GameUpdate.PhaseSkipVoted(W1, true), new GameUpdate.PhaseChanged(Phase.NIGHT, 1)),
+        assertEquals(List.of(new GameUpdate.PhaseSkipVoted(W1, true),
+                new GameUpdate.MayorElected(Map.of(), null), new GameUpdate.PhaseChanged(Phase.NIGHT, 1)),
                 skip(W1).updates());
         assertEquals(Phase.NIGHT, game.phase());
     }

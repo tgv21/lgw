@@ -4,13 +4,17 @@ import com.lgw.core.config.GameConfiguration;
 import com.lgw.core.config.InvalidConfigurationException;
 import com.lgw.core.domain.GameId;
 import com.lgw.core.domain.PlayerId;
+import com.lgw.core.game.event.BreakTieEvent;
 import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
+import com.lgw.core.game.event.NameSuccessorEvent;
+import com.lgw.core.game.event.RemoveCorpseEvent;
 import com.lgw.core.game.event.SendCoupleMessageEvent;
 import com.lgw.core.game.event.SkipPhaseEvent;
 import com.lgw.core.game.event.UseAbilityEvent;
 import com.lgw.core.map.MapCatalog;
+import com.lgw.core.protocol.BreakTieMessage;
 import com.lgw.core.protocol.CreateGameMessage;
 import com.lgw.core.protocol.EventRejectedMessage;
 import com.lgw.core.protocol.GameRejectedMessage;
@@ -22,8 +26,10 @@ import com.lgw.core.protocol.ListMapsMessage;
 import com.lgw.core.protocol.ListRolesMessage;
 import com.lgw.core.protocol.MapNotFoundMessage;
 import com.lgw.core.protocol.MovePlayerMessage;
+import com.lgw.core.protocol.NameSuccessorMessage;
 import com.lgw.core.protocol.OutgoingMessage;
 import com.lgw.core.protocol.QueryRejectedMessage;
+import com.lgw.core.protocol.RemoveCorpseMessage;
 import com.lgw.core.protocol.SendCoupleMessageMessage;
 import com.lgw.core.protocol.SkipPhaseMessage;
 import com.lgw.core.protocol.UseAbilityMessage;
@@ -90,6 +96,13 @@ public final class CommandHandler {
             case GetMarksMessage get -> getMarks(get);
             case SendCoupleMessageMessage send -> sendCoupleMessage(send);
             case SkipPhaseMessage skip -> skipPhase(skip);
+            case BreakTieMessage choice -> submit(choice.gameId(), EventTypes.BREAK_TIE, () -> new BreakTieEvent(
+                    requirePlayer(choice.playerId(), "player id"), requirePlayer(choice.target(), "target")));
+            case NameSuccessorMessage choice -> submit(choice.gameId(), EventTypes.NAME_SUCCESSOR,
+                    () -> new NameSuccessorEvent(requirePlayer(choice.playerId(), "player id"),
+                            requirePlayer(choice.target(), "target")));
+            case RemoveCorpseMessage removal -> submit(removal.gameId(), EventTypes.REMOVE_CORPSE,
+                    () -> new RemoveCorpseEvent(requirePlayer(removal.playerId(), "player id")));
         };
     }
 
