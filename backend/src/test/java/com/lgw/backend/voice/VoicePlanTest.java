@@ -23,12 +23,14 @@ class VoicePlanTest {
     @Test
     void aPlayerIsInASinglePlace() {
         VoicePlan plan = VoicePlan.of(List.of(lobby("l1", "ana", "bob")), List.of(
-                new VoiceGroups(List.of(Set.of("cat")), Set.of("ana", "dan")),
-                new VoiceGroups(List.of(Set.of("dan", "eve"), Set.of("bob")), Set.of("cat", "fay"))));
+                new VoiceGroups("g2", Map.of("place:mill", Set.of("cat")), Set.of("ana", "dan")),
+                new VoiceGroups("g1", Map.of("place:mill", Set.of("dan", "eve"), "place:well", Set.of("bob")),
+                        Set.of("cat", "fay"))));
 
         assertThat(plan.lobbies()).containsOnly(
                 Map.entry("l1", new VoicePlan.LobbyRoom("ANA", Set.of("ana", "bob"))));
         // Alive in the older game wins over dead in the newer one.
-        assertThat(plan.groups()).containsExactly(Set.of("cat"), Set.of("dan", "eve"), Set.of("fay"));
+        assertThat(plan.groups()).containsOnly(Map.entry("g2/place:mill", Set.of("cat")),
+                Map.entry("g1/place:mill", Set.of("dan", "eve")), Map.entry("g1/dead", Set.of("fay")));
     }
 }

@@ -29,8 +29,9 @@ import org.slf4j.LoggerFactory;
  * everybody is, and moves the differences. Whatever was missed or failed is thus caught up by the next pass.
  *
  * <p>A room only exists while somebody is in it (the hub excepted). The rooms of the games belong to groups, not to
- * places: a group keeps the room where most of it already is, and a room about to be left serves a group that needs one
- * rather than being deleted. Only the players in the hub or in a room made here are moved:
+ * places: the players who stay on a place keep their room and those who move change, but a group going together to an
+ * empty place takes its room along, and a room about to be left serves a group that needs one rather than being
+ * deleted. Only the players in the hub or in a room made here are moved:
  * joining the hub is how a player agrees to it.
  *
  * <p>Everything runs on a single thread, which owns the state.
@@ -39,6 +40,8 @@ class VoiceRooms implements VoiceServer.Listener, AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(VoiceRooms.class);
 
+    /** Zone of a room whose group is gone. */
+    private static final String NO_ZONE = "";
     private static final Duration MOVE_TIMEOUT = Duration.ofSeconds(20);
     private static final Duration RETRY_DELAY = Duration.ofSeconds(10);
     private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(6);
@@ -55,8 +58,8 @@ class VoiceRooms implements VoiceServer.Listener, AutoCloseable {
     private final Map<String, String> locations = new HashMap<>();
     /** Room of each lobby, by lobby id. */
     private final Map<String, String> lobbyRooms = new LinkedHashMap<>();
-    /** Rooms of the groups of players, of all the games. */
-    private final Set<String> groupRooms = new LinkedHashSet<>();
+    /** Rooms of the groups of players, of all the games, with the zone of each one (see {@link VoicePlan#groups}). */
+    private final Map<String, String> groupRooms = new LinkedHashMap<>();
     /** Rooms found at the start, left by a backend that stopped: deleted once empty. */
     private final Set<String> leftovers = new HashSet<>();
 
@@ -118,7 +121,7 @@ class VoiceRooms implements VoiceServer.Listener, AutoCloseable {
         run(() -> {
             if (ready) {
                 ready = false;
-                Set<String> rooms = new HashSet<>(groupRooms);
+                Set<String> rooms = new HashSet<>(groupRooms.keySet());
                 rooms.addAll(lobbyRooms.values());
                 String hub = server.hub();
                 Map<String, String> targets = new HashMap<>();
@@ -149,7 +152,7 @@ class VoiceRooms implements VoiceServer.Listener, AutoCloseable {
         VoicePlan plan = planner.get();
         String hub = server.hub();
 
-        Set<String> rooms = new HashSet<>(groupRooms);
+        Set<String> rooms = new HashSet<>(groupRooms.keySet());
         rooms.addAll(lobbyRooms.values());
         rooms.add(hub);
         Set<String> present = new HashSet<>();
@@ -179,59 +182,69 @@ class VoiceRooms implements VoiceServer.Listener, AutoCloseable {
         deleteEmptyRooms();
     }
 
-    /** Gives a room to each group with somebody in voice, moving as few players as possible. */
-    private void assignGroups(List<Set<String>> planned, Set<String> present, Map<String, String> targets) {
-        List<Set<String>> groups = new ArrayList<>();
-        for (Set<String> group : planned) {
+    /**
+     * Gives a room to each group with somebody in voice. The room of a zone stays with the zone, so those who stay keep
+     * it and those who move change rooms. A group in a zone without a room takes the one its members leave behind, when
+     * nobody stays there.
+     */
+    private void assignGroups(Map<String, Set<String>> planned, Set<String> present, Map<String, String> targets) {
+        Map<String, Set<String>> waiting = new LinkedHashMap<>();
+        planned.forEach((zone, group) -> {
             Set<String> members = new LinkedHashSet<>(group);
             members.retainAll(present);
             if (!members.isEmpty()) {
-                groups.add(members);
+                waiting.put(zone, members);
             }
-        }
+        });
 
-        record Match(Set<String> group, String room, long already) {
+        Set<String> free = new LinkedHashSet<>();
+        groupRooms.forEach((room, zone) -> {
+            Set<String> group = waiting.remove(zone);
+            if (group == null) {
+                free.add(room);
+            } else {
+                group.forEach(member -> targets.put(member, room));
+            }
+        });
+
+        record Match(String zone, String room, long already) {
         }
         List<Match> matches = new ArrayList<>();
-        for (Set<String> group : groups) {
-            for (String room : groupRooms) {
-                long already = group.stream().filter(member -> room.equals(locations.get(member))).count();
-                if (already > 0) {
-                    matches.add(new Match(group, room, already));
-                }
+        waiting.forEach((zone, group) -> free.forEach(room -> {
+            long already = group.stream().filter(member -> room.equals(locations.get(member))).count();
+            if (already > 0) {
+                matches.add(new Match(zone, room, already));
             }
-        }
+        }));
         matches.sort(Comparator.comparingLong(Match::already).reversed());
-        Set<String> free = new LinkedHashSet<>(groupRooms);
-        Set<Set<String>> assigned = new HashSet<>();
         for (Match match : matches) {
-            if (free.contains(match.room()) && assigned.add(match.group())) {
+            if (free.contains(match.room()) && waiting.containsKey(match.zone())) {
                 free.remove(match.room());
-                match.group().forEach(member -> targets.put(member, match.room()));
+                groupRooms.put(match.room(), match.zone());
+                waiting.remove(match.zone()).forEach(member -> targets.put(member, match.room()));
             }
         }
 
-        for (Set<String> group : groups) {
-            if (assigned.contains(group)) {
-                continue;
-            }
+        waiting.forEach((zone, group) -> {
             // An empty room first: in the others, the newcomers could hear those about to leave.
-            String room = free.stream().filter(this::isEmpty).findFirst()
+            String reused = free.stream().filter(this::isEmpty).findFirst()
                     .orElseGet(() -> free.stream().findFirst().orElse(null));
-            if (room == null) {
-                String[] created = new String[1];
-                attempt(() -> {
-                    created[0] = server.createGroupRoom();
-                    groupRooms.add(created[0]);
-                });
-                room = created[0];
-            } else {
-                free.remove(room);
+            if (reused != null) {
+                free.remove(reused);
+                groupRooms.put(reused, zone);
+                group.forEach(member -> targets.put(member, reused));
+                return;
             }
-            for (String member : group) {
-                targets.put(member, room == null ? locations.get(member) : room);
-            }
-        }
+            // Without a room (its creation failed), they wait where they are.
+            group.forEach(member -> targets.put(member, locations.get(member)));
+            attempt(() -> {
+                String created = server.createGroupRoom();
+                groupRooms.put(created, zone);
+                group.forEach(member -> targets.put(member, created));
+            });
+        });
+        // Left by its zone and not reused: whoever comes back to the zone gets another room.
+        free.forEach(room -> groupRooms.put(room, NO_ZONE));
     }
 
     /** Moves each user to their room, all at once, and waits for Discord to answer. */
@@ -257,7 +270,7 @@ class VoiceRooms implements VoiceServer.Listener, AutoCloseable {
 
     private void deleteEmptyRooms() {
         Set<String> rooms = new LinkedHashSet<>(lobbyRooms.values());
-        rooms.addAll(groupRooms);
+        rooms.addAll(groupRooms.keySet());
         rooms.addAll(leftovers);
         rooms.stream().filter(this::isEmpty).forEach(this::delete);
     }
