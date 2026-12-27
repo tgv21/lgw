@@ -260,4 +260,23 @@ describe('PlayerList', () => {
     expect(other.find('[data-test="resurrect"]').exists()).toBe(false)
   })
 
+  it('lets the dead mayor name a living player their successor, after a confirmation', async () => {
+    const succession: Game = { ...game, mayor: { playerId: 'carol', tied: [], successionEndsAt: '2026-12-27T12:00:30Z' } }
+    const list = mount(PlayerList, { props: { game: succession, meId: 'carol' } })
+    expect(list.findAll('[data-test="successor"]')).toHaveLength(2)
+    expect(list.find('[data-player="carol"] [data-test="successor"]').exists()).toBe(false)
+
+    const name = list.find('[data-player="bob"] [data-test="successor"]')
+    expect(name.text()).toBe('Nommer maire')
+    await name.trigger('click')
+    expect(list.emitted('successor')).toBeUndefined()
+    expect(name.text()).toBe('Confirmer ?')
+    await name.trigger('click')
+    expect(list.emitted('successor')).toEqual([['bob']])
+
+    // Nobody else, nor the mayor once the succession is over.
+    expect(mount(PlayerList, { props: { game: succession, meId: 'alice' } }).find('[data-test="successor"]').exists()).toBe(false)
+    const over: Game = { ...game, mayor: { playerId: 'carol', tied: [], successionEndsAt: null } }
+    expect(mount(PlayerList, { props: { game: over, meId: 'carol' } }).find('[data-test="successor"]').exists()).toBe(false)
+  })
 })

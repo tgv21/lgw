@@ -4,7 +4,7 @@
 // random when the time is up). A choice is final: it is confirmed.
 import { computed, ref, watch } from 'vue'
 import type { Game, Player } from '../api/types'
-import { findPlayer, formatCountdown, isMayor, phaseLeftMs } from '../lib/game'
+import { canNameSuccessor, findPlayer, formatCountdown, isMayor, phaseLeftMs } from '../lib/game'
 import Icon from './Icon.vue'
 
 const props = defineProps<{ game: Game; meId?: string | null; busy?: boolean; now: number }>()
@@ -22,7 +22,7 @@ const timeLeft = computed(() =>
   formatCountdown(phaseLeftMs(choice.value === 'successor' ? props.game.mayor?.successionEndsAt : props.game.phaseEndsAt, props.now)),
 )
 const candidates = computed<Player[]>(() =>
-  props.game.players.filter((p) => p.alive && (choice.value === 'tie' ? tied.value.includes(p.id) : p.id !== props.meId)),
+  props.game.players.filter((p) => (choice.value === 'tie' ? p.alive && tied.value.includes(p.id) : canNameSuccessor(props.game, props.meId, p))),
 )
 const nameOf = (id: string) => (id === props.meId ? 'toi' : (findPlayer(props.game, id)?.name ?? id))
 

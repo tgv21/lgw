@@ -4,7 +4,7 @@
 // werewolf's "Marquer" buttons at night, with the marks of the
 // pack (only given to the werewolves), the seer's "Sonder" and the bodyguard's "Protéger" buttons by day, the
 // assassin's "Assassiner" and the trickster werewolf's "Téléporter" at night; on a corpse of the viewer's place, "Signaler" (the death is announced) and the
-// witch's "Ressusciter". A death nobody announced is not shown: the player still looks alive, unless the viewer
+// witch's "Ressusciter"; the dead mayor's "Nommer maire", to name their successor. A death nobody announced is not shown: the player still looks alive, unless the viewer
 // knows (the backend decides).
 import { computed, ref } from 'vue'
 import type { Game, GameRole, Player } from '../api/types'
@@ -18,6 +18,7 @@ import {
   canShoot,
   knownLovers,
   canMark,
+  canNameSuccessor,
   canProtect,
   canReport,
   canResurrect,
@@ -59,12 +60,13 @@ const emit = defineEmits<{
   assassinate: [playerId: string]
   resurrect: [playerId: string]
   report: [playerId: string]
+  successor: [playerId: string]
 }>()
 
 /** The player the viewer (a bodyguard) protects tonight, or today for the coming night. */
 const protectedId = computed(() => protectionOf(props.game, props.meId, props.game.day)?.playerId ?? null)
 
-type Confirmed = 'mark' | 'assassinate' | 'resurrect' | 'report' | 'shoot' | 'devour'
+type Confirmed = 'mark' | 'assassinate' | 'resurrect' | 'report' | 'shoot' | 'devour' | 'successor'
 
 /** The lovers the viewer knows (their partner, or those the cupid paired). */
 const lovers = computed(() => new Set(knownLovers(props.game, props.meId)))
@@ -81,6 +83,7 @@ function confirmThen(action: Confirmed, player: Player) {
     else if (action === 'shoot') emit('shoot', player.id)
     else if (action === 'devour') emit('devour', player.id)
     else if (action === 'report') emit('report', player.id)
+    else if (action === 'successor') emit('successor', player.id)
     else emit('resurrect', player.id)
   } else {
     confirming.value = key
@@ -150,6 +153,17 @@ function markedBy(player: Player): string | null {
         <!-- What the viewer can do with them, under their name: there is room for two or three buttons. -->
         <div class="flex flex-wrap items-center gap-2 not-empty:mt-2">
           <span v-if="myVote() === player.id && game.status === 'RUNNING'" class="text-xs font-bold text-accent" data-test="my-vote"><Icon name="vote" /> ton vote</span>
+          <button
+            v-if="canNameSuccessor(game, meId, player)"
+            class="px-3 py-1.5 text-xs"
+            :class="isConfirming('successor', player) ? 'btn-primary' : 'btn-ghost'"
+            :disabled="busy"
+            data-test="successor"
+            @click="confirmThen('successor', player)"
+            @blur="confirming = null"
+          >
+            <template v-if="isConfirming('successor', player)">Confirmer ?</template><template v-else><Icon name="mayor" /> Nommer maire</template>
+          </button>
           <button
             v-if="canVote(game, meId, player, roles)"
             class="btn-ghost px-3 py-1.5 text-xs"

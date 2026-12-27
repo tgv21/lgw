@@ -30,6 +30,13 @@ export function isMayor(game: Game | null | undefined, playerId: string | null |
   return Boolean(playerId) && game?.mayor?.playerId === playerId
 }
 
+/** Whether the viewer, the dead mayor, can name `player` their successor now: a living player, while the time lasts. */
+export function canNameSuccessor(game: Game | null | undefined, viewerId: string | null | undefined, player: Player): boolean {
+  return Boolean(
+    game?.status === 'RUNNING' && isMayor(game, viewerId) && game.mayor?.successionEndsAt && player.alive && player.id !== viewerId,
+  )
+}
+
 /** What the button to vote for or against a player says. */
 export function voteLabel(game: Game | null | undefined, voterId: string | null | undefined): string {
   if (isElection(game)) return findPlayer(game, voterId)?.votedFor ? 'Élire plutôt' : 'Élire maire'
