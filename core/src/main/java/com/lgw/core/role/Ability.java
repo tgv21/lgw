@@ -43,6 +43,9 @@ public enum Ability {
     /** List the places where exactly one player stands, during the night. */
     SPOT_LONERS("List the places where exactly one living player stands, during the night.", false),
 
+    /** Count the living players of every place, during the night. */
+    COUNT_PLAYERS("See how many living players stand on each place, during the night, but not who they are.", false),
+
     /** After your death, kill a living player at once. */
     SHOOT("After your death, kill a living player at once, wherever they stand (they leave a corpse). You may"
             + " shoot until the end of the phase that follows the one of your death. Once a game.", false),

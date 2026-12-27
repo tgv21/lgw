@@ -25,6 +25,7 @@ public final class AbilityRules {
                 case ASSASSINATE -> new AssassinateAbility();
                 case RESURRECT -> new ResurrectAbility();
                 case SPOT_LONERS -> new SpotLonersAbility();
+                case COUNT_PLAYERS -> new CountPlayersAbility();
                 case NIGHT_SPEED -> new NightSpeedAbility();
                 case GOSSIP -> new GossipAbility();
                 case VILLAGE_IDIOT -> new VillageIdiotAbility();

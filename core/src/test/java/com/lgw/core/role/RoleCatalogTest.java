@@ -51,7 +51,7 @@ class RoleCatalogTest {
 
         assertEquals(List.of(StandardRoles.ASSASSIN, StandardRoles.BEAR_TAMER, StandardRoles.BODYGUARD,
                 StandardRoles.CHATTY_SEER, StandardRoles.CUPID, StandardRoles.HUNTER, StandardRoles.IDIOT,
-                StandardRoles.INFECT_FATHER, StandardRoles.KIRA, StandardRoles.SEER, StandardRoles.TRICKSTER_WEREWOLF, StandardRoles.VILLAGER,
+                StandardRoles.INFECT_FATHER, StandardRoles.KIRA, StandardRoles.LITTLE_GIRL, StandardRoles.SEER, StandardRoles.TRICKSTER_WEREWOLF, StandardRoles.VILLAGER,
                 StandardRoles.WARWICK, StandardRoles.WEREWOLF, StandardRoles.WHITE_WEREWOLF, StandardRoles.WITCH),
                 List.copyOf(catalog.all()));
     }

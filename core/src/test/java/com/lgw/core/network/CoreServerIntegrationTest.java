@@ -532,7 +532,7 @@ class CoreServerIntegrationTest {
         Map<String, JsonNode> byName = new LinkedHashMap<>();
         roles.forEach(role -> byName.put(role.get("name").asText(), role));
         assertEquals(List.of("assassin", "bear_tamer", "bodyguard", "chatty_seer", "cupid", "hunter", "idiot",
-                "infect_father", "kira", "seer", "trickster_werewolf", "villager", "warwick", "werewolf", "white_werewolf", "witch"),
+                "infect_father", "kira", "little_girl", "seer", "trickster_werewolf", "villager", "warwick", "werewolf", "white_werewolf", "witch"),
                 List.copyOf(byName.keySet()));
         byName.forEach((name, role) -> {
             String team = switch (name) {
@@ -556,6 +556,7 @@ class CoreServerIntegrationTest {
         assertEquals(List.of("RESURRECT", "VOTE"), abilityNames(byName.get("witch")));
         assertEquals(List.of("VOTE", "GROWL"), abilityNames(byName.get("bear_tamer")));
         assertEquals(List.of("SHOOT", "VOTE", "SENSE_MARKS"), abilityNames(byName.get("hunter")));
+        assertEquals(List.of("COUNT_PLAYERS", "VOTE"), abilityNames(byName.get("little_girl")));
         assertEquals(List.of("PAIR", "VOTE"), abilityNames(byName.get("cupid")));
         assertEquals(List.of("GUESS", "VOTE"), abilityNames(byName.get("kira")));
         assertEquals(List.of("MARK", "NIGHT_SPEED", "INFECT", "VOTE"), abilityNames(byName.get("infect_father")));

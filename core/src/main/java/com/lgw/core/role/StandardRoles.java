@@ -74,6 +74,10 @@ public final class StandardRoles {
             List.of(new AbilityGrant(Ability.SHOOT, UsageLimit.perGame(1)), VOTE,
                     AbilityGrant.passive(Ability.SENSE_MARKS)));
 
+    /** A villager who, at night, sees how many players stand on each place, but not who. */
+    public static final Role LITTLE_GIRL = new Role("little_girl", Team.VILLAGER, DEFAULT_SPEED,
+            List.of(AbilityGrant.unlimited(Ability.COUNT_PLAYERS), VOTE));
+
     /**
      * Forms a couple during the first night, and wins with it, against everyone else. If the couple dies, the cupid
      * plays for the village; without a couple, alone.
@@ -105,7 +109,7 @@ public final class StandardRoles {
 
     public static final List<Role> ALL = List.of(VILLAGER, WEREWOLF, IDIOT, SEER, CHATTY_SEER, BODYGUARD, WARWICK,
             ASSASSIN, WITCH, BEAR_TAMER, HUNTER, CUPID, KIRA, INFECT_FATHER, TRICKSTER_WEREWOLF,
-            WHITE_WEREWOLF);
+            WHITE_WEREWOLF, LITTLE_GIRL);
 
     private StandardRoles() {
     }
