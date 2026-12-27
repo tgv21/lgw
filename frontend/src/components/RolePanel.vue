@@ -60,6 +60,7 @@ import {
   roleLabel,
   SEE,
   SPOT_LONERS,
+  COUNT_PLAYERS,
   teamColor,
   teamLabel,
   TELEPORT,
@@ -140,6 +141,7 @@ const description = computed(() => {
   const lines: string[] = []
   if (has(MARK)) lines.push('Chaque nuit, marque avec la meute les joueurs de ton lieu : à l\'aube, le plus marqué est dévoré.')
   if (has(SPOT_LONERS)) lines.push('La nuit, ton flair te montre sur la carte les lieux où un joueur est seul.')
+  if (has(COUNT_PLAYERS)) lines.push('La nuit, tu vois sur la carte combien de joueurs se trouvent dans chaque lieu, mais pas qui ils sont.')
   if (has(SEE)) {
     lines.push(has(GOSSIP)
       ? 'Chaque jour, sonde un joueur de ton lieu pour connaître son rôle ; ce rôle est annoncé à tout le village, sans dire à qui il appartient.'

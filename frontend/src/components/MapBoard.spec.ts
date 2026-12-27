@@ -212,6 +212,34 @@ describe('MapBoard', () => {
     expect(own.find('[data-place="chapel"] [data-test="lonely"]').exists()).toBe(true)
   })
 
+  it('tells the little girl how many players stand on every place at night, not who', () => {
+    const night: Game = {
+      ...game,
+      phase: 'NIGHT',
+      players: [{ ...game.players[0]!, role: 'little_girl' }, { ...game.players[1]!, position: null }],
+      secrets: {
+        alice: { seenRoles: [], protections: [], loners: null, headcount: { at: '2026-12-22T22:00:00Z', day: 2, counts: { well: 0, barn: 1, chapel: 2 } } },
+      },
+    }
+    const board = mountBoard({ game: night })
+    expect(board.find('[data-place="well"]').text()).toContain('0/4')
+    expect(board.find('[data-place="barn"]').text()).toContain('1/2')
+    expect(board.find('[data-place="chapel"]').text()).toContain('2/2')
+    expect(board.find('[data-place="chapel"] title').text()).toContain('2/2 · plein')
+    expect(board.find('[data-token="bob"]').exists()).toBe(false)
+    // A silhouette per player she does not see; none on her own place, where she sees them.
+    expect(board.findAll('[data-silhouette]').map((s) => s.attributes('data-silhouette'))).toEqual(['chapel', 'chapel'])
+    // Bob, whom she saw go to the chapel, is one of the two.
+    const left = { playerId: 'bob', from: 'barn', to: 'chapel', until: '2026-12-22T22:00:20Z' }
+    const after = mountBoard({ game: { ...night, departures: [left] }, now: Date.parse('2026-12-22T22:00:00Z') })
+    expect(after.findAll('[data-departure]')).toHaveLength(1)
+    expect(after.findAll('[data-silhouette]')).toHaveLength(1)
+    // Only at night, and only for her.
+    expect(mountBoard({ game: { ...night, phase: 'DAY' } }).find('[data-silhouette]').exists()).toBe(false)
+    expect(mountBoard({ game: { ...night, phase: 'DAY' } }).find('[data-place="well"]').text()).toContain('?/4')
+    expect(mountBoard({ game: { ...night, secrets: {} } }).find('[data-place="well"]').text()).toContain('?/4')
+  })
+
   it('lets a werewolf mark a player of their place from their card at night, after a confirmation', async () => {
     const night: Game = {
       ...game,

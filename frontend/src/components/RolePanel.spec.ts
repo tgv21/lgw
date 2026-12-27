@@ -85,6 +85,13 @@ describe('RolePanel', () => {
     expect(panel.emitted('protect')).toEqual([['sam']])
   })
 
+  it('tells the little girl what she sees at night', () => {
+    const girl: Game = { ...game, players: [{ ...game.players[0]!, role: 'little_girl', team: 'VILLAGER' }, ...game.players.slice(1)] }
+    const panel = mount(RolePanel, { props: { game: girl, meId: 'sam', marks: {} } })
+    expect(panel.find('[data-test="role-name"]').text()).toBe('Petite fille')
+    expect(panel.find('[data-test="role-description"]').text()).toContain('combien de joueurs se trouvent dans chaque lieu')
+  })
+
   it('shows the role, its side and what it does; for a werewolf, the whole pack in red', () => {
     const night: Game = {
       ...game,

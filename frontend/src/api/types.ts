@@ -187,6 +187,16 @@ export interface Loners {
   places: string[]
 }
 
+/** How many living players stood on each place when the little girl counted them (`COUNT_PLAYERS`), not who. */
+export interface Headcount {
+  /** ISO date. */
+  at: string
+  /** Number of the night it was asked. */
+  day: number
+  /** Place → number of living players, 0 included. */
+  counts: Record<string, number>
+}
+
 /** A use of an ability on a player: the day (or the night, numbered like its day) and the target. */
 export interface AbilityUse {
   day: number
@@ -263,6 +273,8 @@ export interface PlayerSecrets {
   couple?: CoupleSecrets | null
   /** Trickster werewolf: the players they teleported (`TELEPORT`), without where they landed. */
   teleports?: AbilityUse[]
+  /** Little girl: the last count of the current night; `null` if not asked since nightfall. */
+  headcount?: Headcount | null
 }
 
 /** A player who left the place of the viewer. */

@@ -83,6 +83,7 @@ describe('seers', () => {
       pairing: null,
       couple: null,
       teleports: [],
+      headcount: null,
     })
     expect(mySecrets(game(), null).seenRoles).toEqual([])
   })
