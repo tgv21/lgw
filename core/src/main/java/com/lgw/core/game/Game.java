@@ -12,6 +12,7 @@ import com.lgw.core.game.event.GameUpdate;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
 import com.lgw.core.game.event.SendCoupleMessageEvent;
+import com.lgw.core.game.event.SkipPhaseEvent;
 import com.lgw.core.game.event.UseAbilityEvent;
 import com.lgw.core.game.ability.AbilityContext;
 import com.lgw.core.game.ability.AbilityRules;
@@ -33,11 +34,13 @@ import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.random.RandomGenerator;
 
 /**
@@ -49,7 +52,8 @@ import java.util.random.RandomGenerator;
  *
  * <p>Not thread-safe: a game is owned by exactly one {@link com.lgw.core.session.GameSession} thread.
  * The game starts on day 1, during the day, and alternates day and night ({@link #advancePhase()},
- * driven by the session). It is over as soon as only one side has living players (a side is a team,
+ * driven by the session, or at once when every living player {@linkplain SkipPhaseEvent votes to skip} the
+ * phase). It is over as soon as only one side has living players (a side is a team,
  * but every {@link Team#SOLO} player is a side of their own, and every {@link Couple} too), or nobody is
  * alive any more (a draw): this is checked before and after every
  * event and every phase change, so a change of team made outside an event is taken into account at the
@@ -89,6 +93,8 @@ public final class Game {
     private final DeathResolver deaths;
     /** Couples of the game, by formation order (couple {@code n} at index {@code n - 1}). */
     private final List<Couple> couples = new ArrayList<>();
+    /** Who wants to skip the current phase. A dead player stays in it (without counting): they may be revived. */
+    private final Set<PlayerId> skipVotes = new HashSet<>();
     private final AbilityContext context = new Context();
     private Phase phase = Phase.DAY;
     private int day = 1;
@@ -262,6 +268,7 @@ public final class Game {
         if (isOver()) {
             return List.copyOf(updates);
         }
+        skipVotes.clear();
         phase = phase.next();
         if (phase == Phase.DAY) {
             day++;
@@ -378,7 +385,8 @@ public final class Game {
     }
 
     /**
-     * Checks the event against the rules and applies it if it is valid.
+     * Checks the event against the rules and applies it if it is valid. If every living player then wants to skip the
+     * phase (the last one voted, or the last one who did not died), it ends at once, as in {@link #advancePhase()}.
      */
     public EventOutcome apply(GameEvent event) {
         Objects.requireNonNull(event, "event");
@@ -391,9 +399,36 @@ public final class Game {
             case MovePlayerEvent move -> applyMove(move);
             case UseAbilityEvent use -> applyAbility(use);
             case SendCoupleMessageEvent message -> applyCoupleMessage(message);
+            case SkipPhaseEvent vote -> applySkipVote(vote);
         };
         evaluateEnd();
-        return outcome;
+        if (!outcome.accepted() || isOver() || !everyoneSkips()) {
+            return outcome;
+        }
+        List<GameUpdate> updates = new ArrayList<>(outcome.updates());
+        updates.addAll(advancePhase());
+        return EventOutcome.applied(updates);
+    }
+
+    /** Whether every living player voted to skip the current phase. */
+    private boolean everyoneSkips() {
+        return players.values().stream().filter(Player::isAlive).map(Player::id).allMatch(skipVotes::contains);
+    }
+
+    private EventOutcome applySkipVote(SkipPhaseEvent vote) {
+        Player player = players.get(vote.player());
+        if (player == null) {
+            return EventOutcome.rejected("unknown player: " + vote.player());
+        }
+        if (!player.isAlive()) {
+            return EventOutcome.rejected("player " + vote.player() + " is dead");
+        }
+        if (vote.skip()) {
+            skipVotes.add(player.id());
+        } else {
+            skipVotes.remove(player.id());
+        }
+        return EventOutcome.applied(new GameUpdate.PhaseSkipVoted(player.id(), vote.skip()));
     }
 
     private EventOutcome applyKill(KillPlayerEvent kill) {

@@ -29,4 +29,9 @@ class EventTypesTest {
         assertEquals("SEND_COUPLE_MESSAGE", EventTypes.of(new com.lgw.core.game.event.SendCoupleMessageEvent(
                 PlayerId.of("p1"), "hi")));
     }
+
+    @Test
+    void namesTheSkipEvent() {
+        assertEquals("SKIP_PHASE", EventTypes.of(new com.lgw.core.game.event.SkipPhaseEvent(PlayerId.of("p1"), true)));
+    }
 }

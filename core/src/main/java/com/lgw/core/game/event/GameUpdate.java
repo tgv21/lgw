@@ -56,6 +56,20 @@ public sealed interface GameUpdate {
     }
 
     /**
+     * A player voted to skip the current phase, or withdrew their vote. Anonymous: only the voter may be told it was
+     * them.
+     *
+     * @param player the voter
+     * @param skip   whether they now want to skip the phase
+     */
+    record PhaseSkipVoted(PlayerId player, boolean skip) implements GameUpdate {
+
+        public PhaseSkipVoted {
+            Objects.requireNonNull(player, "player");
+        }
+    }
+
+    /**
      * Every place of the map can hold one more player. Public.
      *
      * @param extraCapacity how many seats every place gained since the start of the game

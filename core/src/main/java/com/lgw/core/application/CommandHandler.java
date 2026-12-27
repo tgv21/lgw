@@ -8,6 +8,7 @@ import com.lgw.core.game.event.GameEvent;
 import com.lgw.core.game.event.KillPlayerEvent;
 import com.lgw.core.game.event.MovePlayerEvent;
 import com.lgw.core.game.event.SendCoupleMessageEvent;
+import com.lgw.core.game.event.SkipPhaseEvent;
 import com.lgw.core.game.event.UseAbilityEvent;
 import com.lgw.core.map.MapCatalog;
 import com.lgw.core.protocol.CreateGameMessage;
@@ -24,6 +25,7 @@ import com.lgw.core.protocol.MovePlayerMessage;
 import com.lgw.core.protocol.OutgoingMessage;
 import com.lgw.core.protocol.QueryRejectedMessage;
 import com.lgw.core.protocol.SendCoupleMessageMessage;
+import com.lgw.core.protocol.SkipPhaseMessage;
 import com.lgw.core.protocol.UseAbilityMessage;
 import com.lgw.core.role.Ability;
 import com.lgw.core.role.RoleCatalog;
@@ -87,7 +89,18 @@ public final class CommandHandler {
             case ListRolesMessage ignored -> Optional.of(RoleViews.list(roles));
             case GetMarksMessage get -> getMarks(get);
             case SendCoupleMessageMessage send -> sendCoupleMessage(send);
+            case SkipPhaseMessage skip -> skipPhase(skip);
         };
+    }
+
+    private Optional<OutgoingMessage> skipPhase(SkipPhaseMessage message) {
+        return submit(message.gameId(), EventTypes.SKIP_PHASE, () -> {
+            PlayerId player = requirePlayer(message.playerId(), "player id");
+            if (message.skip() == null) {
+                throw new InvalidMessageException("skip is missing");
+            }
+            return new SkipPhaseEvent(player, message.skip());
+        });
     }
 
     private Optional<OutgoingMessage> sendCoupleMessage(SendCoupleMessageMessage message) {

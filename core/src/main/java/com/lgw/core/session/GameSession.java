@@ -1,6 +1,7 @@
 package com.lgw.core.session;
 
 import com.lgw.core.domain.GameId;
+import com.lgw.core.domain.GameTime;
 import com.lgw.core.game.Game;
 import com.lgw.core.game.MarksReport;
 import com.lgw.core.game.event.EventOutcome;
@@ -19,7 +20,8 @@ import java.util.function.Consumer;
  *
  * <p>Events are submitted from any thread and queued; the game thread processes them one by one,
  * in submission order, so the {@link Game} itself never needs synchronization. The day/night switches
- * are queued the same way, by the {@link PhaseScheduler}, every phase duration. When the game is over
+ * are queued the same way, by the {@link PhaseScheduler}, every phase duration; when the players skip a phase, the next
+ * one lasts its full duration from there. When the game is over
  * (or the session is stopped), the thread notifies the end, runs the termination callback and exits.
  */
 public final class GameSession implements Runnable {
@@ -32,7 +34,8 @@ public final class GameSession implements Runnable {
     private record ReportMarks() implements Task {
     }
 
-    private record PhaseTick() implements Task {
+    /** @param timer the timer it comes from: a tick of a timer replaced since is ignored */
+    private record PhaseTick(int timer) implements Task {
     }
 
     private record Process(GameEvent event) implements Task {
@@ -48,6 +51,9 @@ public final class GameSession implements Runnable {
     private final BlockingQueue<Task> tasks = new LinkedBlockingQueue<>();
     private final Object submissionLock = new Object();
     private boolean acceptingEvents = true;
+    /** The running phase timer and its number; confined to the game thread. */
+    private PhaseScheduler.Cancellable phaseTicks;
+    private int phaseTimer;
     private volatile Thread thread;
     private volatile boolean ended;
 
@@ -150,10 +156,9 @@ public final class GameSession implements Runnable {
 
     @Override
     public void run() {
-        PhaseScheduler.Cancellable phaseTicks = null;
         try {
             notifySafely(() -> listener.onGameStarted(game.start()));
-            phaseTicks = phaseScheduler.schedule(this::enqueuePhaseTick, game.phaseDuration());
+            startPhaseTimer();
             processUntilOverOrStopped();
             closeSubmissions();
             rejectPendingEvents();
@@ -165,18 +170,30 @@ public final class GameSession implements Runnable {
             closeSubmissions();
             Thread.currentThread().interrupt();
         } finally {
-            if (phaseTicks != null) {
-                phaseTicks.cancel();
-            }
+            stopPhaseTimer();
             onTermination.accept(this);
         }
     }
 
+    /** The current phase lasts its full duration from now, whatever is left of the previous timer. */
+    private void startPhaseTimer() {
+        stopPhaseTimer();
+        int timer = ++phaseTimer;
+        phaseTicks = phaseScheduler.schedule(() -> enqueuePhaseTick(timer), game.phaseDuration());
+    }
+
+    private void stopPhaseTimer() {
+        if (phaseTicks != null) {
+            phaseTicks.cancel();
+            phaseTicks = null;
+        }
+    }
+
     /** Called by the scheduler thread: the switch itself happens on the game thread. */
-    private void enqueuePhaseTick() {
+    private void enqueuePhaseTick(int timer) {
         synchronized (submissionLock) {
             if (acceptingEvents) {
-                tasks.add(new PhaseTick());
+                tasks.add(new PhaseTick(timer));
             }
         }
     }
@@ -185,7 +202,11 @@ public final class GameSession implements Runnable {
         while (!game.isOver()) {
             switch (tasks.take()) {
                 case Process(GameEvent event) -> process(event);
-                case PhaseTick ignored -> advancePhase();
+                case PhaseTick(int timer) -> {
+                    if (timer == phaseTimer) {
+                        advancePhase();
+                    }
+                }
                 case ReportMarks ignored -> reportMarks();
                 case Stop ignored -> {
                     return;
@@ -206,7 +227,12 @@ public final class GameSession implements Runnable {
     }
 
     private void process(GameEvent event) {
+        GameTime before = game.time();
         EventOutcome outcome = game.apply(event);
+        if (!game.time().equals(before)) {
+            // Every living player wanted to skip the phase.
+            startPhaseTimer();
+        }
         if (outcome.accepted()) {
             notifySafely(() -> listener.onEventAccepted(game.id(), event, outcome.updates()));
         } else {

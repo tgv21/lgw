@@ -113,6 +113,10 @@ reads the map files).
    `PHASE_CHANGED` to the `DAY` (unless a death ended the game). `PHASE_CHANGED` is followed by a
    `CORPSE_REMOVED` for every corpse that lay there for one day, then by the announcements of the new
    phase (`BEAR_GROWLED`). The full order is in [RESOLUTION_ORDER.md](RESOLUTION_ORDER.md).
+   **Skipping a phase**: each living player may vote to skip the rest of the phase, or withdraw their
+   vote (`SKIP_PHASE` → `PHASE_SKIP_VOTED`). As soon as every living player wants it (also when the last
+   one who did not vote dies), the phase ends exactly as above, and the next one lasts its full
+   duration from there. The votes only last one phase.
 6. Events (`MOVE_PLAYER`, `USE_ABILITY`, and the admin command `KILL_PLAYER`) are queued and
    applied one by one by the game thread, interleaved with the phase changes. The game, as
    referee, accepts them (`PLAYER_MOVED`, `PLAYER_KILLED`, `PLAYER_MARKED`, `VOTE_CAST`...) or rejects them
@@ -436,6 +440,7 @@ are dropped).
 | `MOVE_PLAYER` | `gameId`, `playerId`, `destination`                           |
 | `USE_ABILITY` | `gameId`, `playerId`, `ability`, `target` (optional), `secondTarget` (optional, `PAIR`), `role` (optional, `GUESS`) |
 | `SEND_COUPLE_MESSAGE` | `gameId`, `playerId` (a lover), `text`                |
+| `SKIP_PHASE`  | `gameId`, `playerId`, `skip` (boolean: vote, or withdraw the vote) |
 | `KILL_PLAYER` | `gameId`, `target` — admin command                            |
 | `LIST_MAPS`   | —                                                             |
 | `GET_MAP`     | `map`                                                         |
@@ -498,7 +503,8 @@ Team names: `VILLAGER`, `WEREWOLF`, `SOLO`, `COUPLE`. Ability names: `MARK`, `VO
 | `LONERS_SPOTTED` | `gameId`, `playerId`, `places` (string[], map order) | `SPOT_LONERS` accepted — for that player only |
 | `VOTE_CAST`      | `gameId`, `playerId` (the voter; no target)         | vote accepted                          |
 | `VOTE_RESULT`    | `gameId`, `day`, `votes` (player id → count, only players with votes), `eliminatedId` (`null` on a tie / no vote) | end of each day from day 2, before `PHASE_CHANGED` |
-| `PHASE_CHANGED`  | `gameId`, `phase` (`DAY`/`NIGHT`), `day`            | every `phaseDurationSeconds`           |
+| `PHASE_CHANGED`  | `gameId`, `phase` (`DAY`/`NIGHT`), `day`            | every `phaseDurationSeconds`, or at once when every living player voted `SKIP_PHASE` |
+| `PHASE_SKIP_VOTED` | `gameId`, `playerId`, `skip`                      | `SKIP_PHASE` accepted — anonymous: only for the voter |
 | `PLAYER_MOVED`   | `gameId`, `playerId`, `from`, `to`                  | move accepted                          |
 | `EVENT_REJECTED` | `gameId`, `eventType`, `reason`                     | event refused (state unchanged)        |
 | `GAME_ENDED`     | `gameId`, `winningTeam` (`SOLO` for a solo winner, `COUPLE` for a couple, `null` for a draw), `winners` (string[], empty for a draw) | one side left (or nobody), thread destroyed |
