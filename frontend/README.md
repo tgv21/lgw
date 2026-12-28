@@ -127,6 +127,9 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
 
    A game may end in a **draw** ("Égalité : personne ne gagne"): the last players died at the same time.
 
+   **Playing again**: once the game is over (or interrupted), "Rejouer" (`RematchButton`) takes its players to a new lobby with
+   the same settings. The first one who clicks is its host, the others join it by clicking too.
+
    **The log** ("Journal" tab, which counts the entries not read yet) tells every announcement. A death says how the
    player died on one line, then their role on another (and whether they had been infected). Only the start of a day
    or a night pops up at the bottom of the screen; the other announcements wait in the log.
