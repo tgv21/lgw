@@ -7,6 +7,7 @@ import com.lgw.backend.game.GameExceptions.GameRejectedException;
 import com.lgw.backend.game.GameExceptions.InvalidSettingException;
 import com.lgw.backend.game.GameExceptions.NotAllowedException;
 import com.lgw.backend.lobby.LobbyController;
+import com.lgw.backend.lobby.RematchController;
 import com.lgw.backend.map.MapController;
 import com.lgw.backend.map.MapNotFoundException;
 import com.lgw.backend.role.RoleController;
@@ -29,7 +30,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(assignableTypes = {GameController.class, MapController.class, LobbyController.class,
-        RoleController.class})
+        RematchController.class, RoleController.class})
 public class GameExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GameExceptionHandler.class);

@@ -9,7 +9,9 @@ import com.lgw.backend.core.CoreEventListener;
 import com.lgw.backend.core.protocol.CoreCommand;
 import com.lgw.backend.core.protocol.CoreEvent;
 import com.lgw.backend.game.GameExceptions.GameRejectedException;
+import com.lgw.backend.game.GameExceptions.GameNotFoundException;
 import com.lgw.backend.game.GameExceptions.InvalidSettingException;
+import com.lgw.backend.game.GameExceptions.NotAllowedException;
 import com.lgw.backend.game.GameService;
 import com.lgw.backend.game.GameView;
 import com.lgw.backend.lobby.LobbyExceptions.LobbyConflictException;
@@ -176,6 +178,101 @@ class LobbyServiceTest {
         assertThat(lobbies.leave("l1", ALICE)).get().extracting(LobbyView::hostId).isEqualTo("bob");
         assertThat(lobbies.leave("l1", BOB)).isEmpty();
         assertThatThrownBy(() -> lobbies.get("l1")).isInstanceOf(LobbyNotFoundException.class);
+    }
+
+    // --- Rematch ---
+
+    private static final Lobby.Settings CHOSEN = new Lobby.Settings("hamlet", roles(1, 1), 75, 12, false, true, null,
+            false, false, true);
+
+    /** A game of Alice (host) and Bob with {@link #CHOSEN}, over if {@code over}. */
+    private String playAGame(boolean over) throws Exception {
+        loadMaps();
+        coreAcceptsGames();
+        String lobbyId = lobbies.create(ALICE, CHOSEN).id();
+        lobbies.join(lobbyId, BOB);
+        String gameId = lobbies.start(lobbyId, ALICE).gameId();
+        if (over) {
+            core.push(new CoreEvent.GameEnded(gameId, "VILLAGER", List.of("alice")));
+        }
+        return gameId;
+    }
+
+    @Test
+    void theFirstPlayerWhoWantsARematchHostsALobbyWithTheSameSettingsAndTheOthersJoinIt() throws Exception {
+        String gameId = playAGame(true);
+
+        LobbyView lobby = lobbies.rematch(gameId, BOB);
+
+        assertThat(lobby.id()).isEqualTo("l2");
+        assertThat(lobby.status()).isEqualTo(LobbyStatus.WAITING);
+        assertThat(lobby.hostId()).isEqualTo("bob");
+        assertThat(lobby.members()).extracting(LobbyView.Member::id).containsExactly("bob");
+        assertThat(lobby.map()).isEqualTo("hamlet");
+        assertThat(lobby.roles()).isEqualTo(roles(1, 1));
+        assertThat(lobby.phaseDurationSeconds()).isEqualTo(75);
+        assertThat(lobby.moveCooldownSeconds()).isEqualTo(12);
+        assertThat(lobby.compositionVisible()).isFalse();
+        assertThat(lobby.teamsVisible()).isTrue();
+        assertThat(lobby.chattySeer()).isTrue();
+
+        assertThat(lobbies.rematch(gameId, ALICE).id()).isEqualTo("l2");
+        LobbyView again = lobbies.rematch(gameId, ALICE); // clicked twice
+        assertThat(again.members()).extracting(LobbyView.Member::id).containsExactly("bob", "alice");
+        assertThat(again.problems()).isEmpty();
+        assertThat(lobbies.start("l2", BOB).status()).isEqualTo(LobbyStatus.STARTED);
+    }
+
+    @Test
+    void aRematchLobbyEverybodyLeftIsReplaced() throws Exception {
+        String gameId = playAGame(true);
+        lobbies.rematch(gameId, BOB);
+        lobbies.leave("l2", BOB);
+
+        assertThat(lobbies.rematch(gameId, ALICE)).extracting(LobbyView::id, LobbyView::hostId)
+                .containsExactly("l3", "alice");
+    }
+
+    @Test
+    void onlyThePlayersOfAGameThatIsOverPlayAgain() throws Exception {
+        String running = playAGame(false);
+        assertThatThrownBy(() -> lobbies.rematch(running, ALICE)).isInstanceOf(LobbyConflictException.class)
+                .hasMessageContaining("not over");
+
+        core.push(new CoreEvent.GameEnded(running, "VILLAGER", List.of("alice")));
+        assertThatThrownBy(() -> lobbies.rematch(running, CAROL)).isInstanceOf(NotAllowedException.class);
+        assertThatThrownBy(() -> lobbies.rematch("ghost", ALICE)).isInstanceOf(GameNotFoundException.class);
+    }
+
+    @Test
+    void aRematchNeverAbandonsAnotherRunningGame() throws Exception {
+        String first = playAGame(true);
+        playAGame(false);
+
+        assertThatThrownBy(() -> lobbies.rematch(first, ALICE)).isInstanceOf(LobbyConflictException.class)
+                .hasMessageContaining("alive in another game");
+        assertThat(core.commandsOf(CoreCommand.KillPlayer.class)).isEmpty();
+    }
+
+    @Test
+    void aLatecomerIsToldThatTheRematchStarted() throws Exception {
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, settings("hamlet", null));
+        lobbies.join("l1", BOB);
+        lobbies.join("l1", CAROL);
+        String gameId = lobbies.start("l1", ALICE).gameId();
+        core.push(new CoreEvent.GameEnded(gameId, "VILLAGER", List.of("alice")));
+        lobbies.rematch(gameId, ALICE);
+        lobbies.rematch(gameId, BOB);
+        String next = lobbies.start("l2", ALICE).gameId();
+
+        assertThatThrownBy(() -> lobbies.rematch(gameId, CAROL)).isInstanceOf(LobbyConflictException.class)
+                .hasMessage("the game has already started");
+
+        // Once the rematch is over too, the first game may lead to another one.
+        core.push(new CoreEvent.GameEnded(next, "VILLAGER", List.of("alice")));
+        assertThat(lobbies.rematch(gameId, CAROL).hostId()).isEqualTo("carol");
     }
 
     // --- Presence: a member who closed the lobby leaves it ---

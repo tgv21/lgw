@@ -2,6 +2,7 @@ package com.lgw.backend.lobby;
 
 import com.lgw.backend.auth.DiscordUser;
 import com.lgw.backend.game.GameExceptions.GameNotFoundException;
+import com.lgw.backend.game.GameExceptions.NotAllowedException;
 import com.lgw.backend.game.GameService;
 import com.lgw.backend.game.GameStatus;
 import com.lgw.backend.game.GameView;
@@ -56,6 +57,8 @@ import org.slf4j.LoggerFactory;
  * lobby over at any time ({@link #transferHost}). A member leaves explicitly ({@link #leave}) or by no longer having
  * the lobby open ({@link #connect}); the last member leaving deletes the lobby.
  *
+ * <p>Once a game is over, its players may gather again with the same settings ({@link #rematch}).
+ *
  * <p>Every change of a lobby (creation, members, settings, start, end of its game, deletion) is announced to the change
  * listeners ({@link #addChangeListener}), e.g. to push it to the members.
  */
@@ -80,6 +83,8 @@ public class LobbyService implements AutoCloseable {
     private final Clock clock;
     private final Supplier<String> idGenerator;
     private final Map<String, Lobby> lobbies = new ConcurrentHashMap<>();
+    /** For each game started from a lobby, what it takes to play again; forgotten with the game. */
+    private final Map<String, Rematch> rematches = new ConcurrentHashMap<>();
     private final List<Consumer<String>> changeListeners = new CopyOnWriteArrayList<>();
     private final RoleDraw roleDraw = new RoleDraw(new SecureRandom());
     private final BalancedDraw balancedDraw;
@@ -87,6 +92,20 @@ public class LobbyService implements AutoCloseable {
     private final Delays delays;
     /** Runs the {@link #delays} when they are not given (tests give their own); {@code null} otherwise. */
     private final ScheduledExecutorService departureTimer;
+
+    /** What a game leaves for the next one. Guarded by itself. */
+    private static final class Rematch {
+
+        final Lobby.Settings settings;
+        final Set<String> players;
+        /** The lobby where the players gather again; {@code null} until one of them asks for it. */
+        String lobbyId;
+
+        Rematch(Lobby.Settings settings, List<String> players) {
+            this.settings = settings;
+            this.players = Set.copyOf(players);
+        }
+    }
 
     /** Runs a task later. */
     @FunctionalInterface
@@ -166,12 +185,63 @@ public class LobbyService implements AutoCloseable {
      */
     public LobbyView create(DiscordUser user, Lobby.Settings settings) {
         moveCooldown(settings.moveCooldownSeconds(), settings.phaseDurationSeconds());
+        Lobby lobby = open(user, settings);
+        games.leaveRunningGames(user.id());
+        return view(lobby);
+    }
+
+    private Lobby open(DiscordUser user, Lobby.Settings settings) {
         Lobby lobby = new Lobby(idGenerator.get(), clock.instant(), member(user), settings);
         lobbies.put(lobby.id, lobby);
         log.info("Lobby {} created by {} on map {}", lobby.id, user.id(), settings.map());
         changed(lobby.id);
-        games.leaveRunningGames(user.id());
-        return view(lobby);
+        return lobby;
+    }
+
+    /**
+     * {@code user} wants to play again with the players of a game that is over. The first one creates a lobby with the
+     * settings of the last game and becomes its host; the others join it. Nobody is brought there without asking: a
+     * player who left would prevent the start. If everybody left that lobby, or its game is over too, the next one
+     * creates another.
+     *
+     * @throws GameNotFoundException  if the game is unknown
+     * @throws NotAllowedException    if they did not play it
+     * @throws LobbyConflictException if the game still runs or did not start from a lobby, if they are still alive in
+     *                                another game (they would abandon it), or if the new game started without them
+     */
+    public LobbyView rematch(String gameId, DiscordUser user) {
+        GameStatus status = games.getGame(gameId).status();
+        Rematch rematch = rematches.get(gameId);
+        if (rematch == null) {
+            throw new LobbyConflictException("this game was not started from a lobby");
+        }
+        if (!rematch.players.contains(user.id())) {
+            throw new NotAllowedException("you are not a player of this game");
+        }
+        if (status == GameStatus.RUNNING) {
+            throw new LobbyConflictException("the game is not over");
+        }
+        if (isAliveInAGame(user.id())) {
+            throw new LobbyConflictException("you are still alive in another game");
+        }
+        String lobbyId;
+        synchronized (rematch) {
+            Lobby lobby = rematch.lobbyId == null ? null : lobbies.get(rematch.lobbyId);
+            if (lobby == null || view(lobby).status() == LobbyStatus.CLOSED) {
+                lobby = open(user, rematch.settings);
+                rematch.lobbyId = lobby.id;
+                return view(lobby);
+            }
+            lobbyId = lobby.id;
+        }
+        return join(lobbyId, user);
+    }
+
+    private boolean isAliveInAGame(String playerId) {
+        return games.listGames().stream()
+                .filter(game -> game.status() == GameStatus.RUNNING)
+                .flatMap(game -> game.players().stream())
+                .anyMatch(player -> player.alive() && player.id().equals(playerId));
     }
 
     /**
@@ -431,6 +501,7 @@ public class LobbyService implements AutoCloseable {
             synchronized (lobby) {
                 lobby.status = LobbyStatus.STARTED;
                 lobby.gameId = game.id();
+                rematches.put(game.id(), new Rematch(lobby.settings(), players));
                 log.info("Lobby {}: game {} started", lobbyId, game.id());
                 changed(lobbyId);
                 return view(lobby);
@@ -594,6 +665,9 @@ public class LobbyService implements AutoCloseable {
     }
 
     private void onGameChanged(String gameId) {
+        if (games.findGame(gameId).isEmpty()) {
+            rematches.remove(gameId);
+        }
         lobbies.values().stream()
                 .filter(lobby -> gameId.equals(lobby.gameId))
                 .forEach(lobby -> changed(lobby.id));
