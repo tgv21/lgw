@@ -226,7 +226,8 @@ public record GameView(
      *       idiot;</li>
      *   <li>what a player learnt with their abilities ({@link #secrets()}) is only shown to them;</li>
      *   <li>a living player only sees the players on the same place as them: the position of the others is
-     *       {@code null}. A dead player, or someone outside the game (spectator), sees every position;</li>
+     *       {@code null}. A dead player sees every position; someone outside the game (spectator) sees none, and
+     *       only learns what is public: they may be another account of a player;</li>
      *   <li>who killed whom is secret, except for the killer;</li>
      *   <li>a death is secret until it is announced (the vote, or the report of the corpse): the others still see the
      *       player alive, at an unknown place. The victim, their killer (the assassin) or the pack (werewolves), and
@@ -260,10 +261,10 @@ public record GameView(
         // learn nothing more than a living player elsewhere (and nothing of any place).
         boolean awaitingBurial = viewer != null && !viewer.alive()
                 && corpses.stream().anyMatch(corpse -> corpse.playerId().equals(viewerId));
-        // The dead (once their corpse is gone) and the spectators watch the whole map; a living player only sees their
-        // own place.
-        boolean seesEveryPlace = viewer == null || (!viewer.alive() && !awaitingBurial);
-        String viewerPlace = seesEveryPlace || !viewer.alive() ? null : viewer.position();
+        // The dead (once their corpse is gone) watch the whole map; a living player only sees their own place, and a
+        // spectator no place at all.
+        boolean seesEveryPlace = viewer != null && !viewer.alive() && !awaitingBurial;
+        String viewerPlace = viewer == null || !viewer.alive() ? null : viewer.position();
         Map<String, Set<String>> hiddenDeaths = secrecy.hiddenDeaths();
         List<PlayerView> visible = players.stream()
                 .map(player -> {

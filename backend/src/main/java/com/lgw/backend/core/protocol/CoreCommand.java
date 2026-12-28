@@ -24,7 +24,8 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreCommand.ListMaps.class, name = "LIST_MAPS"),
         @JsonSubTypes.Type(value = CoreCommand.GetMap.class, name = "GET_MAP"),
         @JsonSubTypes.Type(value = CoreCommand.ListRoles.class, name = "LIST_ROLES"),
-        @JsonSubTypes.Type(value = CoreCommand.GetMarks.class, name = "GET_MARKS")
+        @JsonSubTypes.Type(value = CoreCommand.GetMarks.class, name = "GET_MARKS"),
+        @JsonSubTypes.Type(value = CoreCommand.ListGames.class, name = "LIST_GAMES")
 })
 public sealed interface CoreCommand {
 
@@ -128,6 +129,10 @@ public sealed interface CoreCommand {
      * Answered by {@link CoreEvent.MapDetails} or {@link CoreEvent.MapNotFound}.
      */
     record GetMap(String map) implements CoreCommand {
+    }
+
+    /** {@code LIST_GAMES}: asks which games are running. Answered by {@link CoreEvent.GameList}. */
+    record ListGames() implements CoreCommand {
     }
 
     /** {@code LIST_ROLES}: asks for the roles the core knows. Answered by {@link CoreEvent.RoleList}. */

@@ -116,13 +116,33 @@ class GameViewTest {
     }
 
     @Test
-    void theDeadAndSpectatorsSeeEveryPosition() {
+    void theDeadSeeEveryPositionAndSpectatorsNone() {
         assertThat(seenBy("dave", game(GameStatus.RUNNING), GameView.PlayerView::position))
                 .containsExactly("well", "barn", "mill", null);
-        assertThat(seenBy("mallory", game(GameStatus.RUNNING), GameView.PlayerView::position))
-                .containsExactly("well", "barn", "mill", null);
         // They still do not see the secret teams of the living.
+        assertThat(teamsSeenBy("dave", GameStatus.RUNNING).getFirst()).isNull();
+        // A spectator may be another account of a player.
+        assertThat(seenBy("mallory", game(GameStatus.RUNNING), GameView.PlayerView::position)).containsOnlyNulls();
         assertThat(teamsSeenBy("mallory", GameStatus.RUNNING)).containsExactly(null, null, null, "WEREWOLF");
+    }
+
+    @Test
+    void aSpectatorLearnsNeitherTheSecretDeathsNorTheCorpsesNorTheSecretLog() {
+        Instant at = Instant.parse("2026-12-20T12:00:00Z");
+        Map<String, String> roles = Map.of("ann", "villager", "bob", "villager", "cat", "werewolf");
+        Game game = new Game("g1", null, at, null, List.of("ann", "bob", "cat"),
+                new Game.Start("hamlet", roles, Map.of("ann", "VILLAGER", "bob", "VILLAGER", "cat", "WEREWOLF"),
+                        Map.of(), Map.of("ann", "barn", "bob", "well", "cat", "barn"), Phase.NIGHT, 1,
+                        java.time.Duration.ofSeconds(60), java.util.Set.of()), null, true);
+        game.kill("ann", null, "WEREWOLVES", at);
+
+        GameView seen = game.view().visibleTo("mallory");
+
+        assertThat(seen.players()).allMatch(GameView.PlayerView::alive)
+                .allMatch(player -> player.role() == null && player.position() == null && player.deathCause() == null);
+        assertThat(seen.corpses()).isEmpty();
+        assertThat(seen.fullPlaces()).isEmpty();
+        assertThat(seen.log()).noneMatch(entry -> Boolean.TRUE.equals(entry.secret()));
     }
 
     @Test

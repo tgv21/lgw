@@ -53,6 +53,7 @@ yet: it keeps retrying in the background.
 | `LGW_ADMINS`            | — (nobody)              | Discord ids of the administrators, comma-separated (admin kill) |
 | `LGW_PHASE_DURATION_SECONDS` | `120`              | Duration of a day and of a night when the lobby does not choose one |
 | `LGW_MOVE_COOLDOWN_SECONDS` | `20`                | Minimum time between two moves of a player when the lobby does not choose one (brought between 1 s and the duration of a phase) |
+| `LGW_GAME_RETENTION`    | `6h`                    | How long a game that is over stays readable; it is then forgotten when another game starts |
 | `LGW_LOBBY_ABSENCE_GRACE` | `20s`                 | How long a member may no longer have the lobby open before leaving it |
 
 In the Discord developer portal (OAuth2 → Redirects), add the redirect URI
@@ -242,7 +243,7 @@ set, for them only: they name the next one before that date (30 s), otherwise th
 secret death.
 
 **Log**: `log` lists what the narrator announced, oldest first. Most entries are public; a `secret` one (`"secret":true`)
-is only listed for the players it is told to (and the dead and spectators; everybody once the game is over).
+is only listed for the players it is told to (and the dead; everybody once the game is over).
 Each entry has `at` (when the backend learnt it), `type`, and the `phase` and `day` of that moment; the fields
 that do not apply are left out:
 
@@ -411,8 +412,9 @@ dead (a death announces the role and team of the player to everybody) and the re
 is shown once the game is over.
 
 **Limited sight**: while a game runs, a living player only sees the players on the same place as them: the
-others' `position` is `null` (check `alive` to tell a hidden player from a dead one). A dead player, or a
-logged-in player outside the game (spectator), sees every position (but not the secret teams). A dead player
+others' `position` is `null` (check `alive` to tell a hidden player from a dead one). A dead player
+sees every position (but not the secret teams). A logged-in player outside the game (spectator) only gets what is
+public, since it may be another account of a player: no position, secret death, corpse nor secret log entry. A dead player
 whose corpse still lies on the map (a secret death, not reported yet: they may still be brought back to life) sees
 no place at all, only their own corpse in `corpses`, until it is reported or goes away. Every
 position is shown once the game is over.
@@ -569,8 +571,9 @@ WARN  Connection to core at localhost:9000 lost (closed by core); reconnecting
 INFO  Connected to core at localhost:9000 (reconnected after 3 attempts)
 ```
 
-If the core crashes (end of stream without `CORE_SHUTDOWN`), the backend keeps its games as they were:
-the protocol has no way yet to tell which games survived. After a clean shutdown (`CORE_SHUTDOWN`), the
+If the connection is lost without `CORE_SHUTDOWN`, the backend keeps its games as they were until it reconnects. It then
+asks the core which games it runs (`LIST_GAMES`): those missing from the answer (`GAME_LIST`) become `INTERRUPTED`: the core
+crashed, or they ended while the connection was down. An older core does not know `LIST_GAMES`: the games stay as they were. After a clean shutdown (`CORE_SHUTDOWN`), the
 listed games become `INTERRUPTED`.
 
 ## Tests

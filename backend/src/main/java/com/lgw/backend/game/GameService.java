@@ -72,6 +72,11 @@ import org.slf4j.LoggerFactory;
  * <p>Every change of a game (creation, move, mark, kill, phase, end, interruption) is announced to the change
  * listeners ({@link #addChangeListener}), e.g. to push it to the players.
  *
+ * <p>At each connection, the backend asks the core which games it runs ({@code LIST_GAMES}): those it no longer knows
+ * (it crashed, or they ended while the connection was down) are interrupted.
+ *
+ * <p>A game that is over stays readable for a while (the retention), then is forgotten when another one starts.
+ *
  * <p>Each game keeps a copy of its map set, taken from the {@link MapService} when the game starts, so the
  * frontend can draw it even if the core's map sets change later.
  */
@@ -109,6 +114,9 @@ public class GameService implements CoreEventListener {
      * of the core). The API refuses shorter ones before asking the core.
      */
     public static final int MIN_PHASE_DURATION_SECONDS = 60;
+
+    /** How long a game that is over stays readable, by default. */
+    static final Duration DEFAULT_RETENTION = Duration.ofHours(6);
 
     /** The ability whose acceptance is answered by {@code VOTE_CAST}. */
     static final String VOTE = "VOTE";
@@ -155,6 +163,7 @@ public class GameService implements CoreEventListener {
     private final Duration responseTimeout;
     private final Clock clock;
     private final Supplier<String> idGenerator;
+    private final Duration retention;
 
     private final Map<String, Game> games = new ConcurrentHashMap<>();
     private final Map<String, PendingCreation> pendingCreations = new ConcurrentHashMap<>();
@@ -178,7 +187,13 @@ public class GameService implements CoreEventListener {
     /** @param idGenerator ids of the new games (see {@link com.lgw.backend.deploy.VersionedIds}) */
     public GameService(CoreCommandSender sender, MapService maps, RoleService roles, Duration responseTimeout,
                        Supplier<String> idGenerator) {
-        this(sender, maps, roles::findStored, responseTimeout, Clock.systemUTC(), idGenerator);
+        this(sender, maps, roles, responseTimeout, idGenerator, DEFAULT_RETENTION);
+    }
+
+    /** @param retention how long a game that is over stays readable */
+    public GameService(CoreCommandSender sender, MapService maps, RoleService roles, Duration responseTimeout,
+                       Supplier<String> idGenerator, Duration retention) {
+        this(sender, maps, roles::findStored, responseTimeout, Clock.systemUTC(), idGenerator, retention);
     }
 
     private GameService(CoreCommandSender sender, MapService maps, Function<String, Optional<GameRole>> roles,
@@ -194,12 +209,18 @@ public class GameService implements CoreEventListener {
     /** @param roles finds a stored role by name, without asking the core */
     GameService(CoreCommandSender sender, MapService maps, Function<String, Optional<GameRole>> roles,
                 Duration responseTimeout, Clock clock, Supplier<String> idGenerator) {
+        this(sender, maps, roles, responseTimeout, clock, idGenerator, DEFAULT_RETENTION);
+    }
+
+    GameService(CoreCommandSender sender, MapService maps, Function<String, Optional<GameRole>> roles,
+                Duration responseTimeout, Clock clock, Supplier<String> idGenerator, Duration retention) {
         this.sender = sender;
         this.maps = maps;
         this.roles = roles;
         this.responseTimeout = responseTimeout;
         this.clock = clock;
         this.idGenerator = idGenerator;
+        this.retention = retention;
     }
 
     private static final Function<String, Optional<GameRole>> NO_ROLES = name -> Optional.empty();
@@ -688,6 +709,7 @@ public class GameService implements CoreEventListener {
             case CoreEvent.GameEnded ended -> onGameEnded(ended);
             case CoreEvent.Error error -> log.warn("Core reported an error: {}", error.reason());
             case CoreEvent.CoreShutdown shutdown -> onCoreShutdown(shutdown);
+            case CoreEvent.GameList list -> onGameList(list);
             case CoreEvent.DeathAbilityAvailable available -> onDeathAbilityAvailable(available);
             case CoreEvent.MarksCounted counted -> onMarksCounted(counted);
             case CoreEvent.BearGrowled growled -> onBearGrowled(growled);
@@ -704,6 +726,18 @@ public class GameService implements CoreEventListener {
                 // Map and role answers: handled by MapService and RoleService.
             }
         }
+    }
+
+    @Override
+    public void onCoreConnected() {
+        // Must not block the reader thread. An older core answers with an ERROR: the games then stay as they are.
+        Thread.ofVirtual().name("game-list").start(() -> {
+            try {
+                sender.send(new CoreCommand.ListGames());
+            } catch (IOException e) {
+                log.warn("Cannot ask the core for its running games: {}", e.getMessage());
+            }
+        });
     }
 
     @Override
@@ -726,6 +760,7 @@ public class GameService implements CoreEventListener {
                 pending == null ? null : pending.profiles(),
                 pending == null || pending.compositionVisible(),
                 pending != null && pending.teamsVisible());
+        forgetOldGames();
         games.put(game.id(), game);
         changed(game.id());
         log.info("Game {} started on map {}: roles {}, positions {}, {} {}",
@@ -1241,6 +1276,38 @@ public class GameService implements CoreEventListener {
                 listener.accept(game.finished(now));
             } catch (RuntimeException e) {
                 log.warn("An end listener failed for game {}", event.gameId(), e);
+            }
+        }
+    }
+
+    /**
+     * The games the core does not run any more will never go on. The core registers a game before announcing its
+     * creation, and announces its end before removing it: a game missing here has nothing left to tell.
+     */
+    private void onGameList(CoreEvent.GameList event) {
+        if (event.gameIds() == null) {
+            return;
+        }
+        Set<String> known = Set.copyOf(event.gameIds());
+        for (Game game : games.values()) {
+            if (game.status() == GameStatus.RUNNING && !known.contains(game.id())) {
+                log.warn("Game {} is no longer known by the core: interrupted", game.id());
+                game.interrupt("the core no longer runs this game", clock.instant());
+                changed(game.id());
+            }
+        }
+    }
+
+    /** Forgets the games over for longer than the retention: whoever still follows them is told they are gone. */
+    private void forgetOldGames() {
+        Instant limit = clock.instant().minus(retention);
+        for (Game game : games.values()) {
+            if (game.isOverSince(limit)) {
+                games.remove(game.id());
+                pendingEvents.remove(game.id());
+                pendingMarks.remove(game.id());
+                changed(game.id());
+                log.info("Game {} forgotten: over for more than {}", game.id(), retention);
             }
         }
     }
