@@ -10,6 +10,10 @@ gradlew    text eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
+# Docker: Dockerfiles and the nginx templates stay LF in the images
+Dockerfile text eol=lf
+*.template text eol=lf
+
 # Binaries
 *.jar binary
 *.png binary

@@ -1,0 +1,30 @@
+# HTTP sessions (the Discord login) kept in PostgreSQL: players stay logged in across restarts and redeploys. So are the
+# games that ended (package history), to balance the roles.
+# Enabled by docker compose (SPRING_PROFILES_ACTIVE=postgres). Outside Docker: `docker compose up -d db` with its port
+# published (see docker-compose.yml), then `--spring.profiles.active=postgres` (the defaults below match it).
+spring:
+  autoconfigure:
+    exclude: []
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/lgw}
+    username: ${POSTGRES_USER:lgw}
+    password: ${POSTGRES_PASSWORD:change-me}
+  # Creates the tables of the history of the games, if missing.
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/history-schema-postgresql.sql
+  session:
+    jdbc:
+      # Creates the SPRING_SESSION tables at the first start (kept afterwards: the script skips what exists).
+      initialize-schema: always
+      schema: classpath:db/session-schema-postgresql.sql
+    # A session ends after this long without any request.
+    timeout: ${LGW_SESSION_TIMEOUT:30d}
+
+server:
+  servlet:
+    session:
+      cookie:
+        # Persistent cookie: the login also survives closing the browser.
+        max-age: ${LGW_SESSION_TIMEOUT:30d}

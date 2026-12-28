@@ -1,0 +1,3 @@
+# Map sets bundled with the core, one JSON file per line.
+hamlet.json
+village.json

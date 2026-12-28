@@ -1,10 +1,73 @@
-# Loup Garou World orchestration.
-# The core / backend / frontend services will be enabled once their Dockerfile exists
-# (each Dockerfile lives in its own subproject).
+# Loup Garou World orchestration: db and core, then backend, then frontend.
+#
+#   cp .env.example .env                    # ports, profile
+#   cp backend/.env.example backend/.env    # Discord credentials (not needed with the dev profile)
+#   docker compose up --build               # → http://localhost:5173
+#
+# Each service waits for the previous one to be healthy (see the HEALTHCHECK of each Dockerfile).
+#
+# The ports only listen on 127.0.0.1 (BIND_ADDRESS): on a server, an HTTPS reverse proxy (Caddy…) in
+# front of the frontend port is the only way in.
 
 name: lgw
 
 services:
+  core:
+    build: ./core
+    environment:
+      CORE_SOCKET_PORT: ${CORE_SOCKET_PORT:-9000}
+    # Only the backend talks to the core: the port stays inside the network.
+    expose:
+      - "${CORE_SOCKET_PORT:-9000}"
+    restart: unless-stopped
+    networks:
+      - lgw
+
+  backend:
+    build: ./backend
+    depends_on:
+      core:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+    # Discord credentials: the same backend/.env as when the backend runs outside Docker.
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      CORE_SOCKET_HOST: core
+      LGW_CORE_PORT: ${CORE_SOCKET_PORT:-9000}
+      # Where the browser lands after the Discord login: the public address (https://your.domain on a server).
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      # postgres: sessions (Discord login) kept in the db, so nobody has to log in again after a redeploy.
+      # SPRING_PROFILES_ACTIVE of .env is added: empty = Discord login; "dev" = no Discord, dev login.
+      SPRING_PROFILES_ACTIVE: postgres${SPRING_PROFILES_ACTIVE:+,${SPRING_PROFILES_ACTIVE}}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-lgw}
+      POSTGRES_USER: ${POSTGRES_USER:-lgw}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      # How long a login lasts without any visit (Spring duration: 30d, 12h…).
+      LGW_SESSION_TIMEOUT: ${LGW_SESSION_TIMEOUT:-30d}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-8080}:8080"
+    restart: unless-stopped
+    networks:
+      - lgw
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend:8080
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-5173}:80"
+    restart: unless-stopped
+    networks:
+      - lgw
+
+  # Sessions of the backend (SPRING_SESSION tables, created by the backend). The data lives in the db-data
+  # volume: it survives `docker compose down` and rebuilds (not `down -v`).
   db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -12,38 +75,20 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-lgw}
       POSTGRES_USER: ${POSTGRES_USER:-lgw}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+    # Only the backend talks to the db: the port stays inside the network (a Postgres of the host may already
+    # use 5432). To reach it from the host (backend run outside Docker), publish it in a docker-compose.override.yml:
+    #   services: { db: { ports: ["127.0.0.1:5432:5432"] } }
+    expose:
+      - "5432"
     volumes:
       - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lgw} -d ${POSTGRES_DB:-lgw}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
     networks:
       - lgw
-
-  # core:
-  #   build: ./core
-  #   expose:
-  #     - "${CORE_SOCKET_PORT:-9000}"
-  #   networks:
-  #     - lgw
-
-  # backend:
-  #   build: ./backend
-  #   depends_on:
-  #     - db
-  #     - core
-  #   ports:
-  #     - "${BACKEND_PORT:-8080}:8080"
-  #   networks:
-  #     - lgw
-
-  # frontend:
-  #   build: ./frontend
-  #   depends_on:
-  #     - backend
-  #   ports:
-  #     - "${FRONTEND_PORT:-5173}:80"
-  #   networks:
-  #     - lgw
 
 volumes:
   db-data:

@@ -1,0 +1,21 @@
+{
+  "name": "hamlet",
+  "description": "A handful of houses around a well. For small games (2 to 4 players).",
+  "nodes": [
+    {"name": "well", "capacity": 4},
+    {"name": "barn", "capacity": 2},
+    {"name": "orchard", "capacity": 2},
+    {"name": "chapel", "capacity": 2}
+  ],
+  "edges": [
+    ["well", "barn"],
+    ["well", "orchard"],
+    ["well", "chapel"],
+    ["barn", "orchard"]
+  ],
+  "spawns": {
+    "2": ["barn", "chapel"],
+    "3": ["barn", "orchard", "chapel"],
+    "4": ["well", "barn", "orchard", "chapel"]
+  }
+}

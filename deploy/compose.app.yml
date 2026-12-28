@@ -1,0 +1,67 @@
+# Loup Garou World, deployment without downtime: one version of the app (core, backend, frontend), run as the
+# project lgw-<version> next to the other versions still holding games. Run by deploy/lgw.sh, which sets
+# LGW_VERSION (v then lowercase letters and digits), with the .env of the repository. See deploy/README.md.
+#
+# Networks: core and backend talk on the project's own network (the name `core` stays inside the version). The
+# backend and the frontend also join lgw-shared, under names carrying the version (backend-v…, frontend-v…):
+# the plain service names exist there once per version.
+
+services:
+  core:
+    build: ../core
+    environment:
+      CORE_SOCKET_PORT: ${CORE_SOCKET_PORT:-9000}
+    expose:
+      - "${CORE_SOCKET_PORT:-9000}"
+    labels:
+      lgw.version: ${LGW_VERSION:?LGW_VERSION is set by deploy/lgw.sh}
+    restart: unless-stopped
+    networks:
+      - internal
+
+  backend:
+    build: ../backend
+    depends_on:
+      core:
+        condition: service_healthy
+    env_file:
+      - path: ../backend/.env
+        required: false
+    environment:
+      # Prefix of the ids of the lobbies and games: the edge sends them back to this version.
+      LGW_VERSION: ${LGW_VERSION}
+      CORE_SOCKET_HOST: core
+      LGW_CORE_PORT: ${CORE_SOCKET_PORT:-9000}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      SPRING_PROFILES_ACTIVE: postgres${SPRING_PROFILES_ACTIVE:+,${SPRING_PROFILES_ACTIVE}}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-lgw}
+      POSTGRES_USER: ${POSTGRES_USER:-lgw}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      LGW_SESSION_TIMEOUT: ${LGW_SESSION_TIMEOUT:-30d}
+    labels:
+      lgw.version: ${LGW_VERSION}
+    restart: unless-stopped
+    networks:
+      internal:
+      shared:
+        aliases: ["backend-${LGW_VERSION}"]
+
+  frontend:
+    build: ../frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend-${LGW_VERSION}:8080
+    labels:
+      lgw.version: ${LGW_VERSION}
+    restart: unless-stopped
+    networks:
+      shared:
+        aliases: ["frontend-${LGW_VERSION}"]
+
+networks:
+  internal:
+  shared:
+    external: true
+    name: lgw-shared

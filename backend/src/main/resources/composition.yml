@@ -1,0 +1,43 @@
+# Balanced compositions ("balancedRoles" in the lobby settings): the roles are drawn at random when the game starts, so
+# that the sum of their weights is close to 0: the village and the werewolves then have similar chances to win. Restart
+# the backend after a change.
+#
+# To adjust a deployed backend without rebuilding it, put a composition.yml next to it (its working directory) with
+# only the values to change: they win over these ones.
+lgw:
+  composition:
+    # A role that helps the village against the werewolves weighs more than 0, one that helps the werewolves less than 0.
+    # The stronger the role, the further from 0. A role without a weight here is never drawn. Decimals are allowed (0.5).
+    weights:
+      # Village
+      villager: 1
+      idiot: 1.25
+      little_girl: 2.5
+      bear_tamer: 4
+      bodyguard: 3
+      hunter: 3
+      witch: 4
+      # Replaces the seer when the host chooses it ("chattySeer" in the lobby settings): never drawn along with her.
+      chatty_seer: 4.5
+      seer: 5
+      # Werewolves
+      werewolf: -6
+      trickster_werewolf: -7
+      warwick: -8
+      infect_father: -10
+      # Solo: against both sides, so about 0. They already cost the village the weight of the villager they replace. The
+      # white werewolf leans to the werewolves: it marks with them. solo-chance and players-per-solo tell how many there are.
+      assassin: 0
+      kira: 0
+      white_werewolf: -2
+      # Wins with their couple, against both sides, and only helps the village if the couple dies.
+      cupid: 0.5
+    # How far from 0 the sum may be (decimals allowed). When no draw gets there (few players), the closest one is taken.
+    tolerance: 1
+    # At most one werewolf per this many players, always at least one (decimals allowed): 2.6 is 1 for up to 5 players, 2
+    # from 6, 3 from 8, 4 from 11. When there can only be one, its role is drawn first, all as likely.
+    players-per-werewolf: 2.6
+    # The chance of each player to have a solo role (0 to 1): the more players, the more solo ones; at most one per
+    # players-per-solo players.
+    solo-chance: 0.1
+    players-per-solo: 4
