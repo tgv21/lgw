@@ -13,10 +13,12 @@ import com.lgw.core.role.RoleCatalog;
 import com.lgw.core.role.StandardRoles;
 import com.lgw.core.protocol.CreateGameMessage;
 import com.lgw.core.protocol.EventRejectedMessage;
+import com.lgw.core.protocol.GameListMessage;
 import com.lgw.core.protocol.GameRejectedMessage;
 import com.lgw.core.protocol.GetMarksMessage;
 import com.lgw.core.protocol.GetMapMessage;
 import com.lgw.core.protocol.KillPlayerMessage;
+import com.lgw.core.protocol.ListGamesMessage;
 import com.lgw.core.protocol.ListMapsMessage;
 import com.lgw.core.protocol.ListRolesMessage;
 import com.lgw.core.protocol.MapListMessage;
@@ -319,6 +321,16 @@ class CommandHandlerTest {
     @Test
     void rejectsAMoveInAnUnknownGame() {
         assertMoveRejected(handler.handle(new MovePlayerMessage("nope", "p1", "b")), "nope", "unknown game: nope");
+    }
+
+    @Test
+    void listsTheRunningGames() {
+        assertEquals(Optional.of(new GameListMessage(List.of())), handler.handle(new ListGamesMessage()));
+
+        create("g2", PLAYERS, ROLES);
+        create("g1", PLAYERS, ROLES);
+
+        assertEquals(Optional.of(new GameListMessage(List.of("g1", "g2"))), handler.handle(new ListGamesMessage()));
     }
 
     @Test

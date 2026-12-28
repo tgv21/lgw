@@ -91,6 +91,13 @@ public final class GameManager {
         return sessions.containsKey(gameId);
     }
 
+    /**
+     * @return the ids of the running games, sorted. A game is only left out once its end was notified to the listener.
+     */
+    public List<GameId> runningGames() {
+        return sessions.keySet().stream().sorted(Comparator.comparing(GameId::value)).toList();
+    }
+
     public int runningGameCount() {
         return sessions.size();
     }

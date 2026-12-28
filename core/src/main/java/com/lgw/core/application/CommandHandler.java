@@ -17,11 +17,13 @@ import com.lgw.core.map.MapCatalog;
 import com.lgw.core.protocol.BreakTieMessage;
 import com.lgw.core.protocol.CreateGameMessage;
 import com.lgw.core.protocol.EventRejectedMessage;
+import com.lgw.core.protocol.GameListMessage;
 import com.lgw.core.protocol.GameRejectedMessage;
 import com.lgw.core.protocol.GetMarksMessage;
 import com.lgw.core.protocol.GetMapMessage;
 import com.lgw.core.protocol.IncomingMessage;
 import com.lgw.core.protocol.KillPlayerMessage;
+import com.lgw.core.protocol.ListGamesMessage;
 import com.lgw.core.protocol.ListMapsMessage;
 import com.lgw.core.protocol.ListRolesMessage;
 import com.lgw.core.protocol.MapNotFoundMessage;
@@ -46,7 +48,7 @@ import java.util.Optional;
 /**
  * Translates backend messages into engine calls.
  *
- * <p>Returns the immediate reply to map queries, and when a request is refused before reaching a game. Everything that
+ * <p>Returns the immediate reply to map, role and game list queries, and when a request is refused before reaching a game. Everything that
  * happens inside a game (creation, accepted/refused events, end) is reported asynchronously through
  * the {@link com.lgw.core.session.GameListener}.
  */
@@ -94,6 +96,8 @@ public final class CommandHandler {
             case UseAbilityMessage use -> useAbility(use);
             case ListRolesMessage ignored -> Optional.of(RoleViews.list(roles));
             case GetMarksMessage get -> getMarks(get);
+            case ListGamesMessage ignored -> Optional.of(new GameListMessage(
+                    gameManager.runningGames().stream().map(GameId::value).toList()));
             case SendCoupleMessageMessage send -> sendCoupleMessage(send);
             case SkipPhaseMessage skip -> skipPhase(skip);
             case BreakTieMessage choice -> submit(choice.gameId(), EventTypes.BREAK_TIE, () -> new BreakTieEvent(

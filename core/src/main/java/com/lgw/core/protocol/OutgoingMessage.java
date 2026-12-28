@@ -53,7 +53,8 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
         @JsonSubTypes.Type(value = MayorElectedMessage.class, name = "MAYOR_ELECTED"),
         @JsonSubTypes.Type(value = TieBreakStartedMessage.class, name = "TIE_BREAK_STARTED"),
         @JsonSubTypes.Type(value = SuccessionOpenedMessage.class, name = "SUCCESSION_OPENED"),
-        @JsonSubTypes.Type(value = MayorNamedMessage.class, name = "MAYOR_NAMED")
+        @JsonSubTypes.Type(value = MayorNamedMessage.class, name = "MAYOR_NAMED"),
+        @JsonSubTypes.Type(value = GameListMessage.class, name = "GAME_LIST")
 })
 public sealed interface OutgoingMessage
         permits GameCreatedMessage, GameRejectedMessage, PlayerKilledMessage, PlayerMovedMessage,
@@ -66,5 +67,5 @@ public sealed interface OutgoingMessage
         CoupleChatMessage, RoleGuessedMessage, PreyChosenMessage, InfectionArmedMessage, PlayerInfectedMessage,
         InfectionAnnouncedMessage, PlayerTeleportedMessage, PlacesEnlargedMessage,
         PhaseSkipVotedMessage, MayorElectedMessage, TieBreakStartedMessage, SuccessionOpenedMessage,
-        MayorNamedMessage {
+        MayorNamedMessage, GameListMessage {
 }

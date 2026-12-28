@@ -20,10 +20,11 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
         @JsonSubTypes.Type(value = SkipPhaseMessage.class, name = "SKIP_PHASE"),
         @JsonSubTypes.Type(value = BreakTieMessage.class, name = "BREAK_TIE"),
         @JsonSubTypes.Type(value = NameSuccessorMessage.class, name = "NAME_SUCCESSOR"),
-        @JsonSubTypes.Type(value = RemoveCorpseMessage.class, name = "REMOVE_CORPSE")
+        @JsonSubTypes.Type(value = RemoveCorpseMessage.class, name = "REMOVE_CORPSE"),
+        @JsonSubTypes.Type(value = ListGamesMessage.class, name = "LIST_GAMES")
 })
 public sealed interface IncomingMessage
         permits CreateGameMessage, KillPlayerMessage, MovePlayerMessage, ListMapsMessage, GetMapMessage,
         UseAbilityMessage, ListRolesMessage, GetMarksMessage, SendCoupleMessageMessage, SkipPhaseMessage,
-        BreakTieMessage, NameSuccessorMessage, RemoveCorpseMessage {
+        BreakTieMessage, NameSuccessorMessage, RemoveCorpseMessage, ListGamesMessage {
 }
