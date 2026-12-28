@@ -62,6 +62,13 @@ final class Lobby {
         this.randomTeams = balancedRoles || settings.randomTeams() == null ? null : new TreeMap<>(settings.randomTeams());
     }
 
+    /** The current settings, as the host would choose them again. */
+    Settings settings() {
+        return new Settings(map, roles == null ? null : new LinkedHashMap<>(roles), phaseDurationSeconds,
+                moveCooldownSeconds, compositionVisible, teamsVisible,
+                randomTeams == null ? null : new TreeMap<>(randomTeams), balancedRoles, randomCouple, chattySeer);
+    }
+
     /** The host only chooses seers: whether they are chatty is a setting of its own ({@link #chattySeer}). */
     private static Map<String, Integer> withOneSeer(Map<String, Integer> chosen) {
         Map<String, Integer> roles = new LinkedHashMap<>(chosen);

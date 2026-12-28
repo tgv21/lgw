@@ -112,6 +112,7 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 | `POST /api/lobbies/{id}/host`     | `{"memberId":"bob"}`                          | 200 + lobby: the host hands the lobby over to another member. Host only (403); 409 if not a member or the game has started |
 | `PUT /api/lobbies/{id}/settings`  | `{"map":"village","roles":null,"phaseDurationSeconds":null,"moveCooldownSeconds":null,"compositionVisible":true,"teamsVisible":false}` | 200 + lobby. Host only (403); 400 if a value is out of bounds |
 | `POST /api/lobbies/{id}/start`    |                                               | 200 + lobby with `gameId`. Host only (403); 409 if not ready; 422 if the core rejects the configuration |
+| `POST /api/games/{id}/rematch`    |                                               | 200 + lobby: once the game is over (ended or interrupted), its players gather again (see below). 403 if not one of its players; 404 if unknown; 409 if it is still running, was not started from a lobby, if the player is still alive in another game, or if the rematch started without them |
 
 A lobby is `WAITING`, `STARTING` (with the core), `STARTED`, then `CLOSED` once its game is over (ended or
 interrupted): a closed lobby leaves `GET /api/lobbies` and is forgotten, the game stays readable. Without chosen `roles`, the
@@ -135,6 +136,11 @@ leaves, the first member (in order of arrival) who has the lobby open becomes th
 the last member leaving deletes the lobby. The host may also hand the lobby over at any time (`POST /host`).
 The backend notices a closed stream when it next writes to it, at the latest at the next heartbeat
 (`lgw.live.heartbeat`, 20s).
+
+**Playing again.** The first player who asks for a rematch creates a lobby with the settings of the last game and becomes
+its host; the others who ask join that lobby. Nobody is added without asking. If everybody left it, or its game is over too,
+the next one who asks creates another. The route is under `/api/games` so that the edge router of the deployments
+(`deploy/README.md`) reaches the version holding the game.
 
 **Leaving a game for another lobby.** A player who closes the page of a running game may come back to it at any
 time. But joining another lobby (`POST /join`) or creating one (`POST /api/lobbies`) abandons the games where they

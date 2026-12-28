@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  * Turns lobby errors into {@code application/problem+json} responses. The errors of the game start (rejected
  * by the core, core unavailable) are handled by {@link com.lgw.backend.game.GameExceptionHandler}.
  */
-@RestControllerAdvice(assignableTypes = LobbyController.class)
+@RestControllerAdvice(assignableTypes = {LobbyController.class, RematchController.class})
 public class LobbyExceptionHandler {
 
     @ExceptionHandler
