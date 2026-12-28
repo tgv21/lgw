@@ -47,6 +47,7 @@ import PhaseSkip from '../components/PhaseSkip.vue'
 import PhaseSky from '../components/PhaseSky.vue'
 import MapBoard from '../components/MapBoard.vue'
 import PlayerList from '../components/PlayerList.vue'
+import RematchButton from '../components/RematchButton.vue'
 import RolePanel from '../components/RolePanel.vue'
 import RolesInPlay from '../components/RolesInPlay.vue'
 
@@ -395,10 +396,14 @@ async function nameSuccessor(target: string) {
           Gagnants : {{ winnerNames }}
         </template>
       </p>
-      <RouterLink :to="{ name: 'lobbies' }" class="btn-primary mt-4">Nouvelle partie</RouterLink>
+      <div class="mt-4 flex flex-wrap justify-center gap-3">
+        <RematchButton v-if="me" :game-id="id" />
+        <RouterLink :to="{ name: 'lobbies' }" :class="me ? 'btn-ghost' : 'btn-primary'">Retour à l'accueil</RouterLink>
+      </div>
     </div>
     <div v-else-if="game.status === 'INTERRUPTED'" class="card border-wolf text-center text-wolf">
-      Partie interrompue : {{ game.interruptionReason }}
+      <p>Partie interrompue : {{ game.interruptionReason }}</p>
+      <RematchButton v-if="me" :game-id="id" class="mt-4" />
     </div>
 
     <!-- The dead hunter: hard to miss, it only lasts until the end of the next phase. -->

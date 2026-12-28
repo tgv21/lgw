@@ -37,6 +37,8 @@ export const api = {
   game: (gameId: string) => http.get<Game>(`/api/games/${id(gameId)}`),
   /** Server-Sent Events of a game, as the player sees it (see useLive). */
   gameEvents: (gameId: string) => `/api/games/${id(gameId)}/events`,
+  /** Once the game is over: the lobby where its players gather again, created with the same settings or joined. */
+  rematch: (gameId: string) => http.post<Lobby>(`/api/games/${id(gameId)}/rematch`),
   gameMap: (gameId: string) => http.get<GameMap>(`/api/games/${id(gameId)}/map`),
   move: (gameId: string, destination: string) => http.post<Game>(`/api/games/${id(gameId)}/moves`, { destination }),
   /** `extra`: the second lover for `PAIR`, the role named for `GUESS`. */
