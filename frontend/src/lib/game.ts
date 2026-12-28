@@ -751,7 +751,7 @@ export function findPlayer(game: Game | null | undefined, playerId: string | nul
 /**
  * Whether the viewer knows who is on `place`. While the game runs, the backend only sends a living player
  * the positions of the players on their own place: the other places may hold players they cannot see.
- * The dead and the spectators see every place.
+ * The dead see every place, the spectators none.
  */
 export function seesPlace(game: Game | null | undefined, viewerId: string | null | undefined, place: string): boolean {
   if (seesEverything(game, viewerId)) return true
@@ -760,13 +760,14 @@ export function seesPlace(game: Game | null | undefined, viewerId: string | null
 }
 
 /**
- * Whether the viewer watches the whole map: once the game is over, a spectator, or a dead player whose corpse is gone
- * (while it lies on the map, they may yet be brought back to life: they see nothing, see `awaitsBurial`).
+ * Whether the viewer watches the whole map: once the game is over, or a dead player whose corpse is gone
+ * (while it lies on the map, they may yet be brought back to life: they see nothing, see `awaitsBurial`). A spectator
+ * only knows what is public.
  */
 export function seesEverything(game: Game | null | undefined, viewerId: string | null | undefined): boolean {
   if (!game || game.status !== 'RUNNING') return true
   const me = findPlayer(game, viewerId)
-  return !me || (!me.alive && !corpseOf(game, me.id))
+  return Boolean(me && !me.alive && !corpseOf(game, me.id))
 }
 
 /** Whether the viewer is dead and their corpse still lies on the map: until it is gone, they see nothing. */
