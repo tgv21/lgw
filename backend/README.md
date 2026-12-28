@@ -6,7 +6,7 @@ Backend of Loup Garou World: accounts, games, persistence, and gateway between t
 - **Authentication**: OAuth2 with Discord
 - **To the frontend**: REST API
 - **To the core**: TCP socket client, port given as program argument
-- **Database**: PostgreSQL, for the HTTP sessions (`postgres` profile)
+- **Database**: PostgreSQL, for the HTTP sessions and the history of the games (`postgres` profile)
 
 ## Run
 
@@ -380,6 +380,15 @@ draws the roles when the game starts, and nobody knows them, not even the host (
 `teams` in the lobby; `rolesInPlay: null` and `teamsInPlay` in the game, until it is over). Every role of a team is as
 likely; one with a power is drawn once (a solo one again only when they all were), the simple villager and werewolf as
 often as they come. `roles`, `compositionVisible` and `teamsVisible` are then ignored.
+
+**History of the games**: with the `postgres` profile, each game that ends is kept in PostgreSQL (tables `finished_game`
+and `finished_game_player`): map, number of players, duration, sum of the weights, winning team, and for each player their
+role, teams, fate and whether they won, but not who they are. The interrupted games are not kept. To see how often each team
+and role wins, and adjust `composition.yml`, from the root of the repository:
+
+```bash
+docker compose exec -T db psql -U lgw -d lgw < backend/stats/balance.sql
+```
 
 With `chattySeer: true` (off by default, told to every member), every seer of the game is a `chatty_seer`: the `seer`
 chosen by the host becomes one, and the drawn compositions draw a `chatty_seer` instead of a `seer`. Otherwise there is no

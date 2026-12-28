@@ -431,6 +431,8 @@ final class Game {
     private static final String HUNTER = "HUNTER";
     /** The role of the players who shoot once dead. */
     private static final String HUNTER_ROLE = "hunter";
+    /** The role that forms a couple: without one, the couple was drawn at random. */
+    private static final String CUPID_ROLE = "cupid";
     private static final String KIRA = "KIRA";
     private static final String WHITE_WEREWOLF = "WHITE_WEREWOLF";
     private static final String LOVE = "LOVE";
@@ -927,6 +929,19 @@ final class Game {
         this.winningTeam = winningTeam;
         this.winners = winners == null ? List.of() : List.copyOf(winners);
         log.add(GameView.LogEntry.end(at, phase, day, winningTeam, this.winners));
+    }
+
+    /** What to keep of the game, once it ended. */
+    synchronized FinishedGame finished(Instant endedAt) {
+        List<FinishedGame.Player> players = new ArrayList<>(roles.size());
+        roles.forEach((player, role) -> {
+            boolean survived = Boolean.TRUE.equals(alive.get(player));
+            players.add(new FinishedGame.Player(role, baseTeams.get(player), teams.get(player), survived,
+                    winners.contains(player), survived ? null : deathCauses.get(player)));
+        });
+        return new FinishedGame(id, mapName, createdAt, endedAt, day, phase,
+                phaseDuration == null ? null : phaseDuration.toSeconds(), moveCooldown.toSeconds(),
+                !couples.isEmpty() && !roles.containsValue(CUPID_ROLE), winningTeam, List.copyOf(players));
     }
 
     synchronized void interrupt(String reason, Instant at) {
