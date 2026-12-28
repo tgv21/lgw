@@ -391,8 +391,9 @@ ignored; `compositionVisible` and `teamsVisible` apply once the game runs, so wi
 does not know the roles either. Each role has a weight in
 [`composition.yml`](src/main/resources/composition.yml), above 0 if it helps the village, below 0 if it helps the werewolves, about 0 for the solo roles (against both):
 random compositions are drawn until the sum of the weights is within `tolerance` of 0 (else the closest one is taken). At
-least one werewolf and one villager; at most one werewolf per `players-per-werewolf` players and one solo player per
-`players-per-solo`; a role without a weight is never drawn. The weights and the tolerance may be decimal (`0.5`). A `composition.yml` in the working directory of the
+least one werewolf and one villager; at most one werewolf per `players-per-werewolf` players (2.6: a single one up to 5
+players, whose role is then drawn first, all as likely). Each player has a `solo-chance` to play alone, at most one per
+`players-per-solo`. A role without a weight is never drawn. All but `players-per-solo` may be decimal (`0.5`). A `composition.yml` in the working directory of the
 backend overrides the packaged values, one by one.
 
 **Secret roles**: while a game runs, a player sees their own role and team only (a werewolf also sees the

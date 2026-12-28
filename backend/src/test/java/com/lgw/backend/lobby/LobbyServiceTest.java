@@ -52,7 +52,8 @@ class LobbyServiceTest {
     private final LobbyService lobbies = new LobbyService(games, maps, roles, PHASE, COOLDOWN,
             Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC), () -> "l" + ids.incrementAndGet(),
             GRACE, this::later, new CompositionProperties(
-                    Map.of("villager", BigDecimal.ONE, "werewolf", BigDecimal.ONE.negate()), BigDecimal.ZERO, 2, 5));
+                    Map.of("villager", BigDecimal.ONE, "werewolf", BigDecimal.ONE.negate()), BigDecimal.ZERO, BigDecimal.TWO,
+                    BigDecimal.ZERO, 5));
 
     /** A task the service asked to run later: the test runs it with {@link #runDelayed}. */
     private static final class Delayed {

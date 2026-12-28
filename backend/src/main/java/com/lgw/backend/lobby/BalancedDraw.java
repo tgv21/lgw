@@ -12,9 +12,11 @@ import org.slf4j.LoggerFactory;
 /**
  * Draws a whole composition at random, balanced: the sum of the weights of its roles is close to 0.
  *
- * <p>Compositions are drawn (a random size for each team, then its roles, see {@link RoleDraw}) until one is within the
- * tolerance; if none is after {@value #ATTEMPTS} draws, the closest to 0 is taken. There is always at least one
- * werewolf and one villager.
+ * <p>The number of solo players is drawn first, and kept: the more players, the more of them. When there can only be one
+ * werewolf, its role is drawn next, and kept too: the village adapts to it, else the strongest werewolves, the easiest to
+ * balance, would come far more often than the others. Then compositions are drawn (a random number of werewolves, then the
+ * roles, see {@link RoleDraw}) until one is within the tolerance; if none is after {@value #ATTEMPTS} draws, the closest
+ * to 0 is taken. There is always at least one werewolf and one villager.
  */
 final class BalancedDraw {
 
@@ -51,14 +53,18 @@ final class BalancedDraw {
             throw new IllegalArgumentException("cannot draw a balanced composition for " + players + " player(s)");
         }
         List<GameRole> weighted = weighted(roles);
-        int mostWerewolves = Math.max(1, players / properties.playersPerWerewolf());
-        int mostSolos = has(weighted, GameRole.SOLO) ? players / properties.playersPerSolo() : 0;
+        int mostWerewolves = Math.max(1, BigDecimal.valueOf(players)
+                .divideToIntegralValue(properties.playersPerWerewolf()).intValue());
+        int drawnSolos = has(weighted, GameRole.SOLO) ? drawSolos(players) : 0;
+        if (mostWerewolves == 1) {
+            weighted = withOneWerewolf(weighted);
+        }
 
         Map<String, Integer> closest = null;
         for (int i = 0; i < ATTEMPTS; i++) {
             int werewolves = 1 + random.nextInt(mostWerewolves);
             // At least one villager.
-            int solos = random.nextInt(Math.min(mostSolos, players - werewolves - 1) + 1);
+            int solos = Math.min(drawnSolos, players - werewolves - 1);
             Map<String, Integer> teams = new TreeMap<>(Map.of(
                     VILLAGERS, players - werewolves - solos, WEREWOLVES, werewolves, GameRole.SOLO, solos));
             Map<String, Integer> drawn = roleDraw.draw(teams, weighted);
@@ -72,6 +78,25 @@ final class BalancedDraw {
         log.info("No composition of {} players within {} of 0: the closest weighs {}",
                 players, properties.tolerance(), weight(closest));
         return closest;
+    }
+
+    /** Each player has the same chance to play alone, up to a limit. */
+    private int drawSolos(int players) {
+        double chance = properties.soloChance().doubleValue();
+        int solos = 0;
+        for (int i = 0; i < players; i++) {
+            if (random.nextDouble() < chance) {
+                solos++;
+            }
+        }
+        return Math.min(solos, players / properties.playersPerSolo());
+    }
+
+    /** The roles, with a single one left for the werewolves, all as likely. */
+    private List<GameRole> withOneWerewolf(List<GameRole> roles) {
+        List<GameRole> werewolves = roles.stream().filter(role -> role.baseTeam().equals(WEREWOLVES)).toList();
+        GameRole drawn = werewolves.get(random.nextInt(werewolves.size()));
+        return roles.stream().filter(role -> !role.baseTeam().equals(WEREWOLVES) || role == drawn).toList();
     }
 
     /** The sum of the weights of a composition. */
