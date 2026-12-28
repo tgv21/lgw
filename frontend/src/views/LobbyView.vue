@@ -44,6 +44,7 @@ const lobby = computed<Lobby | null>(() => {
     roles: chosen.randomTeams || chosen.balancedRoles ? null : (chosen.roles ?? base.roles ?? automaticRoles(base.members.length)),
     balancedRoles: Boolean(chosen.balancedRoles),
     randomCouple: Boolean(chosen.randomCouple),
+    chattySeer: Boolean(chosen.chattySeer),
     randomRoles: Boolean(chosen.randomTeams),
     teams: chosen.randomTeams ?? base.teams,
     customRoles: chosen.roles !== null,
@@ -171,6 +172,7 @@ async function update(changes: Partial<LobbySettings>) {
     randomTeams: current.randomRoles ? (current.teams ?? {}) : null,
     balancedRoles: current.balancedRoles ?? false,
     randomCouple: current.randomCouple ?? false,
+    chattySeer: current.chattySeer ?? false,
     ...changes,
   }
   const longest = settings.phaseDurationSeconds
@@ -390,10 +392,11 @@ const statusText: Partial<Record<LobbyStatus, string>> = {
   CLOSED: 'La partie est terminée : ce salon est fermé.',
 }
 
-/** The roles of the core (else the known ones), and those of the lobby. */
+/** The roles of the core (else the known ones), and those of the lobby. The chatty seer is a setting, not a choice. */
 const roleNames = computed(() => {
   const names = new Set(roles.value.length ? roles.value.map((r) => r.name) : Object.keys(ROLES))
   Object.keys(lobby.value?.roles ?? {}).forEach((r) => names.add(r))
+  names.delete('chatty_seer')
   return [...names]
 })
 const baseTeam = (role: string) => roles.value.find((r) => r.name === role)?.baseTeam ?? null
@@ -509,6 +512,9 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
         <p v-if="lobby.randomCouple" class="mt-2 text-sm text-ink" data-test="random-couple">
           Deux joueurs tirés au hasard seront amoureux dès le début : ils gagnent ensemble, contre tous. Il n'y a pas de Cupidon.
         </p>
+        <p v-if="lobby.chattySeer && roleMode !== 'auto'" class="mt-2 text-sm text-ink" data-test="chatty-seer">
+          S'il y a une Voyante, elle sera bavarde : le rôle qu'elle voit est annoncé à tous, sans dire de qui il s'agit.
+        </p>
         <p class="mt-2 text-sm text-ink-soft" data-test="composition">
           <template v-if="lobby.compositionVisible">Pendant la partie, chacun voit combien de joueurs vivants ont chaque rôle.</template>
           <template v-else-if="lobby.randomRoles || (lobby.balancedRoles && lobby.teamsVisible)">Pendant la partie, chacun voit seulement combien de joueurs vivants compte chaque camp.</template>
@@ -548,6 +554,10 @@ const roleGroups = computed(() => groupRolesByTeam(roleNames.value, baseTeam))
         <label class="flex items-center gap-2 text-sm">
           <input id="lobby-couple" type="checkbox" class="h-4 w-4 accent-glow" :checked="lobby.randomCouple" @change="setRandomCouple(($event.target as HTMLInputElement).checked)" />
           Couple aléatoire (sans Cupidon)
+        </label>
+        <label v-if="roleMode !== 'auto'" class="flex items-center gap-2 text-sm">
+          <input id="lobby-chatty-seer" type="checkbox" class="h-4 w-4 accent-glow" :checked="lobby.chattySeer" @change="update({ chattySeer: ($event.target as HTMLInputElement).checked })" />
+          Voyante bavarde (à la place de la Voyante)
         </label>
         <div>
           <label class="label" for="lobby-phase">Durée d'un jour et d'une nuit, en secondes</label>

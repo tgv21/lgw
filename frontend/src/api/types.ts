@@ -79,6 +79,8 @@ export interface LobbySettings {
   balancedRoles?: boolean | null
   /** Whether two players drawn at random are lovers from the start, without a cupid; `null` or omitted: no. */
   randomCouple?: boolean | null
+  /** Whether the seers of the game, if any, are chatty: what they see is announced to everybody; `null` or omitted: no. */
+  chattySeer?: boolean | null
 }
 
 export type LobbyStatus = 'WAITING' | 'STARTING' | 'STARTED' | 'CLOSED'
@@ -115,6 +117,8 @@ export interface Lobby {
   balancedRoles?: boolean
   /** Whether two players drawn at random are lovers from the start of the game. */
   randomCouple?: boolean
+  /** Whether the seers of the game, if any, will be chatty seers. */
+  chattySeer?: boolean
   members: LobbyMember[]
   /** What prevents the start, empty when the lobby is ready. */
   problems: string[]
