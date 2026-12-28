@@ -24,12 +24,13 @@ class BalancedDrawTest {
     private static final List<GameRole> ROLES = TEAM_OF.entrySet().stream()
             .map(entry -> new GameRole(entry.getKey(), entry.getValue(), List.of())).toList();
     private static final Map<String, Integer> WEIGHTS = Map.of("villager", 1, "hunter", 4, "witch", 4, "seer", 6,
-            "werewolf", -6, "warwick", -8, "kira", -4);
+            "werewolf", -6, "warwick", -8, "kira", -2);
 
     private static BalancedDraw draw(Map<String, Integer> weights) {
         Map<String, BigDecimal> decimals = new HashMap<>();
         weights.forEach((role, weight) -> decimals.put(role, BigDecimal.valueOf(weight)));
-        return new BalancedDraw(new CompositionProperties(decimals, BigDecimal.ONE, 3, 5), new Random(42));
+        return new BalancedDraw(new CompositionProperties(decimals, BigDecimal.ONE, new BigDecimal("2.6"),
+                new BigDecimal("0.1"), 4), new Random(42));
     }
 
     @Test
@@ -60,12 +61,38 @@ class BalancedDrawTest {
 
                 assertThat(drawn.values().stream().mapToInt(Integer::intValue).sum()).isEqualTo(players);
                 assertThat(draw.weight(drawn)).as("%s", drawn).isBetween(BigDecimal.ONE.negate(), BigDecimal.ONE);
-                assertThat(count(drawn, "WEREWOLF")).isBetween(1, players / 3);
-                assertThat(count(drawn, "SOLO")).isBetween(0, players / 5);
+                assertThat(count(drawn, "WEREWOLF")).isBetween(1, Math.max(1, (int) (players / 2.6)));
+                assertThat(count(drawn, "SOLO")).isBetween(0, players / 4);
                 assertThat(count(drawn, "VILLAGER")).isPositive();
                 seen.add(drawn);
             }
             assertThat(seen).as("%d players", players).hasSizeGreaterThan(1);
+        }
+    }
+
+    @Test
+    void theOnlyWerewolfOfASmallGameIsAnyOfThemAsLikely() {
+        BalancedDraw draw = draw(WEIGHTS);
+        int warwicks = 0;
+        for (int i = 0; i < 2000; i++) {
+            Map<String, Integer> drawn = draw.draw(5, ROLES);
+            assertThat(count(drawn, "WEREWOLF")).isEqualTo(1);
+            warwicks += drawn.getOrDefault("warwick", 0);
+        }
+        assertThat(warwicks).isBetween(900, 1100);
+    }
+
+    @Test
+    void theMorePlayersTheMoreSolos() {
+        BalancedDraw draw = draw(WEIGHTS);
+        double previous = 0;
+        for (int players : new int[] {4, 8, 12, 16}) {
+            int solos = 0;
+            for (int i = 0; i < 2000; i++) {
+                solos += count(draw.draw(players, ROLES), "SOLO");
+            }
+            assertThat(solos / 2000.0).as("%d players", players).isGreaterThan(previous);
+            previous = solos / 2000.0;
         }
     }
 

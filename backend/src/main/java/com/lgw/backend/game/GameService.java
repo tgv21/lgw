@@ -163,6 +163,7 @@ public class GameService implements CoreEventListener {
     /** {@code GET_MARKS} sent and not answered yet, per game, in sending order. Each deque is guarded by itself. */
     private final Map<String, Deque<CompletableFuture<GameMarks>>> pendingMarks = new ConcurrentHashMap<>();
     private final List<Consumer<String>> changeListeners = new CopyOnWriteArrayList<>();
+    private final List<Consumer<FinishedGame>> endListeners = new CopyOnWriteArrayList<>();
 
     /** Without the roles: the night speed of the werewolves ({@code NIGHT_SPEED}) is not shown. */
     public GameService(CoreCommandSender sender, MapService maps, Duration responseTimeout) {
@@ -541,6 +542,14 @@ public class GameService implements CoreEventListener {
      */
     public void addChangeListener(Consumer<String> listener) {
         changeListeners.add(listener);
+    }
+
+    /**
+     * {@code listener} receives each game that ended with its result (not those interrupted), on the thread reading the
+     * core's messages: it must return quickly.
+     */
+    public void addEndListener(Consumer<FinishedGame> listener) {
+        endListeners.add(listener);
     }
 
     /**
@@ -1223,9 +1232,17 @@ public class GameService implements CoreEventListener {
             log.warn("Unknown game {} ended", event.gameId());
             return;
         }
-        game.end(event.winningTeam(), event.winners(), clock.instant());
+        Instant now = clock.instant();
+        game.end(event.winningTeam(), event.winners(), now);
         changed(event.gameId());
         log.info("Game {} ended: {} win ({})", event.gameId(), event.winningTeam(), event.winners());
+        for (Consumer<FinishedGame> listener : endListeners) {
+            try {
+                listener.accept(game.finished(now));
+            } catch (RuntimeException e) {
+                log.warn("An end listener failed for game {}", event.gameId(), e);
+            }
+        }
     }
 
     private void onCoreShutdown(CoreEvent.CoreShutdown event) {

@@ -19,6 +19,7 @@ import com.lgw.backend.testsupport.MutableClock;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -581,6 +582,30 @@ class GameServiceTest {
         core.push(new CoreEvent.GameEnded(game.id(), "WEREWOLF", List.of("carol")));
 
         assertThat(service.getGame(game.id()).phaseEndsAt()).isNull();
+    }
+
+    @Test
+    void anEndedGameIsHandedOverOnceWithTheFateOfEachPlayer() throws Exception {
+        List<FinishedGame> finished = new ArrayList<>();
+        service.addEndListener(finished::add);
+        GameView game = startGame();
+        Instant start = clock.instant();
+        clock.advance(Duration.ofSeconds(90));
+        core.push(new CoreEvent.PlayerKilled(game.id(), "carol", null, "VOTE"),
+                new CoreEvent.GameEnded(game.id(), "VILLAGER", List.of("alice", "bob")));
+
+        assertThat(finished).hasSize(1);
+        FinishedGame result = finished.getFirst();
+        assertThat(result.id()).isEqualTo(game.id());
+        assertThat(result.startedAt()).isEqualTo(start);
+        assertThat(result.endedAt()).isEqualTo(start.plusSeconds(90));
+        assertThat(result.days()).isEqualTo(1);
+        assertThat(result.randomCouple()).isFalse();
+        assertThat(result.winningTeam()).isEqualTo("VILLAGER");
+        assertThat(result.players()).containsExactlyInAnyOrder(
+                new FinishedGame.Player("villager", "VILLAGER", "VILLAGER", true, true, null),
+                new FinishedGame.Player("villager", "VILLAGER", "VILLAGER", true, true, null),
+                new FinishedGame.Player("werewolf", "WEREWOLF", "WEREWOLF", false, false, "VOTE"));
     }
 
     // --- Roles in play ---

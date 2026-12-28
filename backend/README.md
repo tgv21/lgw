@@ -6,7 +6,7 @@ Backend of Loup Garou World: accounts, games, persistence, and gateway between t
 - **Authentication**: OAuth2 with Discord
 - **To the frontend**: REST API
 - **To the core**: TCP socket client, port given as program argument
-- **Database**: PostgreSQL, for the HTTP sessions (`postgres` profile)
+- **Database**: PostgreSQL, for the HTTP sessions and the history of the games (`postgres` profile)
 
 ## Run
 
@@ -101,7 +101,7 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 
 | Endpoint                          | Body                                          | Answer                                       |
 |-----------------------------------|-----------------------------------------------|----------------------------------------------|
-| `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90,"moveCooldownSeconds":15,"compositionVisible":false,"teamsVisible":true}` (`roles`, `phaseDurationSeconds`, `moveCooldownSeconds`, `compositionVisible` and `teamsVisible` optional; so are `randomTeams` and `balancedRoles`, see "Roles in play", and `randomCouple`, see "Couples") | 201 + lobby; the player is its host and first member |
+| `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90,"moveCooldownSeconds":15,"compositionVisible":false,"teamsVisible":true}` (`roles`, `phaseDurationSeconds`, `moveCooldownSeconds`, `compositionVisible` and `teamsVisible` optional; so are `randomTeams` and `balancedRoles`, see "Roles in play", `randomCouple`, see "Couples", and `chattySeer`, see "Roles in play") | 201 + lobby; the player is its host and first member |
 | `GET /api/lobbies`                |                                               | the open lobbies (waiting, or game running), most recent first |
 | `GET /api/lobbies/events`         |                                               | the open lobbies live (Server-Sent Events, see below) |
 | `GET /api/lobbies/{id}`           |                                               | the lobby. 404 if unknown                    |
@@ -381,14 +381,28 @@ draws the roles when the game starts, and nobody knows them, not even the host (
 likely; one with a power is drawn once (a solo one again only when they all were), the simple villager and werewolf as
 often as they come. `roles`, `compositionVisible` and `teamsVisible` are then ignored.
 
+**History of the games**: with the `postgres` profile, each game that ends is kept in PostgreSQL (tables `finished_game`
+and `finished_game_player`): map, number of players, duration, sum of the weights, winning team, and for each player their
+role, teams, fate and whether they won, but not who they are. The interrupted games are not kept. To see how often each team
+and role wins, and adjust `composition.yml`, from the root of the repository:
+
+```bash
+docker compose exec -T db psql -U lgw -d lgw < backend/stats/balance.sql
+```
+
+With `chattySeer: true` (off by default, told to every member), every seer of the game is a `chatty_seer`: the `seer`
+chosen by the host becomes one, and the drawn compositions draw a `chatty_seer` instead of a `seer`. Otherwise there is no
+chatty seer: never both in the same game. A `chatty_seer` in `roles` counts as a `seer`.
+
 With `balancedRoles: true`, the host chooses no role at all: a balanced composition is drawn when the game starts
 (`balancedRoles: true`, `roles: null` and `teams: null` in the lobby, for the host too). `roles` and `randomTeams` are then
 ignored; `compositionVisible` and `teamsVisible` apply once the game runs, so with `compositionVisible: false` the host
 does not know the roles either. Each role has a weight in
 [`composition.yml`](src/main/resources/composition.yml), above 0 if it helps the village, below 0 if it helps the werewolves, about 0 for the solo roles (against both):
 random compositions are drawn until the sum of the weights is within `tolerance` of 0 (else the closest one is taken). At
-least one werewolf and one villager; at most one werewolf per `players-per-werewolf` players and one solo player per
-`players-per-solo`; a role without a weight is never drawn. The weights and the tolerance may be decimal (`0.5`). A `composition.yml` in the working directory of the
+least one werewolf and one villager; at most one werewolf per `players-per-werewolf` players (2.6: a single one up to 5
+players, whose role is then drawn first, all as likely). Each player has a `solo-chance` to play alone, at most one per
+`players-per-solo`. A role without a weight is never drawn. All but `players-per-solo` may be decimal (`0.5`). A `composition.yml` in the working directory of the
 backend overrides the packaged values, one by one.
 
 **Secret roles**: while a game runs, a player sees their own role and team only (a werewolf also sees the
