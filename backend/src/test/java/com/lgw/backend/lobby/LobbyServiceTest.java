@@ -517,11 +517,11 @@ class LobbyServiceTest {
 
     private static Lobby.Settings balanced(boolean compositionVisible) {
         // The roles and the teams are ignored.
-        return new Lobby.Settings("duo", roles(5, 5), null, null, compositionVisible, true, Map.of("SOLO", 9), true, null);
+        return new Lobby.Settings("duo", roles(5, 5), null, null, compositionVisible, true, Map.of("SOLO", 9), true, null, null);
     }
 
     private static Lobby.Settings withCouple(String map, Map<String, Integer> roles, Map<String, Integer> teams) {
-        return new Lobby.Settings(map, roles, null, null, null, null, teams, null, true);
+        return new Lobby.Settings(map, roles, null, null, null, null, teams, null, true, null);
     }
 
     @Test
@@ -546,6 +546,57 @@ class LobbyServiceTest {
         CoreCommand.CreateGame sent = core.commandsOf(CoreCommand.CreateGame.class).getFirst();
         assertThat(sent.randomCouple()).isTrue();
         assertThat(sent.roles()).isEqualTo(Map.of("villager", 1, "werewolf", 1, "assassin", 1));
+    }
+
+    private static Lobby.Settings withSeers(Map<String, Integer> roles, Map<String, Integer> teams, Boolean chatty) {
+        return new Lobby.Settings("hamlet", roles, null, null, null, null, teams, null, null, chatty);
+    }
+
+    /** The roles the core receives when a game of 3 players starts with these settings. */
+    private Map<String, Integer> startedWith(Lobby.Settings settings) {
+        // No villager: a drawn village only has seers.
+        core.roles = new CoreEvent.RoleList(List.of(
+                new CoreEvent.RoleList.RoleSummary("seer", "VILLAGER", List.of()),
+                new CoreEvent.RoleList.RoleSummary("chatty_seer", "VILLAGER", List.of()),
+                new CoreEvent.RoleList.RoleSummary("werewolf", "WEREWOLF", List.of())));
+        loadMaps();
+        coreAcceptsGames();
+        lobbies.create(ALICE, settings);
+        lobbies.join("l1", BOB);
+        lobbies.join("l1", CAROL);
+        lobbies.start("l1", ALICE);
+        return core.commandsOf(CoreCommand.CreateGame.class).getFirst().roles();
+    }
+
+    @Test
+    void theSeersAreChattyOnlyWhenTheHostWantsIt() {
+        assertThat(startedWith(withSeers(Map.of("seer", 2, "werewolf", 1), null, null)))
+                .isEqualTo(Map.of("seer", 2, "werewolf", 1));
+    }
+
+    @Test
+    void aChosenSeerBecomesChatty() {
+        assertThat(startedWith(withSeers(Map.of("seer", 2, "werewolf", 1), null, true)))
+                .isEqualTo(Map.of("chatty_seer", 2, "werewolf", 1));
+        assertThat(lobbies.get("l1").visibleTo("bob").chattySeer()).isTrue();
+    }
+
+    @Test
+    void aChattySeerChosenAsARoleIsASeer() {
+        assertThat(startedWith(withSeers(Map.of("seer", 1, "chatty_seer", 1, "werewolf", 1), null, false)))
+                .isEqualTo(Map.of("seer", 2, "werewolf", 1));
+    }
+
+    @Test
+    void theDrawnSeersAreNeverChattyUnlessTheHostWantsIt() {
+        assertThat(startedWith(withSeers(null, Map.of("VILLAGER", 2, "WEREWOLF", 1), false)))
+                .isEqualTo(Map.of("seer", 2, "werewolf", 1));
+    }
+
+    @Test
+    void theDrawnSeersAreAllChattyWhenTheHostWantsIt() {
+        assertThat(startedWith(withSeers(null, Map.of("VILLAGER", 2, "WEREWOLF", 1), true)))
+                .isEqualTo(Map.of("chatty_seer", 2, "werewolf", 1));
     }
 
     @Test

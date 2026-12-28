@@ -47,6 +47,9 @@ public final class FakeCore implements CoreCommandSender, AutoCloseable {
     /** Every command received, in order. */
     public final List<CoreCommand> commands = Collections.synchronizedList(new ArrayList<>());
 
+    /** The roles the core knows, for {@link #answerMapQuery}. */
+    public volatile CoreEvent.RoleList roles = ROLES;
+
     /** How the core answers; by default, map queries only ({@link #answerMapQuery}). */
     public volatile Function<CoreCommand, List<CoreEvent>> script = this::answerMapQuery;
 
@@ -92,7 +95,7 @@ public final class FakeCore implements CoreCommandSender, AutoCloseable {
 
     /**
      * Answers {@code LIST_MAPS} and {@code GET_MAP} like the core, from {@link #catalog}, and {@code LIST_ROLES}
-     * with {@link #ROLES}; nothing else.
+     * with {@link #roles}; nothing else.
      */
     public List<CoreEvent> answerMapQuery(CoreCommand command) {
         return switch (command) {
@@ -106,7 +109,7 @@ public final class FakeCore implements CoreCommandSender, AutoCloseable {
                     .<CoreEvent>map(map -> map)
                     .findFirst()
                     .orElse(new CoreEvent.MapNotFound(get.map(), "unknown map: " + get.map())));
-            case CoreCommand.ListRoles _ -> List.of(ROLES);
+            case CoreCommand.ListRoles _ -> List.of(roles);
             default -> List.of();
         };
     }

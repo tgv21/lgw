@@ -101,7 +101,7 @@ Players gather in a lobby before a game (in memory for now). Every endpoint need
 
 | Endpoint                          | Body                                          | Answer                                       |
 |-----------------------------------|-----------------------------------------------|----------------------------------------------|
-| `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90,"moveCooldownSeconds":15,"compositionVisible":false,"teamsVisible":true}` (`roles`, `phaseDurationSeconds`, `moveCooldownSeconds`, `compositionVisible` and `teamsVisible` optional; so are `randomTeams` and `balancedRoles`, see "Roles in play", and `randomCouple`, see "Couples") | 201 + lobby; the player is its host and first member |
+| `POST /api/lobbies`               | `{"map":"hamlet","roles":{"villager":2,"werewolf":1},"phaseDurationSeconds":90,"moveCooldownSeconds":15,"compositionVisible":false,"teamsVisible":true}` (`roles`, `phaseDurationSeconds`, `moveCooldownSeconds`, `compositionVisible` and `teamsVisible` optional; so are `randomTeams` and `balancedRoles`, see "Roles in play", `randomCouple`, see "Couples", and `chattySeer`, see "Roles in play") | 201 + lobby; the player is its host and first member |
 | `GET /api/lobbies`                |                                               | the open lobbies (waiting, or game running), most recent first |
 | `GET /api/lobbies/events`         |                                               | the open lobbies live (Server-Sent Events, see below) |
 | `GET /api/lobbies/{id}`           |                                               | the lobby. 404 if unknown                    |
@@ -380,6 +380,10 @@ draws the roles when the game starts, and nobody knows them, not even the host (
 `teams` in the lobby; `rolesInPlay: null` and `teamsInPlay` in the game, until it is over). Every role of a team is as
 likely; one with a power is drawn once (a solo one again only when they all were), the simple villager and werewolf as
 often as they come. `roles`, `compositionVisible` and `teamsVisible` are then ignored.
+
+With `chattySeer: true` (off by default, told to every member), every seer of the game is a `chatty_seer`: the `seer`
+chosen by the host becomes one, and the drawn compositions draw a `chatty_seer` instead of a `seer`. Otherwise there is no
+chatty seer: never both in the same game. A `chatty_seer` in `roles` counts as a `seer`.
 
 With `balancedRoles: true`, the host chooses no role at all: a balanced composition is drawn when the game starts
 (`balancedRoles: true`, `roles: null` and `teams: null` in the lobby, for the host too). `roles` and `randomTeams` are then

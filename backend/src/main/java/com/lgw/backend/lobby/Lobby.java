@@ -32,6 +32,8 @@ final class Lobby {
     boolean balancedRoles;
     /** Whether two players drawn at random are lovers from the start; there is then no cupid. */
     boolean randomCouple;
+    /** Whether the seers are chatty: every seer of the game is then a {@link LobbyService#CHATTY_SEER}. */
+    boolean chattySeer;
     final Map<String, LobbyView.Member> members = new LinkedHashMap<>();
     /** Number of open event streams of each player following the lobby (members or not). */
     final Map<String, Integer> streams = new HashMap<>();
@@ -51,12 +53,23 @@ final class Lobby {
         this.map = settings.map();
         this.balancedRoles = Boolean.TRUE.equals(settings.balancedRoles());
         this.randomCouple = Boolean.TRUE.equals(settings.randomCouple());
-        this.roles = balancedRoles || settings.roles() == null ? null : new LinkedHashMap<>(settings.roles());
+        this.chattySeer = Boolean.TRUE.equals(settings.chattySeer());
+        this.roles = balancedRoles || settings.roles() == null ? null : withOneSeer(settings.roles());
         this.phaseDurationSeconds = settings.phaseDurationSeconds();
         this.moveCooldownSeconds = settings.moveCooldownSeconds();
         this.compositionVisible = !Boolean.FALSE.equals(settings.compositionVisible());
         this.teamsVisible = Boolean.TRUE.equals(settings.teamsVisible());
         this.randomTeams = balancedRoles || settings.randomTeams() == null ? null : new TreeMap<>(settings.randomTeams());
+    }
+
+    /** The host only chooses seers: whether they are chatty is a setting of its own ({@link #chattySeer}). */
+    private static Map<String, Integer> withOneSeer(Map<String, Integer> chosen) {
+        Map<String, Integer> roles = new LinkedHashMap<>(chosen);
+        Integer chatty = roles.remove(LobbyService.CHATTY_SEER);
+        if (chatty != null) {
+            roles.merge(LobbyService.SEER, chatty, Integer::sum);
+        }
+        return roles;
     }
 
     List<String> memberIds() {
@@ -89,17 +102,19 @@ final class Lobby {
      *                             tells whether it is shown once the game runs); {@code null}: no
      * @param randomCouple         whether two players drawn at random are lovers from the start: no role may then form
      *                             couples (the cupid); {@code null}: no
+     * @param chattySeer           whether the seers of the game, if any, are chatty seers; {@code null}: no
      */
     record Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds,
                     Integer moveCooldownSeconds, Boolean compositionVisible, Boolean teamsVisible,
-                    Map<String, Integer> randomTeams, Boolean balancedRoles, Boolean randomCouple) {
+                    Map<String, Integer> randomTeams, Boolean balancedRoles, Boolean randomCouple,
+                    Boolean chattySeer) {
 
-        /** Settings with neither a balanced composition nor a random couple. */
+        /** Settings with neither a balanced composition, nor a random couple, nor chatty seers. */
         Settings(String map, Map<String, Integer> roles, Integer phaseDurationSeconds,
                  Integer moveCooldownSeconds, Boolean compositionVisible, Boolean teamsVisible,
                  Map<String, Integer> randomTeams) {
             this(map, roles, phaseDurationSeconds, moveCooldownSeconds, compositionVisible, teamsVisible, randomTeams,
-                    null, null);
+                    null, null, null);
         }
 
         /** Settings whose roles are not drawn at random. */

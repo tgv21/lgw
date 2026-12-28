@@ -65,6 +65,8 @@ public class LobbyController {
      *                             {@code randomTeams} are then ignored); omitted or {@code null}: no
      * @param randomCouple         whether two players drawn at random are lovers from the start, without a cupid;
      *                             omitted or {@code null}: no
+     * @param chattySeer           whether the seers of the game, if any, are chatty seers: what they see is announced to
+     *                             everybody; omitted or {@code null}: no
      */
     public record SettingsRequest(@NotBlank String map, Map<@NotBlank String, @NotNull Integer> roles,
                                   @Min(value = GameService.MIN_PHASE_DURATION_SECONDS,
@@ -74,11 +76,12 @@ public class LobbyController {
                                   Boolean teamsVisible,
                                   Map<@NotBlank String, @NotNull Integer> randomTeams,
                                   Boolean balancedRoles,
-                                  Boolean randomCouple) {
+                                  Boolean randomCouple,
+                                  Boolean chattySeer) {
 
         Lobby.Settings toSettings() {
             return new Lobby.Settings(map, roles, phaseDurationSeconds, moveCooldownSeconds, compositionVisible,
-                    teamsVisible, randomTeams, balancedRoles, randomCouple);
+                    teamsVisible, randomTeams, balancedRoles, randomCouple, chattySeer);
         }
     }
 

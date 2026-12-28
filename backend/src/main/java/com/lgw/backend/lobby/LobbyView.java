@@ -34,6 +34,7 @@ import java.util.Map;
  * @param balancedRoles        whether a balanced composition is drawn when the game starts: {@code roles} and
  *                             {@code teams} are then {@code null} for everybody, the host included
  * @param randomCouple         whether two players drawn at random are lovers from the start of the game
+ * @param chattySeer           whether the seers of the game, if any, will be chatty seers
  */
 public record LobbyView(
         String id,
@@ -54,20 +55,21 @@ public record LobbyView(
         Map<String, Integer> teams,
         boolean randomRoles,
         boolean balancedRoles,
-        boolean randomCouple) {
+        boolean randomCouple,
+        boolean chattySeer) {
 
     /** A lobby whose members in voice are unknown, and whose teams are not shown. */
     public LobbyView(String id, LobbyStatus status, String hostId, String map, Map<String, Integer> roles,
                      boolean customRoles, int phaseDurationSeconds, int moveCooldownSeconds,
                      boolean compositionVisible, List<Member> members, List<String> problems, String gameId, Instant createdAt) {
         this(id, status, hostId, map, roles, customRoles, phaseDurationSeconds, moveCooldownSeconds,
-                compositionVisible, members, problems, gameId, createdAt, null, false, null, false, false, false);
+                compositionVisible, members, problems, gameId, createdAt, null, false, null, false, false, false, false);
     }
 
     LobbyView withVoice(VoicePresence voice) {
         return new LobbyView(id, status, hostId, map, roles, customRoles, phaseDurationSeconds, moveCooldownSeconds,
                 compositionVisible, members, problems, gameId, createdAt, voice.among(members.stream().map(Member::id).toList()),
-                teamsVisible, teams, randomRoles, balancedRoles, randomCouple);
+                teamsVisible, teams, randomRoles, balancedRoles, randomCouple, chattySeer);
     }
 
     /**
@@ -83,7 +85,7 @@ public record LobbyView(
         }
         return new LobbyView(id, status, hostId, map, null, customRoles, phaseDurationSeconds, moveCooldownSeconds,
                 compositionVisible, members, problems, gameId, createdAt, inVoice, teamsVisible, teams, randomRoles,
-                balancedRoles, randomCouple);
+                balancedRoles, randomCouple, chattySeer);
     }
 
     /**

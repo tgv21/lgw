@@ -65,6 +65,9 @@ public class LobbyService implements AutoCloseable {
 
     static final String VILLAGER = "villager";
     static final String WEREWOLF = "werewolf";
+    /** The seer, who becomes a {@link #CHATTY_SEER} when the host wants it: never both in the same game. */
+    static final String SEER = "seer";
+    static final String CHATTY_SEER = "chatty_seer";
 
     /** Fewest players of a game with a random couple ({@code MIN_PLAYERS_WITH_A_COUPLE} of the core). */
     private static final int MIN_PLAYERS_WITH_A_COUPLE = 3;
@@ -411,7 +414,7 @@ public class LobbyService implements AutoCloseable {
             }
             chosen.forEach((role, count) -> {
                 if (count > 0) {
-                    composition.put(role, count);
+                    composition.put(lobby.chattySeer && role.equals(SEER) ? CHATTY_SEER : role, count);
                 }
             });
             phaseDuration = phaseDuration(lobby.phaseDurationSeconds);
@@ -452,9 +455,16 @@ public class LobbyService implements AutoCloseable {
         return roles;
     }
 
-    /** The roles to draw from: every role of the core, but those forming couples when one is already drawn. */
+    /**
+     * The roles to draw from: every role of the core, but those forming couples when one is already drawn, and only one
+     * of the two seers, the one the host wants.
+     */
     private List<GameRole> drawableRoles(Lobby lobby) {
-        return roles.listRoles().stream().filter(role -> !lobby.randomCouple || !role.has(GameService.PAIR)).toList();
+        String otherSeer = lobby.chattySeer ? SEER : CHATTY_SEER;
+        return roles.listRoles().stream()
+                .filter(role -> !lobby.randomCouple || !role.has(GameService.PAIR))
+                .filter(role -> !role.name().equals(otherSeer))
+                .toList();
     }
 
     private List<String> problems(Lobby lobby) {
@@ -568,7 +578,7 @@ public class LobbyService implements AutoCloseable {
                     lobby.gameId, lobby.createdAt, null, teamsVisible,
                     drawn ? Collections.unmodifiableMap(new TreeMap<>(lobby.randomTeams))
                             : teamsVisible && !balanced ? teams(effectiveRoles(lobby)) : null,
-                    drawn, balanced, lobby.randomCouple);
+                    drawn, balanced, lobby.randomCouple, lobby.chattySeer);
         }
     }
 
