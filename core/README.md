@@ -474,6 +474,7 @@ are dropped).
 | `LIST_MAPS`   | —                                                             |
 | `GET_MAP`     | `map`                                                         |
 | `LIST_ROLES`  | —                                                             |
+| `LIST_GAMES`  | — (asked at each connection: which games survived)            |
 | `GET_MARKS`   | `gameId` — answered once every message sent before it for this game is handled |
 
 ```json
@@ -544,6 +545,7 @@ Team names: `VILLAGER`, `WEREWOLF`, `SOLO`, `COUPLE`. Ability names: `MARK`, `VO
 | `GAME_ENDED`     | `gameId`, `winningTeam` (`SOLO` for a solo winner, `COUPLE` for a couple, `null` for a draw), `winners` (string[], empty for a draw) | one side left (or nobody), thread destroyed |
 | `ERROR`          | `reason`                                            | malformed message / connection refused |
 | `CORE_SHUTDOWN`  | `reason`, `interruptedGames` (string[])             | core stopping: last message, then EOF  |
+| `GAME_LIST`      | `gameIds` (string[], the running games)             | answer to `LIST_GAMES`; the `GAME_ENDED` of a game no longer listed was sent before (dropped if no backend was connected) |
 | `MAP_LIST`       | `maps` (`name`, `description`, `playerCounts`)[]    | answer to `LIST_MAPS`                  |
 | `MAP_DETAILS`    | `name`, `description`, `nodes` (`name`, `capacity`)[], `edges` (place pairs), `spawns` (player count → places) | answer to `GET_MAP` |
 | `MAP_NOT_FOUND`  | `map`, `reason`                                     | `GET_MAP` on an unknown map            |

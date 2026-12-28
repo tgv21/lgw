@@ -72,6 +72,13 @@ class MessageCodecTest {
     }
 
     @Test
+    void listsTheRunningGames() throws ProtocolException {
+        assertEquals(new ListGamesMessage(), codec.decode("{\"type\":\"LIST_GAMES\"}"));
+        assertEquals("{\"type\":\"GAME_LIST\",\"gameIds\":[\"g1\",\"g2\"]}",
+                codec.encode(new GameListMessage(java.util.List.of("g1", "g2"))));
+    }
+
+    @Test
     void decodesGetMarks() throws ProtocolException {
         assertEquals(new GetMarksMessage("g1"), codec.decode("{\"type\":\"GET_MARKS\",\"gameId\":\"g1\"}"));
         assertEquals(new GetMarksMessage(null), codec.decode("{\"type\":\"GET_MARKS\"}"));
