@@ -288,10 +288,14 @@ public class CoreSocketClient implements AutoCloseable {
                 lock.lock();
                 try {
                     if (!running || current != null) {
+                        reconnectThread = null;
                         return;
                     }
                     String attempts = attempt == 1 ? "" : " after " + attempt + " attempts";
                     connectUnlocked(afterLoss ? " (reconnected" + attempts + ")" : attempts);
+                    // Before releasing the lock: if this connection is lost at once, startReconnecting() must not take
+                    // this loop, which is over, for one still running.
+                    reconnectThread = null;
                     return;
                 } catch (IOException e) {
                     if (attempt == 1 && !afterLoss) {
