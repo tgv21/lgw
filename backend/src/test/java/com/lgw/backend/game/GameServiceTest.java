@@ -892,6 +892,51 @@ class GameServiceTest {
     }
 
     @Test
+    void theGamesTheCoreNoLongerKnowsAreInterruptedAtTheReconnection() throws Exception {
+        startGame();
+        startGame();
+        core.push(new CoreEvent.GameEnded("g2", "VILLAGER", List.of("alice", "bob")));
+        startGame();
+        CompletableFuture<Void> asked = new CompletableFuture<>();
+        core.script = command -> {
+            if (command instanceof CoreCommand.ListGames) {
+                asked.complete(null);
+            }
+            return List.of();
+        };
+
+        core.connect();
+        asked.get(1, TimeUnit.SECONDS);
+        core.push(new CoreEvent.GameList(List.of("g3")));
+
+        assertThat(service.getGame("g1").status()).isEqualTo(GameStatus.INTERRUPTED);
+        assertThat(service.getGame("g1").interruptionReason()).contains("no longer runs");
+        assertThat(service.getGame("g2").status()).isEqualTo(GameStatus.ENDED);
+        assertThat(service.getGame("g3").status()).isEqualTo(GameStatus.RUNNING);
+    }
+
+    @Test
+    void aGameOverForLongIsForgottenWhenAnotherOneStarts() throws Exception {
+        startGame();
+        startGame();
+        core.push(new CoreEvent.GameEnded("g1", "VILLAGER", List.of("alice", "bob")));
+        List<String> changes = new CopyOnWriteArrayList<>();
+        service.addChangeListener(changes::add);
+
+        clock.advance(GameService.DEFAULT_RETENTION.minusSeconds(1));
+        startGame();
+        assertThat(service.findGame("g1")).isPresent();
+
+        clock.advance(Duration.ofSeconds(1));
+        startGame();
+        assertThat(service.findGame("g1")).isEmpty();
+        // Whoever still follows it is told.
+        assertThat(changes).contains("g1");
+        // A running game is never forgotten.
+        assertThat(service.findGame("g2")).isPresent();
+    }
+
+    @Test
     void pendingOperationsFailAtOnceWhenTheConnectionIsLost() throws Exception {
         try (ExecutorService http = Executors.newSingleThreadExecutor()) {
             Future<GameView> creation = http.submit(() -> service.createGame(MAP, PLAYERS, ROLES, PHASE, null));

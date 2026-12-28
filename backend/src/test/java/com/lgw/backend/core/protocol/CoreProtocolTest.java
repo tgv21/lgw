@@ -114,6 +114,14 @@ class CoreProtocolTest {
     }
 
     @Test
+    void theRunningGamesAreAskedAndReadAsTheCoreExpects() {
+        assertThat(json(jsonMapper.writeValueAsString(new CoreCommand.ListGames())))
+                .isEqualTo(json("{\"type\":\"LIST_GAMES\"}"));
+        assertThat(new CoreProtocol(jsonMapper).decode(json("{\"type\":\"GAME_LIST\",\"gameIds\":[\"g1\"]}")))
+                .contains(new CoreEvent.GameList(java.util.List.of("g1")));
+    }
+
+    @Test
     void listMapsIsSerializedAsTheCoreExpects() {
         String sent = jsonMapper.writeValueAsString(new CoreCommand.ListMaps());
 

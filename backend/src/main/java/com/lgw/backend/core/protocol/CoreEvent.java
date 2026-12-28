@@ -41,6 +41,7 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreEvent.GameEnded.class, name = "GAME_ENDED"),
         @JsonSubTypes.Type(value = CoreEvent.Error.class, name = "ERROR"),
         @JsonSubTypes.Type(value = CoreEvent.CoreShutdown.class, name = "CORE_SHUTDOWN"),
+        @JsonSubTypes.Type(value = CoreEvent.GameList.class, name = "GAME_LIST"),
         @JsonSubTypes.Type(value = CoreEvent.MapList.class, name = "MAP_LIST"),
         @JsonSubTypes.Type(value = CoreEvent.MapDetails.class, name = "MAP_DETAILS"),
         @JsonSubTypes.Type(value = CoreEvent.MapNotFound.class, name = "MAP_NOT_FOUND"),
@@ -474,6 +475,14 @@ public sealed interface CoreEvent {
      * @param interruptedGames games stopped without a winner
      */
     record CoreShutdown(String reason, List<String> interruptedGames) implements CoreEvent {
+    }
+
+    /**
+     * {@code GAME_LIST}: the games the core is running, answer to {@code LIST_GAMES}.
+     *
+     * @param gameIds ids of the running games
+     */
+    record GameList(List<String> gameIds) implements CoreEvent {
     }
 
     /** {@code MAP_LIST}: every map set of the core, sorted by name. */

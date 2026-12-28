@@ -172,6 +172,8 @@ final class Game {
     private String winningTeam;
     private List<String> winners;
     private String interruptionReason;
+    /** When the game ended or was interrupted; {@code null} while it runs. */
+    private Instant overSince;
 
     /**
      * @param map         copy of the map set, or {@code null} if the stored maps were not loaded yet
@@ -300,6 +302,11 @@ final class Game {
         if (this.map == null) {
             this.map = map;
         }
+    }
+
+    /** Whether the game has been over (ended or interrupted) since {@code limit} or earlier. */
+    synchronized boolean isOverSince(Instant limit) {
+        return overSince != null && !overSince.isAfter(limit);
     }
 
     synchronized GameStatus status() {
@@ -926,6 +933,7 @@ final class Game {
 
     synchronized void end(String winningTeam, List<String> winners, Instant at) {
         status = GameStatus.ENDED;
+        overSince = at;
         this.winningTeam = winningTeam;
         this.winners = winners == null ? List.of() : List.copyOf(winners);
         log.add(GameView.LogEntry.end(at, phase, day, winningTeam, this.winners));
@@ -947,6 +955,7 @@ final class Game {
     synchronized void interrupt(String reason, Instant at) {
         if (status == GameStatus.RUNNING) {
             status = GameStatus.INTERRUPTED;
+            overSince = at;
             interruptionReason = reason;
             log.add(GameView.LogEntry.interruption(at, phase, day, reason));
         }

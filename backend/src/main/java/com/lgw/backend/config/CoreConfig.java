@@ -40,9 +40,10 @@ public class CoreConfig {
 
     @Bean
     GameService gameService(CoreSocketClient client, MapService maps, RoleService roles, CoreProperties properties,
-                            JsonMapper jsonMapper, @Value("${lgw.version:}") String version) {
+                            JsonMapper jsonMapper, @Value("${lgw.version:}") String version,
+                            @Value("${lgw.game.retention:6h}") Duration retention) {
         GameService games = new GameService(client::send, maps, roles, properties.responseTimeout(),
-                VersionedIds.generator(version));
+                VersionedIds.generator(version), retention);
         client.addListener(new CoreEventDispatcher(new CoreProtocol(jsonMapper), List.of(maps, roles, games)));
         return games;
     }

@@ -53,6 +53,8 @@ lgw:
     phase-duration-seconds: ${LGW_PHASE_DURATION_SECONDS:120}
     # Minimum time between two moves of a player (1 to the duration of a phase), when the lobby host does not choose one.
     move-cooldown-seconds: ${LGW_MOVE_COOLDOWN_SECONDS:20}
+    # How long a game that is over stays readable; then it is forgotten when another game starts.
+    retention: ${LGW_GAME_RETENTION:6h}
   lobby:
     # A member who no longer has the lobby open (tab closed, left the page) leaves it after this delay, unless
     # they come back in between (page reloaded, network back).

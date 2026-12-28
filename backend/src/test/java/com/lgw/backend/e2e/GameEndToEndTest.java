@@ -603,6 +603,9 @@ class GameEndToEndTest {
     @Test
     @Order(7)
     void survivesACoreCrashAndReconnects() throws Exception {
+        String lost = createGame("""
+                {"map":"hamlet","players":["a","b"],"roles":{"villager":1,"werewolf":1}}
+                """).get("id").asString();
         core.kill();
         waitUntil(() -> !coreClient.isConnected(), "the backend notices the crash");
 
@@ -614,6 +617,14 @@ class GameEndToEndTest {
 
         core.start();
         waitUntil(coreClient::isConnected, "the backend reconnects to the restarted core");
+        waitUntil(() -> {
+            try {
+                return mvc.perform(get("/api/games/{id}", lost)).andReturn().getResponse().getContentAsString()
+                        .contains("INTERRUPTED");
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }, "the game lost in the crash is interrupted");
 
         createGame("""
                 {"map":"hamlet","players":["a","b"],"roles":{"villager":1,"werewolf":1}}
