@@ -398,7 +398,7 @@ async function nameSuccessor(target: string) {
       </p>
       <div class="mt-4 flex flex-wrap justify-center gap-3">
         <RematchButton v-if="me" :game-id="id" />
-        <RouterLink :to="{ name: 'lobbies' }" :class="me ? 'btn-ghost' : 'btn-primary'">Nouvelle partie</RouterLink>
+        <RouterLink :to="{ name: 'lobbies' }" :class="me ? 'btn-ghost' : 'btn-primary'">Retour à l'accueil</RouterLink>
       </div>
     </div>
     <div v-else-if="game.status === 'INTERRUPTED'" class="card border-wolf text-center text-wolf">
