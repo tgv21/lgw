@@ -482,7 +482,7 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
         <template v-else>Tu observes la suite en silence.</template>
       </p>
     </section>
-    <p v-else class="text-sm text-ink-soft">Tu regardes cette partie en spectateur.</p>
+    <p v-else class="text-sm text-ink-soft">Tu regardes cette partie en spectateur : tu ne vois que ce qui est annoncé à tous, tout sera révélé à la fin.</p>
 
     <!-- Marks of the pack -->
     <section v-if="seesMarks" class="action" data-test="marks-panel">

@@ -130,7 +130,7 @@ describe('limited sight', () => {
     expect(seesPlace(game(), 'alice', 'barn')).toBe(true)
     expect(seesPlace(game(), 'alice', 'well')).toBe(false)
     expect(seesPlace(game(), 'carol', 'well')).toBe(true) // dead: sees everything
-    expect(seesPlace(game(), 'mallory', 'well')).toBe(true) // spectator: sees everything
+    expect(seesPlace(game(), 'mallory', 'well')).toBe(false) // spectator: only what is public
     expect(seesPlace(game({ status: 'ENDED' }), 'carol', 'well')).toBe(true)
   })
 

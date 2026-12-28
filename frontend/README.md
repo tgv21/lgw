@@ -50,8 +50,8 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
 3. **Game** (`/games/:id`): the map as a graph (places sized by capacity, `n/capacity`), the phase ("Jour 1", "Nuit 1") and the time left before it changes;
    next to it, a living player votes to skip the rest of the phase (anonymous, every living player must agree);
    the game starts by day, and the whole page is bright by day and dark at night; over the map, the sun or the moon crosses the sky as the phase goes by. While alive, you only see the players on the same place as you: the other
-   places show `?/capacity`, and the player list says "lieu inconnu"; the dead and the spectators see
-   everyone. Hover a token to see the player's name.
+   places show `?/capacity`, and the player list says "lieu inconnu"; the dead see
+   everyone, and the spectators only what is public. Hover a token to see the player's name.
    The **role panel** shows your role ("Simple Villageois" and "Loup-Garou Simple" are the roles without power;
    "Villageois" and "Loup-Garou" are the sides), the side you win with and what the role does; for a werewolf, a red
    line "Camp des loups : …" lists the pack (the backend only tells a werewolf the side of the others, not their
