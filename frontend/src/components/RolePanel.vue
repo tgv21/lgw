@@ -68,6 +68,7 @@ import {
   todaysSight,
   VILLAGE_IDIOT,
 } from '../lib/game'
+import { roleCard } from '../lib/roleCards'
 
 const props = withDefaults(
   defineProps<{
@@ -105,6 +106,9 @@ const nameOf = (id: string | null | undefined) => (id === props.meId ? 'toi' : (
 const secrets = computed(() => mySecrets(props.game, props.meId))
 
 // --- The role ---
+
+/** The picture of the role, if it has one. */
+const card = computed(() => roleCard(me.value?.role))
 
 /** What the side of the viewer has to do to win. */
 const goal = computed(() => {
@@ -439,37 +443,34 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
 
     <!-- The role -->
     <section v-if="me" data-test="my-role">
-      <!-- The name, the side and the pack on the left; the picture of the role in the top right corner. -->
-      <div class="flex items-start gap-3">
-        <div class="min-w-0 flex-1">
-          <h2 class="sr-only">Ton rôle</h2>
-          <p class="font-display text-4xl leading-none font-medium" :class="roleColor(me.role, me.team)" data-test="role-name">{{ roleLabel(me.role) }}</p>
-          <p v-if="me.team" class="mt-2 text-sm text-ink" data-test="role-team">
-            Camp : <span class="font-bold" :class="teamColor(me.team)">{{ teamLabel(me.team) }}</span><template v-if="goal">, {{ goal }}.</template>
-          </p>
-          <p v-if="pack.length" class="mt-1 text-sm text-wolf" data-test="pack">Camp des loups : {{ pack.join(', ') }}</p>
-          <p v-if="couple?.partnerId" class="mt-1 text-sm text-couple" data-test="lover">
-            <Icon name="heart" /> Amoureux de {{ nameOf(couple.partnerId) }}<template v-if="couple.broken"> (couple brisé)</template>
-          </p>
-          <p v-else-if="couple" class="mt-1 text-sm text-couple" data-test="couple-member">
-            <Icon name="heart" /> Couple de {{ lovers(couple.lovers) }}<template v-if="couple.broken"> (brisé)</template>
-          </p>
-          <p v-if="secrets.infected != null" class="mt-1 text-sm text-wolf" data-test="infected">
-            <Icon name="drop" /> Infecté nuit {{ secrets.infected }} : tu marques avec la meute<template v-if="me.team === 'COUPLE'">, mais tu ne gagnes qu'avec ton couple</template>.
-          </p>
-        </div>
-        <!-- Picture of the role: the emblem of its side for now. -->
-        <div
-          class="flex size-24 shrink-0 items-center justify-center rounded-md bg-raised"
-          :class="teamColor(me.team)"
-          :data-role="me.role"
-          role="img"
-          :aria-label="`Image du rôle ${roleLabel(me.role)}`"
-          data-test="role-image"
-        >
-          <SideEmblem :team="me.team" class="size-14" />
-        </div>
+      <!-- The card of the role, large, then its name, the side and the pack. -->
+      <!-- A role without a picture yet shows the emblem of its side. -->
+      <div
+        class="mx-auto mb-4 flex aspect-square w-full max-w-64 items-center justify-center overflow-hidden rounded-lg bg-raised"
+        :class="teamColor(me.team)"
+        :data-role="me.role"
+        role="img"
+        :aria-label="`Image du rôle ${roleLabel(me.role)}`"
+        data-test="role-image"
+      >
+        <img v-if="card" :src="card" alt="" class="size-full object-cover" />
+        <SideEmblem v-else :team="me.team" class="size-32" />
       </div>
+      <h2 class="sr-only">Ton rôle</h2>
+      <p class="font-display text-4xl leading-none font-medium" :class="roleColor(me.role, me.team)" data-test="role-name">{{ roleLabel(me.role) }}</p>
+      <p v-if="me.team" class="mt-2 text-sm text-ink" data-test="role-team">
+        Camp : <span class="font-bold" :class="teamColor(me.team)">{{ teamLabel(me.team) }}</span><template v-if="goal">, {{ goal }}.</template>
+      </p>
+      <p v-if="pack.length" class="mt-1 text-sm text-wolf" data-test="pack">Camp des loups : {{ pack.join(', ') }}</p>
+      <p v-if="couple?.partnerId" class="mt-1 text-sm text-couple" data-test="lover">
+        <Icon name="heart" /> Amoureux de {{ nameOf(couple.partnerId) }}<template v-if="couple.broken"> (couple brisé)</template>
+      </p>
+      <p v-else-if="couple" class="mt-1 text-sm text-couple" data-test="couple-member">
+        <Icon name="heart" /> Couple de {{ lovers(couple.lovers) }}<template v-if="couple.broken"> (brisé)</template>
+      </p>
+      <p v-if="secrets.infected != null" class="mt-1 text-sm text-wolf" data-test="infected">
+        <Icon name="drop" /> Infecté nuit {{ secrets.infected }} : tu marques avec la meute<template v-if="me.team === 'COUPLE'">, mais tu ne gagnes qu'avec ton couple</template>.
+      </p>
       <p v-if="description.length" class="mt-4 text-sm text-ink" data-test="role-description">{{ description.join(' ') }}</p>
       <p v-if="alive && speedText" class="mt-1 text-sm text-ink-soft" data-test="my-speed">{{ speedText }}</p>
       <p v-if="running && !me.alive" class="mt-2 text-sm text-wolf" data-test="dead">
