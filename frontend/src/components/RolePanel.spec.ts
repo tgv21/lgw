@@ -183,12 +183,20 @@ describe('RolePanel', () => {
     expect(text).not.toContain('garde du corps')
   })
 
-  it('keeps a square frame for the picture of the role, next to its name', () => {
+  it('shows the card of the role in a large square frame', () => {
     const panel = mount(RolePanel, { props: { game, meId: 'sam' } })
     const frame = panel.find('[data-test="my-role"] [data-test="role-image"]')
     expect(frame.exists()).toBe(true)
-    expect(frame.classes()).toContain('size-24')
+    expect(frame.classes()).toContain('aspect-square')
+    expect(frame.find('img').attributes('src')).toContain('Seer')
     expect(frame.attributes('aria-label')).toBe('Image du rôle Voyante')
+  })
+
+  it('shows the emblem of the side for a role without a card yet', () => {
+    const bodyguard: Game = { ...game, players: [{ ...game.players[0]!, role: 'bodyguard' }, ...game.players.slice(1)] }
+    const frame = mount(RolePanel, { props: { game: bodyguard, meId: 'sam' } }).find('[data-test="role-image"]')
+    expect(frame.find('img').exists()).toBe(false)
+    expect(frame.find('svg').exists()).toBe(true)
   })
 
 })
