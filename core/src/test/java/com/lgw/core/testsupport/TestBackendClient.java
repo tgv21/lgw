@@ -88,6 +88,12 @@ public final class TestBackendClient implements Closeable {
                 .put("playerId", playerId).put("ability", ability).put("target", target).toString());
     }
 
+    /** Uses an ability on a place of the map. */
+    public void useAbilityOnPlace(String gameId, String playerId, String ability, String place) throws IOException {
+        sendLine(MAPPER.createObjectNode().put("type", "USE_ABILITY").put("gameId", gameId)
+                .put("playerId", playerId).put("ability", ability).put("place", place).toString());
+    }
+
     /**
      * Uses an ability with every optional part ({@code null} parts are sent as JSON {@code null}).
      */

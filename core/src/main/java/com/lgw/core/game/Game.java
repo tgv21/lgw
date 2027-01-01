@@ -700,7 +700,7 @@ public final class Game {
         if (!grant.get().limit().allows(user.usesOf(ability), now)) {
             return EventOutcome.rejected(ability + " already used (limit: " + grant.get().limit().description() + ")");
         }
-        AbilityTarget target = new AbilityTarget(use.target(), use.secondTarget(), use.role());
+        AbilityTarget target = new AbilityTarget(use.target(), use.secondTarget(), use.role(), use.place());
         EventOutcome outcome = rule.get().use(context, user, target);
         if (!outcome.accepted()) {
             return outcome;

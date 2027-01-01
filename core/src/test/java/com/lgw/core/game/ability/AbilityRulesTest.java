@@ -118,18 +118,20 @@ class AbilityRulesTest {
     }
 
     @Test
-    void teleportSendsThePlayerElsewhere() {
+    void teleportSendsThePlayersOfThePlaceElsewhere() {
         FakeContext context = new FakeContext();
         context.phase = Phase.NIGHT;
         context.places.addAll(List.of("a", "b"));
         Player trickster = context.add(new Player(P1, StandardRoles.TRICKSTER_WEREWOLF), "a");
         context.add(new Player(P2, StandardRoles.VILLAGER), "a");
 
-        assertEquals(EventOutcome.applied(new GameUpdate.PlayerTeleported(P1, P2, "a", "b")),
-                use(Ability.TELEPORT, context, trickster, P2));
+        TeleportAbility teleport = new TeleportAbility();
+        assertEquals(EventOutcome.applied(new GameUpdate.PlayerTeleported(P1, P1, "a", "b"),
+                        new GameUpdate.PlayerTeleported(P1, P2, "a", "b"), new GameUpdate.PlaceScattered(P1, "a")),
+                teleport.use(context, trickster, new AbilityTarget(null, null, null, "a")));
         context.fullPlaces.add("a");
         assertEquals(EventOutcome.rejected("every other place is full"),
-                use(Ability.TELEPORT, context, trickster, P2));
+                teleport.use(context, trickster, new AbilityTarget(null, null, null, "b")));
     }
 
     @Test

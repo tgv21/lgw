@@ -369,19 +369,20 @@ class CommandHandlerTest {
         create("g1", PLAYERS, ROLES);
         listener.awaitStarted(GameId.of("g1"));
 
-        handler.handle(new UseAbilityMessage("g1", "p1", "PAIR", "p2", "p3", "seer"));
+        handler.handle(new UseAbilityMessage("g1", "p1", "PAIR", "p2", "p3", "seer", "square"));
 
         Rejected rejected = listener.await(Rejected.class, r -> r.gameId().equals(GameId.of("g1")));
-        assertEquals(new UseAbilityEvent(PlayerId.of("p1"), Ability.PAIR, PlayerId.of("p2"), PlayerId.of("p3"), "seer"),
+        assertEquals(new UseAbilityEvent(PlayerId.of("p1"), Ability.PAIR, PlayerId.of("p2"), PlayerId.of("p3"), "seer",
+                "square"),
                 rejected.event());
     }
 
     @Test
-    void treatsABlankSecondTargetOrRoleAsMissing() {
+    void treatsABlankSecondTargetRoleOrPlaceAsMissing() {
         create("g1", PLAYERS, ROLES);
         listener.awaitStarted(GameId.of("g1"));
 
-        handler.handle(new UseAbilityMessage("g1", "p1", "GUESS", "p2", " ", ""));
+        handler.handle(new UseAbilityMessage("g1", "p1", "GUESS", "p2", " ", "", " "));
 
         Rejected rejected = listener.await(Rejected.class, r -> r.gameId().equals(GameId.of("g1")));
         assertEquals(new UseAbilityEvent(PlayerId.of("p1"), Ability.GUESS, PlayerId.of("p2")), rejected.event());
