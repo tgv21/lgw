@@ -45,22 +45,22 @@ describe('RolePanel', () => {
     expect(panel.find('[data-test="see-nobody"]').text()).toBe('Personne à sonder sur ton lieu.')
   })
 
-  it('lets the trickster werewolf teleport anybody else once a night', async () => {
+  it('lets the trickster werewolf empty a place once a night', async () => {
     const night: Game = {
       ...game,
       phase: 'NIGHT',
       players: [{ ...game.players[0]!, role: 'trickster_werewolf', team: 'WEREWOLF' }, ...game.players.slice(1)],
     }
-    const panel = mount(RolePanel, { props: { game: night, meId: 'sam' } })
-    expect(panel.findAll('[data-test="teleport-form"] option').map((o) => o.text())).toEqual(['Choisir un joueur…', 'Bob', 'Eve'])
-    await panel.find('[data-test="teleport-form"] select').setValue('eve')
+    const panel = mount(RolePanel, { props: { game: night, meId: 'sam', places: ['square', 'mill'] } })
+    expect(panel.findAll('[data-test="teleport-form"] option').map((o) => o.text())).toEqual(['Choisir un lieu…', 'mill', 'square'])
+    await panel.find('[data-test="teleport-form"] select').setValue('mill')
     await panel.find('[data-test="teleport-form"]').trigger('submit')
-    expect(panel.emitted('teleport')).toEqual([['eve']])
+    expect(panel.emitted('teleport')).toEqual([['mill']])
 
-    const done: Game = { ...night, secrets: { sam: { seenRoles: [], protections: [], loners: null, teleports: [{ day: 1, playerId: 'eve' }] } } }
+    const done: Game = { ...night, secrets: { sam: { seenRoles: [], protections: [], loners: null, teleports: [{ day: 1, place: 'mill' }] } } }
     await panel.setProps({ game: done })
     expect(panel.find('[data-test="teleport-form"]').exists()).toBe(false)
-    expect(panel.find('[data-test="teleports"]').text()).toBe('Nuit 1 : Eve')
+    expect(panel.find('[data-test="teleports"]').text()).toBe('Nuit 1 : mill')
     await panel.setProps({ game: { ...done, day: 2 } })
     expect(panel.find('[data-test="teleport-form"]').exists()).toBe(true)
   })

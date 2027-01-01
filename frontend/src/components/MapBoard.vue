@@ -6,11 +6,13 @@
 //
 // Hovering a player's token opens their card: name, role when known, vote and marks, and the actions the viewer
 // can take on them now ("Voter" by day, "Marquer" at night for a werewolf, confirmed since a mark is final, "Sonder"
-// for a seer and "Protéger" for the bodyguard by day, "Assassiner" at night for the assassin, confirmed too, "Téléporter" at
-// night for the trickster werewolf). The
+// for a seer and "Protéger" for the bodyguard by day, "Assassiner" at night for the assassin, confirmed too). The
 // card stays open while the mouse goes onto it. Until it is locked, the mouse goes through it: passing over a
 // token hidden by the card opens that player's card. Clicking the card or the token locks it (gold border, also
 // for touch screens); clicking anywhere else unlocks and closes it.
+//
+// At night, while the trickster werewolf may still teleport, every place has a button on its rim, top right: a first
+// click asks for a confirmation, a second one sends everybody who stands there to random places.
 //
 // At night, Warwick sees the places where a single player stands (his flair, kept up to date by the backend): a red
 // pulsing ring and a "seul" badge, even on the places where he does not see who it is.
@@ -97,7 +99,7 @@ const emit = defineEmits<{
   mark: [playerId: string]
   see: [playerId: string]
   protect: [playerId: string]
-  teleport: [playerId: string]
+  teleport: [place: string]
   assassinate: [playerId: string]
   resurrect: [playerId: string]
   report: [playerId: string]
@@ -193,8 +195,6 @@ interface Token {
   /** Whether the viewer (a seer) can see their role, or (the bodyguard) protect them, now. */
   seeable: boolean
   protectable: boolean
-  /** Whether the viewer (the trickster werewolf) can teleport them now. */
-  teleportable: boolean
   /** Whether the viewer (the assassin) can kill them now. */
   assassinable: boolean
   /** Whether the viewer (the white werewolf) can devour them, or (a dead hunter) shoot them, now. */
@@ -328,7 +328,6 @@ const tokens = computed<Token[]>(() =>
         markable: canMark(props.game, props.meId, player, props.marks, props.roles),
         seeable: canSee(props.game, props.meId, player, props.roles),
         protectable: canProtect(props.game, props.meId, player, props.roles),
-        teleportable: canTeleport(props.game, props.meId, player, props.roles),
         assassinable: canAssassinate(props.game, props.meId, player, props.roles),
         devourable: canDevour(props.game, props.meId, player, props.roles),
         shootable: canShoot(props.game, props.meId, player, props.now),
@@ -476,6 +475,41 @@ watch(openCorpse, (corpse) => {
   if (!corpse && openCorpseId.value) closeCorpseMenu()
 })
 
+// --- Trickster werewolf: the button of each place ---
+
+/** Half the width of the button of a place, once it asks for a confirmation. */
+const CONFIRM_HALF = 52
+
+/** The place whose button waits for a second click: everybody there will be moved, it cannot be taken back. */
+const armedPlace = ref<string | null>(null)
+
+/** The buttons of the places, on their rim, top right; none unless the viewer may teleport now. */
+const teleportButtons = computed(() => {
+  if (!canTeleport(props.game, props.meId, props.roles)) return []
+  return places.value.map((place) => {
+    const armed = armedPlace.value === place.name
+    const x = place.x + place.r * Math.SQRT1_2
+    return {
+      place: place.name,
+      armed,
+      // Once wide, it stays within the map.
+      x: armed ? Math.min(Math.max(x, CONFIRM_HALF + 4), size.value.width - CONFIRM_HALF - 4) : x,
+      y: place.y - place.r * Math.SQRT1_2,
+    }
+  })
+})
+watch(() => teleportButtons.value.length, () => (armedPlace.value = null))
+
+function onTeleportClick(place: string) {
+  if (props.busy) return
+  if (armedPlace.value === place) {
+    armedPlace.value = null
+    emit('teleport', place)
+  } else {
+    armedPlace.value = place
+  }
+}
+
 // --- Card of the hovered player ---
 
 const root = ref<HTMLElement | null>(null)
@@ -559,6 +593,8 @@ function onDocumentPointerDown(event: PointerEvent) {
   if (openCorpseId.value && !corpseCard.value?.contains(target) && !target?.closest?.('[data-corpse]')) {
     closeCorpseMenu()
   }
+  // So does it cancel a teleportation waiting for its confirmation.
+  if (armedPlace.value && !target?.closest?.('[data-teleport]')) armedPlace.value = null
   if (!pinned.value) return
   if (card.value?.contains(target)) return
   if (target?.closest?.('[data-token]') && root.value?.contains(target)) return
@@ -611,9 +647,9 @@ function confirmThen(action: Confirmed, token: Token) {
 
 const isConfirming = (action: Confirmed, token: Token) => confirming.value === `${action}:${token.player.id}`
 
-/** Whether the viewer can act on the player now (vote, mark, see, protect, teleport, assassinate). */
+/** Whether the viewer can act on the player now (vote, mark, see, protect, assassinate). */
 function acts(token: Token): boolean {
-  return token.votable || token.markable || token.seeable || token.protectable || token.teleportable || token.assassinable || token.devourable || token.shootable
+  return token.votable || token.markable || token.seeable || token.protectable || token.assassinable || token.devourable || token.shootable
 }
 
 function tokenCursor(token: Token): string {
@@ -917,6 +953,39 @@ function onPlaceClick(place: Place) {
           data-test="token-marked"
         />
       </g>
+
+      <!-- The trickster werewolf's buttons, above everything else: clicking one does not move to the place. -->
+      <g
+        v-for="button in teleportButtons"
+        :key="`teleport-${button.place}`"
+        :data-teleport="button.place"
+        :data-armed="button.armed"
+        :class="busy ? 'cursor-default' : 'cursor-pointer'"
+        role="button"
+        tabindex="0"
+        :aria-disabled="busy"
+        :aria-label="button.armed ? `Confirmer la téléportation : ${button.place}` : `Téléporter les joueurs : ${button.place}`"
+        @mousedown.prevent
+        @click.stop="onTeleportClick(button.place)"
+        @keydown.enter.prevent="onTeleportClick(button.place)"
+        @keydown.space.prevent="onTeleportClick(button.place)"
+        @keydown.esc="armedPlace = null"
+      >
+        <title>{{ button.armed ? 'Cliquer encore pour confirmer' : `Téléporter tous les joueurs présents : ${button.place}` }}</title>
+        <template v-if="button.armed">
+          <rect
+            :x="button.x - CONFIRM_HALF" :y="button.y - 16"
+            :width="CONFIRM_HALF * 2" height="32" rx="16"
+            fill="var(--color-wolf-fill)" stroke="var(--print-dark)" stroke-width="2"
+          />
+          <text :x="button.x" :y="button.y + 5" text-anchor="middle" class="fill-white text-[15px] font-bold">Confirmer ?</text>
+        </template>
+        <template v-else>
+          <circle :cx="button.x" :cy="button.y" r="16" fill="var(--color-panel)" stroke="var(--color-dusk)" stroke-width="2.500" />
+          <Icon name="teleport" class="pointer-events-none text-ink" :at="{ x: button.x, y: button.y, size: 19 }" />
+        </template>
+        <circle :cx="button.x" :cy="button.y" r="21" class="focus-ring" />
+      </g>
     </svg>
 
     <!-- A dead player whose corpse still lies on the map sees nothing: they may yet be brought back to life. -->
@@ -1065,15 +1134,6 @@ function onPlaceClick(place: Place) {
           @click.stop="emit('protect', hovered.player.id)"
         >
           <Icon name="shield" /> Protéger
-        </button>
-        <button
-          v-if="hovered.teleportable"
-          class="btn-ghost whitespace-nowrap px-3 py-1 text-xs"
-          :disabled="busy"
-          data-test="token-teleport"
-          @click.stop="emit('teleport', hovered.player.id)"
-        >
-          <Icon name="teleport" /> Téléporter
         </button>
       </div>
     </div>

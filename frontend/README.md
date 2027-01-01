@@ -116,8 +116,9 @@ The login page asks the backend which logins it offers (`GET /api/auth/options`)
    - **Kira** (solo): at night, once per night, names the role of any player ("Deviner un rôle" block: the role is typed, with
      suggestions, accents and case ignored, picked with a click or the arrows and Enter); if right, the player dies at
      dawn, in secret (a corpse to report), if Kira is still alive: "mort d'une crise cardiaque".
-   - **Loup-Garou Trublion**: a werewolf who, once per night, "Téléporter": any other living player lands on a random
-     place. The player is told (pop-up and log), not by whom; the werewolf does not learn where.
+   - **Loup-Garou Trublion**: a werewolf who, once per night, "Téléporter": he picks a place (the button on its
+     rim on the map, confirmed, or the list of the role tab) and every living player there, himself included, lands on a
+     random other place. They are told (pop-up and log), not by whom; the werewolf does not learn whom it moved nor where.
    - **Infect Père des Loups**: a werewolf who, once per game at night, "Infecter": the pack's victim is infected
      instead of killed. Everybody learns that someone was infected; the infected player (told in secret) keeps their
      role, marks with the pack and moves once more at night; a lover stays in their couple and wins with it, and is a

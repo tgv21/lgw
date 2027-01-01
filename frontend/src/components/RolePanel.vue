@@ -77,10 +77,12 @@ const props = withDefaults(
     roles?: GameRole[] | null
     marks?: MarksByTarget | null
     busy?: boolean
+    /** Names of the places of the map, for the trickster werewolf. */
+    places?: string[] | null
     /** Current time (epoch ms), for the countdown of the hunter's shot. */
     now?: number
   }>(),
-  { meId: null, roles: null, marks: null, busy: false, now: () => Date.now() },
+  { meId: null, roles: null, marks: null, busy: false, places: null, now: () => Date.now() },
 )
 const emit = defineEmits<{
   shoot: [playerId: string]
@@ -90,7 +92,7 @@ const emit = defineEmits<{
   infect: []
   see: [playerId: string]
   protect: [playerId: string]
-  teleport: [playerId: string]
+  teleport: [place: string]
   assassinate: [playerId: string]
   resurrect: [playerId: string]
   report: [playerId: string]
@@ -182,7 +184,7 @@ const description = computed(() => {
     lines.push('Une fois dans la partie, la nuit, décide que la victime de la meute sera infectée au lieu d\'être tuée : elle rejoint les loups-garous (si tu es encore en vie à l\'aube).')
   }
   if (has(TELEPORT)) {
-    lines.push('Une fois par nuit, téléporte un joueur, où qu\'il soit, sur un lieu au hasard : il ne saura pas que c\'est toi.')
+    lines.push('Une fois par nuit, choisis un lieu, où qu\'il soit : tous les joueurs qui s\'y trouvent, toi compris, sont téléportés chacun sur un lieu au hasard. Ils ne sauront pas que c\'est toi.')
   }
   if (has(DEVOUR)) {
     lines.push('Tu chasses avec la meute, mais tu joues seul : une nuit sur deux, dévore un joueur de ton lieu, qui meurt à l\'aube (si tu es encore en vie). Le salvateur ne protège pas de toi.')
@@ -239,11 +241,10 @@ const protectionYesterday = computed(() => protectionOf(props.game, props.meId, 
 
 // --- Trickster werewolf ---
 
-const teleportTargets = computed(() => props.game.players.filter((p) => canTeleport(props.game, props.meId, p, props.roles)))
+const teleportable = computed(() => canTeleport(props.game, props.meId, props.roles))
+const placeNames = computed(() => (props.places ?? []).slice().sort((a, b) => a.localeCompare(b, 'fr')))
 const teleportChoice = ref('')
-watch(teleportTargets, (targets) => {
-  if (!targets.some((p) => p.id === teleportChoice.value)) teleportChoice.value = ''
-})
+watch(teleportable, () => (teleportChoice.value = ''))
 const teleportTonight = computed(() => tonightsTeleport(props.game, props.meId))
 const teleports = computed(() => secrets.value.teleports ?? [])
 
@@ -547,16 +548,16 @@ function confirmCorpse(action: 'report' | 'resurrect', id: string) {
     <section v-if="alive && has(TELEPORT)" class="action" data-test="teleport-panel">
       <h2 class="font-bold"><Icon name="teleport" /> Téléporter{{ night ? `, nuit ${game.day}` : '' }}</h2>
       <p v-if="teleportTonight" class="text-sm text-ink" data-test="teleport-tonight">Fait cette nuit. Prochaine fois la nuit suivante.</p>
-      <p v-else-if="!night" class="text-sm text-ink-soft">Possible la nuit venue, sur n'importe quel joueur.</p>
-      <form v-else-if="teleportTargets.length" class="flex gap-2" data-test="teleport-form" @submit.prevent="teleportChoice && emit('teleport', teleportChoice)">
-        <select v-model="teleportChoice" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Joueur à téléporter">
-          <option value="" disabled hidden>Choisir un joueur…</option>
-          <option v-for="p in teleportTargets" :key="p.id" :value="p.id">{{ p.name }}</option>
+      <p v-else-if="!night" class="text-sm text-ink-soft">Possible la nuit venue, sur n'importe quel lieu.</p>
+      <form v-else-if="teleportable" class="flex gap-2" data-test="teleport-form" @submit.prevent="teleportChoice && emit('teleport', teleportChoice)">
+        <select v-model="teleportChoice" class="input min-w-0 flex-1 py-1.5 text-sm" aria-label="Lieu à téléporter">
+          <option value="" disabled hidden>Choisir un lieu…</option>
+          <option v-for="place in placeNames" :key="place" :value="place">{{ place }}</option>
         </select>
         <button type="submit" class="btn-ghost px-3 py-1.5 text-sm" :disabled="busy || !teleportChoice"><Icon name="teleport" /> Téléporter</button>
       </form>
       <ul v-if="teleports.length" class="space-y-0.5 text-sm" data-test="teleports">
-        <li v-for="use in teleports" :key="use.day + use.playerId" class="text-ink-soft">Nuit {{ use.day }} : {{ nameOf(use.playerId) }}</li>
+        <li v-for="use in teleports" :key="use.day" class="text-ink-soft">Nuit {{ use.day }} : {{ use.place }}</li>
       </ul>
     </section>
 

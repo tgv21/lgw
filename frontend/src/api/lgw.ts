@@ -41,8 +41,8 @@ export const api = {
   rematch: (gameId: string) => http.post<Lobby>(`/api/games/${id(gameId)}/rematch`),
   gameMap: (gameId: string) => http.get<GameMap>(`/api/games/${id(gameId)}/map`),
   move: (gameId: string, destination: string) => http.post<Game>(`/api/games/${id(gameId)}/moves`, { destination }),
-  /** `extra`: the second lover for `PAIR`, the role named for `GUESS`. */
-  useAbility: (gameId: string, ability: string, target: string | null = null, extra: { secondTarget?: string; role?: string } = {}) =>
+  /** `extra`: the second lover for `PAIR`, the role named for `GUESS`, the place for `TELEPORT`. */
+  useAbility: (gameId: string, ability: string, target: string | null = null, extra: { secondTarget?: string; role?: string; place?: string } = {}) =>
     http.post<Game>(`/api/games/${id(gameId)}/abilities`, { ability, target, ...extra }),
   /** A living lover writes to the other one (500 characters at most). */
   sendCoupleMessage: (gameId: string, text: string) => http.post<Game>(`/api/games/${id(gameId)}/couple-messages`, { text }),
