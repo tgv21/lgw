@@ -67,14 +67,21 @@ public sealed interface CoreCommand {
      * @param target       targeted player, if the ability needs one
      * @param secondTarget second targeted player ({@code PAIR}: the second lover), otherwise {@code null}
      * @param role         role name ({@code GUESS}), otherwise {@code null}
+     * @param place        place of the map ({@code TELEPORT}), otherwise {@code null}
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record UseAbility(String gameId, String playerId, String ability, String target, String secondTarget, String role)
-            implements CoreCommand {
+    record UseAbility(String gameId, String playerId, String ability, String target, String secondTarget, String role,
+                      String place) implements CoreCommand {
 
         /** With one target at most. */
         public UseAbility(String gameId, String playerId, String ability, String target) {
-            this(gameId, playerId, ability, target, null, null);
+            this(gameId, playerId, ability, target, null, null, null);
+        }
+
+        /** Without a place. */
+        public UseAbility(String gameId, String playerId, String ability, String target, String secondTarget,
+                          String role) {
+            this(gameId, playerId, ability, target, secondTarget, role, null);
         }
     }
 

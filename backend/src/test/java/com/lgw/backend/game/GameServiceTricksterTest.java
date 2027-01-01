@@ -46,7 +46,9 @@ class GameServiceTricksterTest {
             case CoreCommand.CreateGame create -> List.of(new CoreEvent.GameCreated(create.gameId(), "hamlet", ROLE_OF,
                     TEAM_OF, POSITIONS, "DAY", 1, 60));
             case CoreCommand.UseAbility use when "TELEPORT".equals(use.ability()) -> List.of(
-                    new CoreEvent.PlayerTeleported(use.gameId(), use.playerId(), use.target(), "barn", "chapel"));
+                    new CoreEvent.PlayerTeleported(use.gameId(), use.playerId(), "ann", "barn", "chapel"),
+                    new CoreEvent.PlayerTeleported(use.gameId(), use.playerId(), "bob", "barn", "well"),
+                    new CoreEvent.PlaceScattered(use.gameId(), use.playerId(), use.place()));
             default -> List.of();
         };
         return service.createGame("hamlet", PLAYERS, Map.of("trickster_werewolf", 1, "villager", 2, "kira", 1), 60, 20,
@@ -62,11 +64,11 @@ class GameServiceTricksterTest {
     }
 
     @Test
-    void theTeleportedPlayerIsToldAndNobodyElse() throws Exception {
+    void thePlayersOfThePlaceAreToldWhereTheyLandedAndNobodyElse() throws Exception {
         startGame(true, false);
         core.push(new CoreEvent.PhaseChanged("g1", "NIGHT", 1));
 
-        GameView answer = service.useAbility("g1", "tom", "TELEPORT", "ann");
+        GameView answer = service.useAbility("g1", "tom", "TELEPORT", null, null, null, "barn");
 
         GameView ann = answer.visibleTo("ann");
         assertThat(player(ann, "ann").position()).isEqualTo("chapel");
@@ -75,13 +77,15 @@ class GameServiceTricksterTest {
         // Not by whom, and it is not one of her moves.
         assertThat(ann.secrets()).isEmpty();
         assertThat(player(ann, "ann").nextMoveAt()).isNull();
-        // Bob saw nothing, and the trickster does not learn where she landed.
-        assertThat(entries(answer.visibleTo("bob"), GameView.LogEntry.TELEPORTED)).isEmpty();
+        // Bob is only told about himself, Kim about nobody, and the trickster does not learn where Ann landed.
+        assertThat(entries(answer.visibleTo("bob"), GameView.LogEntry.TELEPORTED)).singleElement()
+                .satisfies(entry -> assertThat(entry.place()).isEqualTo("well"));
+        assertThat(entries(answer.visibleTo("kim"), GameView.LogEntry.TELEPORTED)).isEmpty();
         assertThat(answer.visibleTo("bob").departures()).isEmpty();
         GameView tom = answer.visibleTo("tom");
         assertThat(player(tom, "ann").position()).isNull();
         assertThat(entries(tom, GameView.LogEntry.TELEPORTED)).isEmpty();
-        assertThat(tom.secrets().get("tom").teleports()).containsExactly(new GameView.AbilityUse(1, "ann"));
+        assertThat(tom.secrets().get("tom").teleports()).containsExactly(new GameView.PlaceUse(1, "barn"));
     }
 
     @Test

@@ -30,6 +30,7 @@ import java.util.Map;
         @JsonSubTypes.Type(value = CoreEvent.RoleAnnounced.class, name = "ROLE_ANNOUNCED"),
         @JsonSubTypes.Type(value = CoreEvent.PlayerProtected.class, name = "PLAYER_PROTECTED"),
         @JsonSubTypes.Type(value = CoreEvent.PlayerTeleported.class, name = "PLAYER_TELEPORTED"),
+        @JsonSubTypes.Type(value = CoreEvent.PlaceScattered.class, name = "PLACE_SCATTERED"),
         @JsonSubTypes.Type(value = CoreEvent.PlacesEnlarged.class, name = "PLACES_ENLARGED"),
         @JsonSubTypes.Type(value = CoreEvent.IdiotRevealed.class, name = "IDIOT_REVEALED"),
         @JsonSubTypes.Type(value = CoreEvent.LonersSpotted.class, name = "LONERS_SPOTTED"),
@@ -348,8 +349,9 @@ public sealed interface CoreEvent {
     }
 
     /**
-     * {@code PLAYER_TELEPORTED}: the referee accepted a {@code TELEPORT} (trickster werewolf): the target now stands
-     * on a random place. Private to the target, who is not told who did it.
+     * {@code PLAYER_TELEPORTED}: the referee accepted a {@code TELEPORT} (trickster werewolf) on the place of the
+     * target, who now stands on a random one. One per player who left the place, then {@link PlaceScattered}. Private to
+     * the target, who is not told who did it.
      *
      * @param playerId the trickster werewolf
      * @param target   the teleported player
@@ -358,6 +360,16 @@ public sealed interface CoreEvent {
      */
     record PlayerTeleported(String gameId, String playerId, String target, String from, String to)
             implements CoreEvent {
+    }
+
+    /**
+     * {@code PLACE_SCATTERED}: the referee accepted a {@code TELEPORT}, after the {@link PlayerTeleported} of everybody
+     * who left the place (nobody, if it was empty). Private to the trickster werewolf.
+     *
+     * @param playerId the trickster werewolf
+     * @param place    the place they chose
+     */
+    record PlaceScattered(String gameId, String playerId, String place) implements CoreEvent {
     }
 
     /**

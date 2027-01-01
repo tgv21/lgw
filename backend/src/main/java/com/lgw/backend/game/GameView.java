@@ -395,8 +395,8 @@ public record GameView(
      * @param infected    the night the werewolves infected them, {@code null} if never
      * @param pairing     the lovers they paired ({@code PAIR}: cupid), {@code null} if not yet
      * @param couple      the couple they are in (or were in, once broken), {@code null} if none
-     * @param teleports   the players they teleported ({@code TELEPORT}: trickster werewolf), oldest first; not where
-     *                    they landed
+     * @param teleports   the places they emptied ({@code TELEPORT}: trickster werewolf), oldest first; not whom
+     *                    it moved, nor where
      * @param headcount   how many players stood on each place at the last count ({@code COUNT_PLAYERS}: little girl),
      *                    during the current night; {@code null} if not asked since nightfall
      */
@@ -404,7 +404,7 @@ public record GameView(
                                 List<AbilityUse> kills, List<AbilityUse> revivals, List<MarkSense> sensedMarks,
                                 DeathAbility deathAbility, List<AbilityUse> shots, List<RoleSight> guesses,
                                 List<AbilityUse> preys, Integer infection, Integer infected, Pairing pairing,
-                                CoupleSecrets couple, List<AbilityUse> teleports, Headcount headcount) {
+                                CoupleSecrets couple, List<PlaceUse> teleports, Headcount headcount) {
 
         public PlayerSecrets {
             seenRoles = seenRoles == null ? List.of() : List.copyOf(seenRoles);
@@ -514,6 +514,15 @@ public record GameView(
      * @param playerId the targeted player
      */
     public record AbilityUse(int day, String playerId) {
+    }
+
+    /**
+     * A use of an ability on a place.
+     *
+     * @param day   the day (or the night, which has the number of its day) of the use
+     * @param place the chosen place
+     */
+    public record PlaceUse(int day, String place) {
     }
 
     /**
