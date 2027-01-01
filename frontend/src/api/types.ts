@@ -207,6 +207,12 @@ export interface AbilityUse {
   playerId: string
 }
 
+/** A use of an ability on a place. */
+export interface PlaceUse {
+  day: number
+  place: string
+}
+
 /** How many werewolves marked the hunter during a night (`SENSE_MARKS`). */
 export interface MarkSense {
   /** Number of the night. */
@@ -275,8 +281,8 @@ export interface PlayerSecrets {
   pairing?: Pairing | null
   /** The couple of the viewer (or the one they were in, once broken); `null` if none. */
   couple?: CoupleSecrets | null
-  /** Trickster werewolf: the players they teleported (`TELEPORT`), without where they landed. */
-  teleports?: AbilityUse[]
+  /** Trickster werewolf: the places they emptied (`TELEPORT`), without whom it moved nor where they landed. */
+  teleports?: PlaceUse[]
   /** Little girl: the last count of the current night; `null` if not asked since nightfall. */
   headcount?: Headcount | null
 }

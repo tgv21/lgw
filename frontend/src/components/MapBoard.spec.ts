@@ -64,6 +64,38 @@ describe('MapBoard', () => {
     expect(place(guarded)).not.toBe(place(voice))
   })
 
+  it('lets the trickster werewolf empty any place at night, once confirmed, without moving there', async () => {
+    const night: Game = {
+      ...game,
+      phase: 'NIGHT',
+      players: [{ ...game.players[0]!, role: 'trickster_werewolf', team: 'WEREWOLF' }, game.players[1]!],
+    }
+    const board = mountBoard({ game: night })
+    const button = (place: string) => board.find(`[data-teleport="${place}"]`)
+    expect(board.findAll('[data-teleport]')).toHaveLength(3)
+
+    await button('well').trigger('click')
+    expect(board.emitted('teleport')).toBeUndefined()
+    expect(button('well').text()).toContain('Confirmer ?')
+
+    // Another place, or a click elsewhere, takes the confirmation back.
+    await button('chapel').trigger('click')
+    expect(button('well').attributes('data-armed')).toBe('false')
+    document.dispatchEvent(new Event('pointerdown'))
+    await board.vm.$nextTick()
+    expect(button('chapel').attributes('data-armed')).toBe('false')
+
+    await button('well').trigger('click')
+    await button('well').trigger('click')
+    expect(board.emitted('teleport')).toEqual([['well']])
+    expect(board.emitted('move')).toBeUndefined()
+
+    const done: Game = { ...night, secrets: { alice: { seenRoles: [], protections: [], loners: null, teleports: [{ day: 2, place: 'well' }] } } }
+    await board.setProps({ game: done })
+    expect(board.find('[data-teleport]').exists()).toBe(false)
+    expect(mountBoard().find('[data-teleport]').exists()).toBe(false)
+  })
+
   it('asks to move to a linked place', async () => {
     const board = mountBoard()
 

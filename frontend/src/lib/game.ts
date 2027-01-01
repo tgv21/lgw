@@ -1,7 +1,7 @@
 // What a player can do in a game, as shown by the interface. The backend and the core still decide:
 // these checks only avoid sending moves that would be refused.
 
-import type { AbilityUse, Corpse, Departure, Game, GameMap, GameRole, MapNode, Phase, Player, PlayerSecrets, Protection, RoleSight, VoteResult } from '../api/types'
+import type { Corpse, Departure, Game, GameMap, GameRole, MapNode, Phase, PlaceUse, Player, PlayerSecrets, Protection, RoleSight, VoteResult } from '../api/types'
 
 /** Time between two moves of a player, in seconds, when the backend does not say the one of the game. */
 export const DEFAULT_MOVE_COOLDOWN_SECONDS = 20
@@ -255,7 +255,7 @@ export const INFECT = 'INFECT'
 /** The white werewolf's ability: a night out of two, a living player of their place dies at dawn. */
 export const DEVOUR = 'DEVOUR'
 
-/** The trickster werewolf's ability: at night, once per night, send another living player to a random place. */
+/** The trickster werewolf's ability: at night, once per night, send every player of a place to random places. */
 export const TELEPORT = 'TELEPORT'
 
 /** Longest message of the chat of a couple. */
@@ -410,13 +410,12 @@ export function canProtect(
 }
 
 /**
- * Whether `tricksterId` can teleport `target` now (`TELEPORT`): at night, a living trickster werewolf who did not
- * teleport anybody tonight, another living player, wherever they are.
+ * Whether `tricksterId` can empty a place now (`TELEPORT`), whichever it is: at night, a living trickster werewolf who
+ * did not do it yet tonight.
  */
 export function canTeleport(
   game: Game | null | undefined,
   tricksterId: string | null | undefined,
-  target: Player | null | undefined,
   roles?: GameRole[] | null,
 ): boolean {
   const trickster = findPlayer(game, tricksterId)
@@ -425,14 +424,12 @@ export function canTeleport(
       game.phase === 'NIGHT' &&
       trickster?.alive &&
       hasAbility(trickster, TELEPORT, roles) &&
-      !tonightsTeleport(game, tricksterId) &&
-      target?.alive &&
-      target.id !== tricksterId,
+      !tonightsTeleport(game, tricksterId),
   )
 }
 
-/** Whom the viewer (a trickster werewolf) teleported during the current night; `null` if nobody. */
-export function tonightsTeleport(game: Game | null | undefined, viewerId: string | null | undefined): AbilityUse | null {
+/** The place the viewer (a trickster werewolf) emptied during the current night; `null` if none. */
+export function tonightsTeleport(game: Game | null | undefined, viewerId: string | null | undefined): PlaceUse | null {
   if (game?.phase !== 'NIGHT') return null
   return mySecrets(game, viewerId).teleports?.find((use) => use.day === game.day) ?? null
 }

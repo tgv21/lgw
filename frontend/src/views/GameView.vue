@@ -291,9 +291,9 @@ async function protect(target: string) {
   }
 }
 
-async function teleport(target: string) {
-  if (await act(() => api.useAbility(props.id, TELEPORT, target))) {
-    toast(`${findPlayer(game.value, target)?.name ?? target} a été envoyé sur un lieu au hasard.`, 'teleport')
+async function teleport(place: string) {
+  if (await act(() => api.useAbility(props.id, TELEPORT, null, { place }))) {
+    toast(`Téléportation déclenchée : ${place}.`, 'teleport')
   }
 }
 
@@ -504,12 +504,12 @@ async function nameSuccessor(target: string) {
           </nav>
   
           <div ref="panel" class="min-h-0 flex-1 overflow-y-auto p-5" role="tabpanel">
-            <RolePanel v-if="currentTab === 'role'" :game="game" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" :now="now" @shoot="shoot" @pair="pair" @guess="guess" @devour="devour" @infect="infect" @see="see" @protect="protect" @teleport="teleport" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
+            <RolePanel v-if="currentTab === 'role'" :game="game" :places="map?.nodes.map((n) => n.name)" :me-id="meId" :roles="roles" :marks="marks" :busy="busy" :now="now" @shoot="shoot" @pair="pair" @guess="guess" @devour="devour" @infect="infect" @see="see" @protect="protect" @teleport="teleport" @assassinate="assassinate" @resurrect="resurrect" @report="report" />
             <div v-else-if="currentTab === 'players'" class="space-y-5">
               <RolesInPlay :game="game" :roles="roles" />
               <div>
                 <h2 class="heading">Joueurs</h2>
-                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" :now="now" @shoot="shoot" @devour="devour" @mark="mark" @vote="vote" @see="see" @protect="protect" @teleport="teleport" @assassinate="assassinate" @resurrect="resurrect" @report="report" @successor="nameSuccessor" />
+                <PlayerList :game="game" :me-id="meId" :busy="busy" :marks="marks" :roles="roles" :now="now" @shoot="shoot" @devour="devour" @mark="mark" @vote="vote" @see="see" @protect="protect" @assassinate="assassinate" @resurrect="resurrect" @report="report" @successor="nameSuccessor" />
               </div>
             </div>
             <CoupleChat v-else-if="currentTab === 'couple'" :game="game" :me-id="meId" :busy="busy" @send="sendCoupleMessage" />
