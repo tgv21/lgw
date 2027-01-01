@@ -525,12 +525,12 @@ class MessageCodecTest {
     }
 
     @Test
-    void decodesUseAbilityWithASecondTargetAndARole() throws ProtocolException {
+    void decodesUseAbilityWithASecondTargetARoleAndAPlace() throws ProtocolException {
         IncomingMessage message = codec.decode("""
                 {"type":"USE_ABILITY","gameId":"g1","playerId":"p1","ability":"PAIR","target":"p2",\
-                "secondTarget":"p3","role":"seer"}""");
+                "secondTarget":"p3","role":"seer","place":"well"}""");
 
-        assertEquals(new UseAbilityMessage("g1", "p1", "PAIR", "p2", "p3", "seer"), message);
+        assertEquals(new UseAbilityMessage("g1", "p1", "PAIR", "p2", "p3", "seer", "well"), message);
     }
 
     @Test

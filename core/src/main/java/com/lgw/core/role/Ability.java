@@ -69,9 +69,10 @@ public enum Ability {
             + " night ends, with the victim of the werewolves. Once a night, and never two nights in a row.",
             false),
 
-    /** Send a living player to a random place, during the night. */
-    TELEPORT("During the night, send another living player, wherever they stand, to a random place that is not"
-            + " full. They are told, but not by whom. Once a night.", false),
+    /** Send every living player of a place to random places, during the night. */
+    TELEPORT("During the night, choose a place, wherever it is: every living player standing there, you"
+            + " included, is sent to a random other place that is not full. They are told, but not by whom. Once a"
+            + " night.", false),
 
     /** Passive: one more move per phase during the night (speed + 1 at nightfall, - 1 at daybreak). */
     NIGHT_SPEED("Passive: your speed is increased by 1 during the night, so you may move one more time each"

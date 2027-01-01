@@ -138,7 +138,8 @@ public final class CommandHandler {
             Ability ability = Ability.fromName(name)
                     .orElseThrow(() -> new InvalidMessageException("unknown ability: " + name));
             return new UseAbilityEvent(user, ability, optionalPlayer(message.target()),
-                    optionalPlayer(message.secondTarget()), isBlank(message.role()) ? null : message.role());
+                    optionalPlayer(message.secondTarget()), isBlank(message.role()) ? null : message.role(),
+                    isBlank(message.place()) ? null : message.place());
         });
     }
 

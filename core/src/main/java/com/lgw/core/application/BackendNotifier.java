@@ -33,6 +33,7 @@ import com.lgw.core.protocol.PlayerKilledMessage;
 import com.lgw.core.protocol.IdiotRevealedMessage;
 import com.lgw.core.protocol.LonersSpottedMessage;
 import com.lgw.core.protocol.PlayerMarkedMessage;
+import com.lgw.core.protocol.PlaceScatteredMessage;
 import com.lgw.core.protocol.PlacesEnlargedMessage;
 import com.lgw.core.protocol.PlayerProtectedMessage;
 import com.lgw.core.protocol.PlayerTeleportedMessage;
@@ -146,6 +147,8 @@ public final class BackendNotifier implements GameListener {
                 case GameUpdate.PlayerTeleported teleported -> new PlayerTeleportedMessage(gameId.value(),
                         teleported.trickster().value(), teleported.player().value(), teleported.from(),
                         teleported.to());
+                case GameUpdate.PlaceScattered scattered -> new PlaceScatteredMessage(gameId.value(),
+                        scattered.trickster().value(), scattered.place());
                 case GameUpdate.PlacesEnlarged enlarged ->
                         new PlacesEnlargedMessage(gameId.value(), enlarged.extraCapacity());
                 case GameUpdate.MayorElected elected -> new MayorElectedMessage(gameId.value(),

@@ -322,13 +322,17 @@ class CoreServerIntegrationTest {
         scheduler.fire();
         backend.receiveFirstNight();
 
-        backend.useAbility("g1", trickster, "TELEPORT", villager);
+        String place = created.get("positions").get(villager).asText();
+        backend.useAbilityOnPlace("g1", trickster, "TELEPORT", place);
 
         JsonNode teleported = backend.receive("PLAYER_TELEPORTED");
         assertEquals(trickster, teleported.get("playerId").asText());
         assertEquals(villager, teleported.get("target").asText());
-        assertEquals(created.get("positions").get(villager).asText(), teleported.get("from").asText());
+        assertEquals(place, teleported.get("from").asText());
         assertFalse(teleported.get("from").equals(teleported.get("to")));
+        JsonNode scattered = backend.receive("PLACE_SCATTERED");
+        assertEquals(trickster, scattered.get("playerId").asText());
+        assertEquals(place, scattered.get("place").asText());
 
         scheduler.fire();
         assertEquals(2, backend.receive("PHASE_CHANGED").get("day").asInt());

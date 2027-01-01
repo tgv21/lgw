@@ -102,7 +102,7 @@ class NewRoleAbilitiesTest {
         context.add(new Player(P2, StandardRoles.VILLAGER), "a");
         context.add(new Player(P3, StandardRoles.WEREWOLF), "c");
 
-        EventOutcome outcome = rule(Ability.PAIR).use(context, cupid, new AbilityTarget(P2, P3, null));
+        EventOutcome outcome = rule(Ability.PAIR).use(context, cupid, new AbilityTarget(P2, P3, null, null));
 
         assertEquals(EventOutcome.applied(new GameUpdate.CoupleFormed(1, P2, P3)), outcome);
         assertEquals(List.of(List.of(P1, P2, P3)), context.couples);
@@ -115,7 +115,7 @@ class NewRoleAbilitiesTest {
         context.day = 2;
 
         assertEquals(EventOutcome.rejected("PAIR can only be used during the first night"),
-                rule(Ability.PAIR).use(context, cupid, new AbilityTarget(P1, P2, null)));
+                rule(Ability.PAIR).use(context, cupid, new AbilityTarget(P1, P2, null, null)));
         assertEquals(List.of(), context.couples);
     }
 
@@ -125,10 +125,10 @@ class NewRoleAbilitiesTest {
         context.add(new Player(P2, StandardRoles.SEER), "c");
 
         assertEquals(EventOutcome.applied(new GameUpdate.RoleGuessed(P1, P2, "villager")),
-                rule(Ability.GUESS).use(context, kira, new AbilityTarget(P2, null, "villager")));
+                rule(Ability.GUESS).use(context, kira, new AbilityTarget(P2, null, "villager", null)));
         assertEquals(List.of(), context.dawnKills);
         assertEquals(EventOutcome.applied(new GameUpdate.RoleGuessed(P1, P2, "seer")),
-                rule(Ability.GUESS).use(context, kira, new AbilityTarget(P2, null, "seer")));
+                rule(Ability.GUESS).use(context, kira, new AbilityTarget(P2, null, "seer", null)));
         assertEquals(List.of(List.of(P1, P2, DeathCause.KIRA)), context.dawnKills);
     }
 

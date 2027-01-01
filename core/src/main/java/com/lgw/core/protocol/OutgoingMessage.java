@@ -48,6 +48,7 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
         @JsonSubTypes.Type(value = PlayerInfectedMessage.class, name = "PLAYER_INFECTED"),
         @JsonSubTypes.Type(value = InfectionAnnouncedMessage.class, name = "INFECTION_ANNOUNCED"),
         @JsonSubTypes.Type(value = PlayerTeleportedMessage.class, name = "PLAYER_TELEPORTED"),
+        @JsonSubTypes.Type(value = PlaceScatteredMessage.class, name = "PLACE_SCATTERED"),
         @JsonSubTypes.Type(value = PlacesEnlargedMessage.class, name = "PLACES_ENLARGED"),
         @JsonSubTypes.Type(value = PhaseSkipVotedMessage.class, name = "PHASE_SKIP_VOTED"),
         @JsonSubTypes.Type(value = MayorElectedMessage.class, name = "MAYOR_ELECTED"),
@@ -65,7 +66,7 @@ public sealed interface OutgoingMessage
         PlayersCountedMessage, CorpseAppearedMessage, CorpseRemovedMessage, PlayerRevivedMessage, DeathAbilityAvailableMessage,
         MarksCountedMessage, BearGrowledMessage, CoupleFormedMessage, CoupleJoinedMessage, CoupleLeftMessage,
         CoupleChatMessage, RoleGuessedMessage, PreyChosenMessage, InfectionArmedMessage, PlayerInfectedMessage,
-        InfectionAnnouncedMessage, PlayerTeleportedMessage, PlacesEnlargedMessage,
+        InfectionAnnouncedMessage, PlayerTeleportedMessage, PlaceScatteredMessage, PlacesEnlargedMessage,
         PhaseSkipVotedMessage, MayorElectedMessage, TieBreakStartedMessage, SuccessionOpenedMessage,
         MayorNamedMessage, GameListMessage {
 }

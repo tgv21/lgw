@@ -370,11 +370,13 @@ A limit counts the accepted uses of an ability: for `MARK`, each mark is one use
     only**), whether right or wrong. If the role name is exactly the role of the target, the target
     dies **when the night ends** (`PLAYER_KILLED` with `cause` `KIRA` and Kira as `killerId`, with a
     corpse), if both are still alive then. The bodyguard does not protect from it.
-  - `TELEPORT` (trickster werewolf): only during the `NIGHT`, once per night; needs a living target, not
-    themselves, **wherever** they stand. The target goes to a random place that is not full, other than theirs,
-    adjacent or not (`every other place is full` if there is none). It is not one of their moves: neither
-    their speed nor their cooldown is touched. The answer is `PLAYER_TELEPORTED` (**for the target**, who is not
-    told who did it; the trickster only learns that it worked).
+  - `TELEPORT` (trickster werewolf): only during the `NIGHT`, once per night; needs a `place` of the map
+    (`TELEPORT needs a place`, `unknown place: <name>`), adjacent or not, and no target. Every living player standing
+    there, **the trickster included**, goes to a random place that is not full, other than this one, each drawn on
+    their own. Whoever finds every other place full stays; if nobody can leave, the use is refused (`every other
+    place is full`). It is not one of their moves: neither their speed nor their cooldown is touched. The answer is
+    one `PLAYER_TELEPORTED` per player (**for that player**, who is not told who did it), then `PLACE_SCATTERED`
+    (**for the trickster**, who is not told whom it moved). An empty place is accepted, and the use is spent.
   - `INFECT` (infect father): only during the `NIGHT`, **once per game**, no target. The answer is
     `INFECTION_ARMED` (**for the infect father only**). When the night ends, if the infect father is
     still alive, the victim of the werewolves is **infected instead of killed**: they join the
@@ -464,7 +466,7 @@ are dropped).
 |---------------|---------------------------------------------------------------|
 | `CREATE_GAME` | `gameId`, `map`, `players` (string[]), `roles` (role name → count), `phaseDurationSeconds` (int ≥ 60), `moveCooldownSeconds` (optional int, 1 to `phaseDurationSeconds`, default 20), `randomCouple` (optional boolean, default `false`) |
 | `MOVE_PLAYER` | `gameId`, `playerId`, `destination`                           |
-| `USE_ABILITY` | `gameId`, `playerId`, `ability`, `target` (optional), `secondTarget` (optional, `PAIR`), `role` (optional, `GUESS`) |
+| `USE_ABILITY` | `gameId`, `playerId`, `ability`, `target` (optional), `secondTarget` (optional, `PAIR`), `role` (optional, `GUESS`), `place` (optional, `TELEPORT`) |
 | `SEND_COUPLE_MESSAGE` | `gameId`, `playerId` (a lover), `text`                |
 | `SKIP_PHASE`  | `gameId`, `playerId`, `skip` (boolean: vote, or withdraw the vote) |
 | `BREAK_TIE`   | `gameId`, `playerId` (the mayor), `target` (one of the tied players) |
@@ -488,6 +490,7 @@ are dropped).
 {"type":"USE_ABILITY","gameId":"g1","playerId":"p2","ability":"VOTE","target":"p4"}
 {"type":"USE_ABILITY","gameId":"g1","playerId":"p3","ability":"PAIR","target":"p1","secondTarget":"p5"}
 {"type":"USE_ABILITY","gameId":"g1","playerId":"p4","ability":"GUESS","target":"p2","role":"seer"}
+{"type":"USE_ABILITY","gameId":"g1","playerId":"p4","ability":"TELEPORT","place":"square"}
 {"type":"SEND_COUPLE_MESSAGE","gameId":"g1","playerId":"p1","text":"see you at the mill"}
 {"type":"KILL_PLAYER","gameId":"g1","target":"p3"}
 ```
@@ -519,7 +522,8 @@ Team names: `VILLAGER`, `WEREWOLF`, `SOLO`, `COUPLE`. Ability names: `MARK`, `VO
 | `PLAYER_INFECTED` | `gameId`, `playerId`                               | end of the night, instead of the `PLAYER_KILLED` of the victim — for that player only |
 | `INFECTION_ANNOUNCED` | `gameId` (no player)                           | right after `PLAYER_INFECTED` — for every player |
 | `CORPSE_APPEARED` | `gameId`, `playerId`, `place`                      | right after a `PLAYER_KILLED` that leaves a corpse — for the whole village |
-| `PLAYER_TELEPORTED` | `gameId`, `playerId` (the trickster werewolf), `target`, `from`, `to` | `TELEPORT` accepted — for the target, without the trickster |
+| `PLAYER_TELEPORTED` | `gameId`, `playerId` (the trickster werewolf), `target`, `from`, `to` | `TELEPORT` accepted, once per player who left the place — for the target, without the trickster |
+| `PLACE_SCATTERED` | `gameId`, `playerId` (the trickster werewolf), `place` | `TELEPORT` accepted, after the `PLAYER_TELEPORTED` (none if the place was empty) — for the trickster only |
 | `PLACES_ENLARGED` | `gameId`, `extraCapacity` (seats every place gained since the start) | start of day 3, 5, 7…, right after `PHASE_CHANGED` — for every player |
 | `CORPSE_REMOVED` | `gameId`, `playerId`, `place`                       | one day after the death, right after `PHASE_CHANGED`, or `REMOVE_CORPSE` accepted — for the whole village |
 | `PLAYER_REVIVED` | `gameId`, `reviverId` (the witch), `playerId`, `place` | `RESURRECT` accepted — for the whole village |

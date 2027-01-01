@@ -138,7 +138,7 @@ public sealed interface GameUpdate {
 
     /**
      * A trickster werewolf sent a player to a random place. Private to the teleported player; the trickster
-     * only learns that it worked.
+     * only learns that it worked ({@link PlaceScattered}).
      *
      * @param trickster the player who used {@code TELEPORT}
      * @param player    the teleported player
@@ -152,6 +152,21 @@ public sealed interface GameUpdate {
             Objects.requireNonNull(player, "player");
             Objects.requireNonNull(from, "from");
             Objects.requireNonNull(to, "to");
+        }
+    }
+
+    /**
+     * A trickster werewolf emptied a place, after the {@link PlayerTeleported} of everybody who left it (nobody, if it
+     * was empty). Private to the trickster, who is not told whom it moved.
+     *
+     * @param trickster the player who used {@code TELEPORT}
+     * @param place     the chosen place
+     */
+    record PlaceScattered(PlayerId trickster, String place) implements GameUpdate {
+
+        public PlaceScattered {
+            Objects.requireNonNull(trickster, "trickster");
+            Objects.requireNonNull(place, "place");
         }
     }
 
