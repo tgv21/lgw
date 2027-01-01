@@ -88,8 +88,8 @@ final class Game {
     private final Map<String, List<GameView.RoleSight>> guesses = new HashMap<>();
     /** Preys chosen by each white werewolf ({@code DEVOUR}), oldest first. */
     private final Map<String, List<GameView.AbilityUse>> preys = new HashMap<>();
-    /** Players teleported by each trickster werewolf ({@code TELEPORT}), oldest first. */
-    private final Map<String, List<GameView.AbilityUse>> teleports = new HashMap<>();
+    /** Places emptied by each trickster werewolf ({@code TELEPORT}), oldest first. */
+    private final Map<String, List<GameView.PlaceUse>> teleports = new HashMap<>();
     /** Moves accepted for each player during the current phase. */
     private final Map<String, Integer> movesThisPhase = new HashMap<>();
     /** When the backend learnt the last accepted move of each player. */
@@ -838,10 +838,10 @@ final class Game {
     }
 
     /**
-     * The trickster werewolf sent {@code player} to a random place ({@code PLAYER_TELEPORTED}). It is not one of their
+     * A trickster werewolf sent {@code player} to a random place ({@code PLAYER_TELEPORTED}). It is not one of their
      * moves, and they vanish: nobody sees where they went.
      */
-    synchronized void teleport(String trickster, String player, String to, Instant at) {
+    synchronized void teleport(String player, String to, Instant at) {
         if (!Boolean.TRUE.equals(alive.get(player))) {
             return;
         }
@@ -850,8 +850,12 @@ final class Game {
         departures.remove(player);
         recount(from, to);
         findCorpses(player, to);
-        teleports.computeIfAbsent(trickster, key -> new ArrayList<>()).add(new GameView.AbilityUse(day, player));
         log.add(GameView.LogEntry.teleported(at, phase, day, player, to));
+    }
+
+    /** The trickster werewolf emptied {@code place} ({@code PLACE_SCATTERED}): their use of the night. */
+    synchronized void scatter(String trickster, String place) {
+        teleports.computeIfAbsent(trickster, key -> new ArrayList<>()).add(new GameView.PlaceUse(day, place));
     }
 
     /** Every place gained seats: {@code extraCapacity} since the start ({@code PLACES_ENLARGED}). */
@@ -1110,7 +1114,7 @@ final class Game {
             List<GameView.AbilityUse> shot = shots.get(player);
             List<GameView.RoleSight> guessed = guesses.get(player);
             List<GameView.AbilityUse> preyed = preys.get(player);
-            List<GameView.AbilityUse> teleported = teleports.get(player);
+            List<GameView.PlaceUse> teleported = teleports.get(player);
             Integer armed = armedInfections.get(player);
             Integer infected = infections.get(player);
             GameView.Pairing pairing = pairings.get(player);

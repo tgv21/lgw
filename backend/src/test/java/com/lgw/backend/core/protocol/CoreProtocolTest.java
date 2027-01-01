@@ -58,6 +58,12 @@ class CoreProtocolTest {
         String pair = jsonMapper.writeValueAsString(new CoreCommand.UseAbility("g1", "p3", "PAIR", "p1", "p5", null));
         String guess = jsonMapper.writeValueAsString(new CoreCommand.UseAbility("g1", "p4", "GUESS", "p2", null, "seer"));
 
+        String teleport = jsonMapper.writeValueAsString(
+                new CoreCommand.UseAbility("g1", "p5", "TELEPORT", null, null, null, "well"));
+
+        assertThat(json(teleport)).isEqualTo(json("""
+                {"type":"USE_ABILITY","gameId":"g1","playerId":"p5","ability":"TELEPORT","place":"well"}
+                """));
         assertThat(json(pair)).isEqualTo(json("""
                 {"type":"USE_ABILITY","gameId":"g1","playerId":"p3","ability":"PAIR","target":"p1","secondTarget":"p5"}
                 """));
@@ -299,6 +305,9 @@ class CoreProtocolTest {
         assertThat(protocol.decode(json("""
                 {"type":"PLAYER_TELEPORTED","gameId":"g1","playerId":"p1","target":"p2","from":"well","to":"barn"}
                 """))).contains(new CoreEvent.PlayerTeleported("g1", "p1", "p2", "well", "barn"));
+        assertThat(protocol.decode(json("""
+                {"type":"PLACE_SCATTERED","gameId":"g1","playerId":"p1","place":"well"}
+                """))).contains(new CoreEvent.PlaceScattered("g1", "p1", "well"));
         assertThat(protocol.decode(json("""
                 {"type":"PLACES_ENLARGED","gameId":"g1","extraCapacity":2}
                 """))).contains(new CoreEvent.PlacesEnlarged("g1", 2));

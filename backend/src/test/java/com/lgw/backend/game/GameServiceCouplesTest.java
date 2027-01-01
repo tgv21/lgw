@@ -87,7 +87,7 @@ class GameServiceCouplesTest {
 
     private GameView pairRomeoAndJuliet(GameView game) throws Exception {
         core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1));
-        service.useAbility(game.id(), "cupid", "PAIR", "romeo", "juliet", null);
+        service.useAbility(game.id(), "cupid", "PAIR", "romeo", "juliet", null, null);
         // The PAIR is answered once both lovers are told, just before the cupid joins them: waits for that too.
         core.push();
         return service.getGame(game.id());
@@ -426,7 +426,7 @@ class GameServiceCouplesTest {
         GameView game = startGame();
         core.push(new CoreEvent.PhaseChanged(game.id(), "NIGHT", 1));
 
-        GameView answer = service.useAbility(game.id(), "kira", "GUESS", "bear", null, "bear_tamer");
+        GameView answer = service.useAbility(game.id(), "kira", "GUESS", "bear", null, "bear_tamer", null);
 
         assertThat(core.commands).contains(new CoreCommand.UseAbility(game.id(), "kira", "GUESS", "bear", null,
                 "bear_tamer"));

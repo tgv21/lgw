@@ -43,7 +43,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  *   <li>{@code GET /api/games/{id}/map}: the map set of the game (places, links, spawn points)</li>
  *   <li>{@code POST /api/games/{id}/moves}: the logged-in player moves to an adjacent place → 200</li>
  *   <li>{@code POST /api/games/{id}/abilities}: the logged-in player uses an ability of their role, e.g. a
- *       werewolf's {@code MARK} → 200 (with {@code secondTarget} for {@code PAIR}, {@code role} for {@code GUESS})</li>
+ *       werewolf's {@code MARK} → 200 (with {@code secondTarget} for {@code PAIR}, {@code role} for {@code GUESS},
+ *       {@code place} for {@code TELEPORT})</li>
  *   <li>{@code POST /api/games/{id}/couple-messages}: the logged-in lover writes to the other one → 200</li>
  *   <li>{@code POST /api/games/{id}/phase-skip}: the logged-in player votes to skip the phase, or withdraws their
  *       vote → 200; it ends at once when every living player voted</li>
@@ -107,13 +108,14 @@ public class GameController {
      * @param target   targeted player, if the ability needs one
      * @param secondTarget second targeted player: the second lover for {@code PAIR}
      * @param role     role named: for {@code GUESS}
+     * @param place    place whose players are sent elsewhere: for {@code TELEPORT}
      */
     public record AbilityRequest(String playerId, @NotBlank String ability, String target, String secondTarget,
-                                 String role) {
+                                 String role, String place) {
 
         /** With one target at most. */
         public AbilityRequest(String playerId, String ability, String target) {
-            this(playerId, ability, target, null, null);
+            this(playerId, ability, target, null, null, null);
         }
     }
 
@@ -229,10 +231,10 @@ public class GameController {
     public GameView useAbility(@PathVariable String gameId, @Valid @RequestBody AbilityRequest request,
                                @CurrentUser(required = false) DiscordUser user) {
         String player = actingPlayer(request.playerId(), user, "you can only use your own abilities");
-        GameView game = request.secondTarget() == null && request.role() == null
+        GameView game = request.secondTarget() == null && request.role() == null && request.place() == null
                 ? games.useAbility(gameId, player, request.ability(), request.target())
                 : games.useAbility(gameId, player, request.ability(), request.target(), request.secondTarget(),
-                        request.role());
+                        request.role(), request.place());
         return shown(game, idOf(user));
     }
 

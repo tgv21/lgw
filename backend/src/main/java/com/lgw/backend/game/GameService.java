@@ -149,7 +149,7 @@ public class GameService implements CoreEventListener {
     static final String DEVOUR = "DEVOUR";
     /** The ability of the infect father, whose acceptance is answered by {@code INFECTION_ARMED}. */
     static final String INFECT = "INFECT";
-    /** The ability of the trickster werewolf, whose acceptance is answered by {@code PLAYER_TELEPORTED}. */
+    /** The ability of the trickster werewolf, whose acceptance is answered by {@code PLACE_SCATTERED}. */
     static final String TELEPORT = "TELEPORT";
     /** Longest message of the chat of a couple, in characters ({@code Game.MAX_COUPLE_MESSAGE_LENGTH} of the core). */
     public static final int MAX_COUPLE_MESSAGE_LENGTH = 500;
@@ -369,7 +369,7 @@ public class GameService implements CoreEventListener {
      * @throws CoreUnavailableException if the core cannot be reached or does not answer in time
      */
     public GameView useAbility(String gameId, String playerId, String ability, String target) {
-        return useAbility(gameId, playerId, ability, target, null, null);
+        return useAbility(gameId, playerId, ability, target, null, null, null);
     }
 
     /**
@@ -379,9 +379,10 @@ public class GameService implements CoreEventListener {
      *
      * @param secondTarget the second lover, for {@code PAIR}
      * @param role         the role named, for {@code GUESS}
+     * @param place        the place whose players are sent elsewhere, for {@code TELEPORT}
      */
     public GameView useAbility(String gameId, String playerId, String ability, String target, String secondTarget,
-                               String role) {
+                               String role, String place) {
         Game game = find(gameId);
         if (!game.hasPlayer(playerId)) {
             throw new NotAllowedException("you are not a player of this game");
@@ -397,7 +398,7 @@ public class GameService implements CoreEventListener {
         }
         return submitEvent(gameId,
                 new PendingEvent(CoreEvent.USE_ABILITY, playerId, ability, target, new CompletableFuture<>()),
-                new CoreCommand.UseAbility(gameId, playerId, ability, target, secondTarget, role));
+                new CoreCommand.UseAbility(gameId, playerId, ability, target, secondTarget, role, place));
     }
 
     /**
@@ -698,6 +699,7 @@ public class GameService implements CoreEventListener {
             case CoreEvent.RoleAnnounced announced -> onRoleAnnounced(announced);
             case CoreEvent.PlayerProtected protection -> onPlayerProtected(protection);
             case CoreEvent.PlayerTeleported teleported -> onPlayerTeleported(teleported);
+            case CoreEvent.PlaceScattered scattered -> onPlaceScattered(scattered);
             case CoreEvent.PlacesEnlarged enlarged -> onPlacesEnlarged(enlarged);
             case CoreEvent.IdiotRevealed revealed -> onIdiotRevealed(revealed);
             case CoreEvent.LonersSpotted spotted -> onLonersSpotted(spotted);
@@ -1200,11 +1202,23 @@ public class GameService implements CoreEventListener {
             log.warn("Player teleported in unknown game {}", event.gameId());
             return;
         }
-        game.teleport(event.playerId(), event.target(), event.to(), clock.instant());
+        game.teleport(event.target(), event.to(), clock.instant());
         changed(event.gameId());
-        refreshNightSenses(event.gameId());
         log.info("Game {}: {} teleported {} from {} to {}", event.gameId(), event.playerId(), event.target(),
                 event.from(), event.to());
+    }
+
+    /** Follows the teleportation of every player who left the place: only then is the use complete. */
+    private void onPlaceScattered(CoreEvent.PlaceScattered event) {
+        Game game = games.get(event.gameId());
+        if (game == null) {
+            log.warn("Place scattered in unknown game {}", event.gameId());
+            return;
+        }
+        game.scatter(event.playerId(), event.place());
+        changed(event.gameId());
+        refreshNightSenses(event.gameId());
+        log.info("Game {}: {} emptied {}", event.gameId(), event.playerId(), event.place());
         completeAbility(event.gameId(), game, event.playerId(), TELEPORT);
     }
 
